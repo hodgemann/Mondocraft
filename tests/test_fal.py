@@ -1,0 +1,300 @@
+"""Fal adapter protocol tests; no network or paid model calls."""
+import json
+import unittest
+
+from providers import ProviderError
+from providers import fal
+
+
+class FalTests(unittest.TestCase):
+    def test_seedream55_payloads_match_the_three_published_schemas(self):
+        for key, operation, refs in (
+                ("fal-seedream55", "text-to-image", []),
+                ("fal-seedream55-edit", "edit", ["https://example.com/ref.png"] * 10),
+                ("fal-seedream55-layers", "layerize", ["https://example.com/ref.png"])):
+            m = fal.MODELS[key]
+            p = dict(model=key, prompt="" if operation == "layerize" else "A ceramic bowl", options={})
+            path, body = fal.build_payload(p, refs, 0, fal.MODELS)
+            self.assertEqual(path, "bytedance/seedream/v5.5/" + operation)
+            common = {"prompt", "image_size", "output_format", "watermark", "sync_mode", "enable_safety_checker"}
+            allowed = (common | {"image_url", "max_images", "enable_text_recognition"} if operation == "layerize"
+                       else common | {"num_images", "background"} | ({"image_urls"} if refs else set()))
+            self.assertEqual(set(body), allowed)
+            self.assertEqual(body["output_format"], "png")
+            self.assertIs(body["sync_mode"], False)
+            self.assertIs(body["enable_safety_checker"], True)
+            self.assertIs(body["watermark"], False)
+            self.assertEqual(m["released"], "2026-11-09")
+            self.assertNotIn("priority_refs", m)
+            self.assertFalse(m["default_visible"])
+            if operation == "layerize":
+                self.assertEqual((body["image_url"], body["max_images"], body["image_size"]), (refs[0], 30, "auto_1.5K"))
+            else:
+                self.assertEqual(body["num_images"], 1)  # app count remains independent jobs
+            if operation == "edit":
+                self.assertEqual((body["image_urls"], body["image_size"]), (refs, "auto_2K"))
+
+    def test_seedream55_supported_dimensions_and_layer_tiers(self):
+        for key in ("fal-seedream55", "fal-seedream55-edit"):
+            m = fal.MODELS[key]
+            refs = ["https://example.com/a.png"] if m["needs_image"] else []
+            for resolution in m["resolutions"]:
+                for aspect in m["aspects"]:
+                    _, body = fal.build_payload(dict(model=key, prompt="A bowl", aspect=aspect, resolution=resolution,
+                                                    options={"background": "transparent"}), refs, 0, fal.MODELS)
+                    if aspect == "auto":
+                        self.assertEqual(body["image_size"], {"1k": "auto_1K", "1.5k": "auto_1.5K", "2k": "auto_2K"}[resolution])
+                    else:
+                        w, h = body["image_size"].values()
+                        self.assertTrue(921600 <= w * h <= 4624220)
+                        self.assertTrue(1 / 16 <= w / h <= 16)
+        for resolution, tier in (("auto", "auto"), ("1k", "auto_1K"), ("1.5k", "auto_1.5K"), ("2k", "auto_2K")):
+            _, body = fal.build_payload(dict(model="fal-seedream55-layers", resolution=resolution,
+                                            options={"max_images": "100", "enable_text_recognition": True}),
+                                       ["https://example.com/a.png"], 0, fal.MODELS)
+            self.assertEqual((body["image_size"], body["max_images"], body["enable_text_recognition"]), (tier, 100, True))
+
+    def test_seedream55_rejects_invalid_inputs_before_submit(self):
+        defaults = dict(model="fal-seedream55", prompt="A ceramic bowl")
+        for changes, refs in (
+                ({}, ["https://example.com/a.png"]),
+                ({"model": "fal-seedream55-edit"}, []),
+                ({"model": "fal-seedream55-edit"}, ["https://example.com/a.png"] * 11),
+                ({"model": "fal-seedream55-layers"}, []),
+                ({"model": "fal-seedream55-layers"}, ["https://example.com/a.png"] * 2),
+                ({"resolution": "4k"}, []), ({"format": "webp"}, []),
+                ({"options": {"background": "transparent"}, "format": "jpeg"}, []),
+                ({"options": {"background": "invalid"}}, []),
+                ({"options": {"watermark": "false"}}, []), ({"prompt": ""}, [])):
+            with self.subTest(changes=changes, refs=len(refs)), self.assertRaises(ProviderError):
+                fal.build_payload({**defaults, **changes}, refs, 0, fal.MODELS)
+        for value in (1, 101, 2.5, "bad", float("nan"), float("inf")):
+            with self.subTest(max_images=value), self.assertRaises(ProviderError):
+                fal.build_payload(dict(model="fal-seedream55-layers", options={"max_images": value}),
+                                  ["https://example.com/a.png"], 0, fal.MODELS)
+
+    def test_seedream55_live_prices_include_every_reference_and_layer_cap(self):
+        calls = []
+        rate = .03
+        def http(method, url, **kwargs):
+            self.assertEqual(method, "GET")
+            calls.append(url)
+            return 200, json.dumps({"prices": [{"unit_price": rate, "unit": "units", "currency": "USD"}]}).encode()
+        for key, n_refs, options, resolution, expected in (
+                ("fal-seedream55", 0, {}, "1.5k", .03),
+                ("fal-seedream55", 0, {}, "2k", .0405),
+                ("fal-seedream55-edit", 2, {}, "1.5k", .054),
+                ("fal-seedream55-edit", 2, {}, "2k", .0645),
+                ("fal-seedream55-edit", 10, {}, "2k", .1605),
+                ("fal-seedream55-layers", 1, {"max_images": "3"}, "1.5k", .102),
+                ("fal-seedream55-layers", 1, {"max_images": "3"}, "2k", .1335),
+                ("fal-seedream55-layers", 1, {"max_images": "3"}, "auto", .1335)):
+            with self.subTest(key=key, resolution=resolution, n_refs=n_refs):
+                m = fal.MODELS[key]
+                q = fal.estimate_cost(http, fal.BASE, "k", m, dict(resolution=resolution, options=options), n_refs, 2)
+                self.assertAlmostEqual(q["unit_list_usd"], expected)
+                self.assertAlmostEqual(q["total_after_discount_usd"], expected * 2)
+                self.assertTrue(calls[-1].endswith(m["endpoint"]))
+                if key.endswith("layers"):
+                    self.assertIn("Upper bound", q["note"])
+        rate = .02  # a live price drop updates the quote
+        q = fal.estimate_cost(http, fal.BASE, "k", fal.MODELS["fal-seedream55"], dict(resolution="2k"), 0, 1)
+        self.assertAlmostEqual(q["unit_list_usd"], .027)
+
+    def test_seedream55_all_endpoints_reach_update_checks_and_every_layer_is_kept(self):
+        import server
+        endpoints = {fal.MODELS[key]["endpoint"] for key in fal.MODELS if key.startswith("fal-seedream55")}
+        self.assertLessEqual(endpoints, set(server.provider_price_endpoints(fal).values()))
+        def http(method, url, **kwargs):
+            self.assertEqual(method, "GET")
+            if "/models?" in url:
+                return 200, json.dumps({"models": [{"endpoint_id": e, "metadata": {"category": "image-to-image",
+                    "date": "2026-11-11", "display_name": e}} for e in sorted(endpoints)]}).encode()
+            result = {"status": "COMPLETED"} if url.endswith("/status") else {"images": [
+                {"url": f"https://example.com/{i}.png"} for i in range(100)], "layers": []}
+            return 200, json.dumps(result).encode()
+        self.assertEqual({m["id"] for m in fal.recent_models(http, fal.BASE, "k")}, endpoints)
+        state, urls = fal.poll(http, fal.BASE, "bytedance/seedream/v5.5/layerize::abc", "k")
+        self.assertEqual((state, len(urls)), ("completed", 100))
+        self.assertEqual(urls[-1], "https://example.com/99.png")
+
+    def test_image_endpoint_switches_for_references_and_sends_moderation(self):
+        p = dict(model="fal-flux3-image", prompt="a fox", aspect="auto", resolution="1k", format="png",
+                 options={"safety_tolerance": "4"})
+        path, body = fal.build_payload(p, ["https://example.com/fox.png"], 0, fal.MODELS)
+        self.assertEqual(path, "blackforestlabs/flux-3/edit-image")
+        self.assertEqual(body["image_urls"], ["https://example.com/fox.png"])
+        self.assertEqual(body["safety_tolerance"], 4)
+        p["model"] = "fal-flux3-klein"
+        p["options"] = {"enable_safety_checker": False}
+        path, body = fal.build_payload(p, [], 0, fal.MODELS)
+        self.assertEqual(path, "blackforestlabs/flux-3/klein/text-to-image")
+        self.assertIs(body["enable_safety_checker"], False)
+        self.assertEqual(body["image_size"], {"width": 1024, "height": 1024})
+
+    def test_h3_and_flux_max_frame_routes(self):
+        p = dict(model="fal-h3-max", prompt="walking", resolution="768P", duration=5, options={"enable_safety_checker": False})
+        path, body = fal.build_payload(p, ["https://example.com/a.png", "https://example.com/b.png"], 0, fal.MODELS)
+        self.assertEqual(path, "minimax/h3-max/image-to-video")
+        self.assertEqual((body["image_url"], body["end_image_url"]),
+                         ("https://example.com/a.png", "https://example.com/b.png"))
+        self.assertIs(body["enable_safety_checker"], False)
+        p.update(model="fal-flux3-max-video", resolution="720p")
+        path, body = fal.build_payload(p, [f"https://example.com/{i}.png" for i in range(3)], 0, fal.MODELS)
+        self.assertEqual(path, "blackforestlabs/flux-3-max/keyframes-to-video")
+        self.assertEqual([x["frame_index"] for x in body["keyframes"]], [0, 60, 120])
+        self.assertNotIn("enable_safety_checker", body)  # this endpoint has no such parameter
+
+    def test_h3_image_tiers_share_inputs(self):
+        for key, root in (("fal-h3-image", "minimax/h3-image"), ("fal-h3-image-highspeed", "minimax/h3-image/highspeed")):
+            p = dict(model=key, prompt="a fox", aspect="21:9", resolution="4k", format="png",
+                     options={"enable_prompt_expansion": True})
+            path, body = fal.build_payload(p, [], 0, fal.MODELS)
+            self.assertEqual(path, root + "/text-to-image")
+            self.assertIs(body["enable_prompt_expansion"], True)
+            self.assertLessEqual(max(body["image_size"].values()), 7745)
+            self.assertGreater(body["image_size"]["width"], 4096)   # not held to the 4096 cap of other fal models
+            p["aspect"] = "auto"
+            path, body = fal.build_payload(p, [f"https://example.com/{i}.png" for i in range(16)], 0, fal.MODELS)
+            self.assertEqual(path, root + "/edit")
+            self.assertEqual((body["image_size"], len(body["image_urls"])), ("auto", 16))
+            self.assertNotIn("enable_prompt_expansion", body)   # text-to-image only
+            self.assertNotIn(key, fal.DEFAULT_DISCOUNTS)
+            self.assertFalse(fal.MODELS[key].get("default_visible"))
+
+    def test_h3_image_estimate_needs_no_request(self):
+        def http(*args, **kwargs):
+            raise AssertionError("no request expected")
+        m = fal.MODELS["fal-h3-image"]
+        q = fal.estimate_cost(http, fal.BASE, "k", m, dict(resolution="1k", aspect="1:1", options={}), 0, 2)
+        self.assertAlmostEqual(q["unit_list_usd"], round((1 * 2.30 + 1024 * 1024 / 773 * 3.80) / 1e6, 6))
+        self.assertAlmostEqual(q["total_list_usd"], round(q["unit_list_usd"] * 2, 6))
+        fast = fal.estimate_cost(http, fal.BASE, "k", fal.MODELS["fal-h3-image-highspeed"],
+                                 dict(resolution="1k", aspect="1:1", options={}), 0, 1)
+        self.assertGreater(fast["unit_list_usd"], q["unit_list_usd"])
+
+    def test_ltx_requests_match_published_schemas_without_prompts(self):
+        # fal's published input schemas, cut down to required fields and enums (None: free value).
+        reframe = ["720p", "1080p", "720x720", "1080x1080", "720x900", "1080x1350", "900x720", "1350x1080",
+                   "720x1280", "1080x1920", "1280x720", "1920x1080"]
+        free = dict(video_url=None, enable_safety_checker=None)
+        schemas = {
+            "upscale": (["video_url", "resolution"], dict(free, resolution=["1080p", "4k", "8k"])),
+            "hdr": (["video_url"], dict(free, output_colorspace=["acescg", "acescct", "srgb_linear", "aces2065-1"])),
+            "reframe": (["video_url"], dict(free, aspect_ratio=["1:1", "4:5", "5:4", "9:16", "16:9"],
+                                            resolution=reframe, placement=None)),
+            "alpha-gen": (["video_url"], free),
+        }
+        for operation, (required, properties) in schemas.items():
+            key = "fal-ltx25-" + operation
+            m = fal.MODELS[key]
+            p = dict(model=key, prompt="ignored", options={}, api_inputs={"video": "https://example.com/source.mp4"})
+            path, body = fal.build_payload(p, [], 0, fal.MODELS)
+            self.assertEqual(path, "lightricks/ltx-2.5/" + operation)
+            self.assertLessEqual(set(required), set(body))
+            self.assertLessEqual(set(body), set(properties))
+            for name, value in body.items():
+                if properties[name] is not None:
+                    self.assertIn(value, properties[name])
+            self.assertNotIn("prompt", body)
+            self.assertNotIn("duration", body)
+            self.assertFalse(m["default_visible"])
+            import server
+            self.assertNotIn(key, server.DEFAULT_VISIBLE_MODELS)
+            self.assertEqual(m["released"], "2026-08-11")
+            with self.assertRaises(ProviderError):
+                fal.build_payload({**p, "api_inputs": {}}, [], 0, fal.MODELS)
+            with self.assertRaises(ProviderError):
+                fal.build_payload(p, ["https://example.com/a.png"], 0, fal.MODELS)
+
+    def test_ltx_reframe_placement_and_dimensions(self):
+        p = dict(model="fal-ltx25-reframe", resolution="1080x1920",
+                 api_inputs={"video": "https://example.com/a.mp4", "placement": {"anchor": "top"}})
+        _, body = fal.build_payload(p, [], 0, fal.MODELS)
+        self.assertEqual(body["aspect_ratio"], "9:16")
+        self.assertEqual(body["placement"], {"anchor": "top"})
+        for placement in ({"anchor": "bad"}, {"x": 0.8, "y": 0, "width": 0.5}, {"x": -1, "y": 0}):
+            with self.assertRaises(ProviderError):
+                fal.build_payload({**p, "api_inputs": {**p["api_inputs"], "placement": placement}}, [], 0, fal.MODELS)
+        with self.assertRaises(ProviderError):
+            fal.build_payload({**p, "api_inputs": {**p["api_inputs"], "aspect_ratio": "16:9"}}, [], 0, fal.MODELS)
+
+    def test_ltx_poll_keeps_every_output(self):
+        for operation, result in (("hdr", {"video": {"url": "https://cdn/a.mp4"}, "exr_frames": {"url": "https://cdn/a.zip"}}),
+                                  ("alpha-gen", {"matte_video": {"url": "https://cdn/m.mp4"},
+                                                 "cutout_video": {"url": "https://cdn/c.mov"}})):
+            def http(method, url, **kwargs):
+                self.assertEqual(method, "GET")
+                return 200, json.dumps({"status": "COMPLETED"} if url.endswith("/status") else result).encode()
+            state, urls = fal.poll(http, fal.BASE, "lightricks/ltx-2.5/" + operation + "::abc", "k")
+            self.assertEqual(state, "completed")
+            self.assertEqual(urls, [item["url"] for item in result.values()])
+
+    def test_server_accepts_promptless_video_and_validates_source_before_queueing(self):
+        import server
+        from unittest.mock import patch
+        p = dict(model="fal-ltx25-hdr", prompt="", refs=[], count=1,
+                 api_inputs={"video": "https://example.com/source.mp4"})
+        with patch.object(server, "BATCHES", {}), patch.object(server, "JOBS", {}), \
+                patch.object(server, "provider_access", return_value=("base", "key")), \
+                patch.object(server, "save_dir", return_value="/tmp"), patch.object(server.threading, "Thread") as thread:
+            batch = server.start_batch(p)
+            self.assertEqual(batch["prompt"], "")
+            thread.return_value.start.assert_called_once()
+            with self.assertRaises(ProviderError):
+                server.start_batch({**p, "api_inputs": {}})
+            self.assertEqual(len(server.BATCHES), 1)
+
+    def test_local_image_becomes_data_uri(self):
+        ref = __import__("base64").b64encode(b"\x89PNG\r\n\x1a\nimage").decode()
+        path, body = fal.build_payload(dict(model="fal-flux3-image", prompt="fox", aspect="1:1", resolution="1k"),
+                                       [ref], 0, fal.MODELS)
+        self.assertTrue(body["image_urls"][0].startswith("data:image/png;base64,"))
+
+    def test_queue_submit_and_poll(self):
+        calls = []
+        def http(method, url, **kwargs):
+            calls.append((method, url, kwargs["headers"]["Authorization"]))
+            if method == "POST":
+                return 200, json.dumps({"request_id": "abc-123"}).encode()
+            if url.endswith("/status"):
+                return 200, b'{"status":"COMPLETED"}'
+            return 200, b'{"images":[{"url":"https://example.com/output.png"}]}'
+        rid = fal.submit(http, fal.BASE, "blackforestlabs/flux-3/text-to-image", {"prompt": "fox"}, "secret")
+        self.assertEqual(fal.poll(http, fal.BASE, rid, "secret"),
+                         ("completed", ["https://example.com/output.png"]))
+        self.assertTrue(all(auth == "Key secret" for _, _, auth in calls))
+        self.assertTrue(all(url.startswith("https://queue.fal.run/") for _, url, _ in calls))
+        with self.assertRaises(ProviderError):
+            fal.poll(http, fal.BASE, "https://evil.example/requests/abc", "secret")
+
+    def test_recent_models_and_unit_price_are_free_reads(self):
+        calls = []
+
+        def http(method, url, **kw):
+            calls.append((method, url))
+            if "/models/pricing" in url:
+                return 200, json.dumps({"prices": [{"endpoint_id": "x", "unit_price": 0.02, "unit": "image",
+                                                    "currency": "USD"}]}).encode()
+            return 200, json.dumps({"models": [
+                {"endpoint_id": "a/new-image", "metadata": {"display_name": "New Image", "category": "text-to-image",
+                                                            "date": "2026-11-07T00:00:00Z"}},
+                {"endpoint_id": "a/chat", "metadata": {"display_name": "Chat", "category": "llm", "date": "2026-11-07T00:00:00Z"}},
+                {"endpoint_id": "a/no-meta"}], "has_more": True}).encode()
+        self.assertEqual(fal.recent_models(http, fal.BASE, "k"), [{"id": "a/new-image", "name": "New Image",
+            "type": "text-to-image", "date": "2026-11-07T00:00:00Z", "provider": "fal"}])
+        self.assertEqual(fal.live_unit_price(http, fal.BASE, "k", "a/new-image"), (0.02, "image"))
+        self.assertTrue(all(m == "GET" for m, _ in calls))
+        self.assertIn("sort=recent", calls[0][1])
+
+    def test_price_uses_live_base_rate_and_resolution_factor(self):
+        def http(method, url, **kwargs):
+            self.assertIn("/models/pricing?endpoint_id=", url)
+            return 200, b'{"prices":[{"unit_price":0.035,"unit":"seconds","currency":"USD"}]}'
+        q = fal.estimate_cost(http, fal.BASE, "secret", fal.MODELS["fal-h3-max"],
+                              dict(resolution="768P", aspect="auto", duration=5), 0, 2)
+        self.assertAlmostEqual(q["total_after_discount_usd"], 0.56)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,1029 @@
+"""WaveSpeed model catalog and provider defaults.
+
+This module is the single source for WaveSpeed model schemas, list prices, and
+provider settings. The app loads it through server.py; another provider can
+supply its own catalog and API adapter without changing these defaults.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import uuid
+from pathlib import Path
+
+BASE = os.environ.get("WAVESPEED_BASE_URL", "https://api.wavespeed.ai/api/v3").rstrip("/")
+KEY_ENV = "WAVESPEED_API_KEY"
+KEY_NAME = "wavespeed"
+REFURLS_FILE = "refurls.json"
+MODEL_OVERRIDES_FILE = "models_override.json"
+MACHINE_KEY_FILE = "machine.key"
+URL_TTL = 7 * 24 * 3600 - 3600  # hosted files last 7 days; stop trusting them an hour early
+MAX_PARALLEL = 64
+POLL_SECONDS = 1.5
+JOB_TIMEOUT = 15 * 60
+VIDEO_TIMEOUT = 45 * 60
+SITE = os.environ.get("MONDOCRAFT_SITE", "https://wavespeed.ai/models").rstrip("/")
+DISPLAY_NAME = "WaveSpeed"
+KEY_PAGE = "https://wavespeed.ai/accesskey"  # where an account creates API keys; linked beside the key field
+NSFW_GROUP = "Spicy"  # WaveSpeed's name for its models that allow NSFW output (flagged nsfw=True)
+ADVANCED_OPTIONS = {
+    "startup_check_enabled": dict(type="bool", label="Check WaveSpeed models when the app starts", default=True,
+                                  help="Reads public model pages and compares the API model list with the last successful check."),
+    "base_url": dict(type="url", label="API address", default=BASE,
+                     help="Where generation and price requests are sent."),
+    "site_url": dict(type="url", label="Model pages address", default=SITE,
+                     help="Used by the optional startup check."),
+}
+WATCH_SEQUENTIAL = ["bytedance/seedream-v5.0-pro/sequential", "bytedance/seedream-v5.0-pro-sequential",
+                    "bytedance/seedream-v5.0-pro/edit-sequential"]
+WATCH_4K = ["bytedance/seedream-v5.0-pro", "bytedance/seedream-v5.0-pro/edit"]
+DEFAULT_DISCOUNTS = {"gpt2": 5, "seedream5-pro": 10, "nano-banana-pro": 10, "qwen3-pro": 0, "seedream45-seq": 0}
+
+
+from providers import ProviderError  # noqa: E402  (re-exported: server uses provider.ProviderError)
+
+# --------------------------------------------------------------------------
+# Model registry. Sent to the browser, so the GUI is driven entirely by this.
+# Schemas verified against WaveSpeed's model pages on 2026-11-01 (qwen3-pro re-checked 2026-11-02). If WaveSpeed
+# changes a field, edit it here (or drop overrides into models_override.json).
+#   t2i / edit      endpoint paths (edit is used whenever reference images exist)
+#   aspects         aspect-ratio choices ("auto" = omit, let the model decide)
+#   aspects_edit    optional narrower list when reference images are present
+#   resolutions     "1k"/"2k"/"4k" style tiers (sequential model turns them into pixels)
+#   formats         output_format choices; empty = model has no such field
+#   options         extra per-model controls, sent as-is in the payload
+#   seed            model accepts "seed" (-1 = random)
+#   negative        model accepts "negative_prompt"
+#   sequential      one request yields up to max_count images (max_images)
+#   edit_image_field   payload field for reference images; "image" and "sref" take the first image only
+#   edit_extra_field   field for the images after the first when edit_image_field takes one
+#   edit_omit       payload fields the edit endpoint does not accept (dropped when reference images exist)
+# --------------------------------------------------------------------------
+# USD list prices per image, read from WaveSpeed's model pages 2026-11-01 (the pages say the
+# final charge prevails, and some show temporary discounts that are NOT applied here).
+#   key         option whose value selects the table row (None = tables are keyed by resolution only)
+#   free_refs / extra_ref   edit calls include this many input images, each further one costs extra_ref
+#   per_image   price is per output image of ONE request (sequential model) instead of per request
+PRICES = {
+    "gpt2": dict(key="quality", free_refs=1, extra_ref=0.012,
+        t2i={"low": {"1k": .01, "2k": .02, "4k": .03}, "medium": {"1k": .06, "2k": .10, "4k": .18}, "high": {"1k": .22, "2k": .40, "4k": .72}},
+        edit={"low": {"1k": .02, "2k": .03, "4k": .04}, "medium": {"1k": .07, "2k": .11, "4k": .19}, "high": {"1k": .23, "2k": .41, "4k": .73}}),
+    "seedream5-pro": dict(key=None, free_refs=1, extra_ref=0.003,
+        t2i={"1k": .045, "1.5k": .045, "2k": .09}, edit={"1k": .045, "1.5k": .045, "2k": .09}),
+    "nano-banana-pro": dict(key=None, free_refs=99, extra_ref=0,
+        t2i={"1k": .14, "2k": .14, "4k": .24}, edit={"1k": .14, "2k": .14, "4k": .24}),
+    "qwen3-pro": dict(key=None, free_refs=0, extra_ref=0.003,   # Qwen Image 3.0 *Pro* (the standard tier is deliberately not offered)
+        t2i={"1k": .04, "2k": .075}, edit={"1k": .04, "2k": .075}),
+    "seedream45-seq": dict(key=None, free_refs=99, extra_ref=0, per_image=True,
+        t2i={"1k": .04, "2k": .04, "4k": .04}, edit={"1k": .04, "2k": .04, "4k": .04}),
+    # Spicy: WaveSpeed lists the same base price as the matching standard image-to-video endpoint.
+    "seedance25-spicy": dict(per_second={"480p": .18, "720p": .36, "1080p": .90, "4k": 1.80}),
+    "seedance20-spicy": dict(per_second={"480p": .12, "720p": .24, "1080p": .60, "4k": 1.20}),
+    "wan3-spicy": dict(per_second={"480p": .05, "720p": .10, "1080p": .20}),
+}
+A10 = ["1:1", "3:2", "2:3", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]
+A15 = ["1:1", "1:2", "2:1", "1:3", "3:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "9:21", "21:9"]
+MODELS = {
+    "gpt2": dict(
+        label="GPT Image 2", t2i="openai/gpt-image-2/text-to-image", edit="openai/gpt-image-2/edit",
+        max_refs=16, aspects=A15, resolutions=["1k", "2k", "4k"], default_aspect="5:4", default_resolution="1k",
+        formats=["png", "jpeg", "webp"], seed=False, negative=False, sequential=False,
+        options=[dict(key="quality", label="Quality", type="select", choices=["low", "medium", "high"], default="low")]),
+    "seedream5-pro": dict(
+        label="Seedream 5.0 Pro", t2i="bytedance/seedream-v5.0-pro", edit="bytedance/seedream-v5.0-pro/edit",
+        max_refs=10, aspects=A15, resolutions=["1k", "1.5k", "2k"], default_aspect="3:2", default_resolution="1.5k",
+        formats=["jpeg", "png"], seed=False, negative=False, sequential=False,
+        options=[dict(key="prompt_optimization_mode", label="Prompt optimization", type="select",
+                      choices=["standard", "fast"], default="standard")]),
+    "nano-banana-pro": dict(
+        label="Nano Banana Pro", t2i="google/nano-banana-pro/text-to-image", edit="google/nano-banana-pro/edit",
+        max_refs=14, aspects=A10, resolutions=["1k", "2k", "4k"], default_aspect="5:4", default_resolution="2k",
+        formats=["png", "jpeg"], seed=False, negative=False, sequential=False, options=[]),
+    "qwen3-pro": dict(
+        label="Qwen Image 3.0 Pro", t2i="alibaba/qwen-image-3.0-pro/text-to-image", edit="alibaba/qwen-image-3.0-pro/edit",
+        max_refs=3, aspects=["auto"] + A15,
+        resolutions=["1k", "2k"], default_aspect="5:4", default_resolution="1k", formats=[], seed=True, negative=False, sequential=False,
+        options=[dict(key="enable_prompt_expansion", label="Prompt expansion", type="bool", default=False)]),
+    "seedream45-seq": dict(
+        label="Seedream 4.5 Sequential", t2i="bytedance/seedream-v4.5/sequential",
+        edit="bytedance/seedream-v4.5/edit-sequential", max_refs=10,
+        aspects=["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"], resolutions=["1k", "2k", "4k"],
+        default_aspect="4:3", default_resolution="4k", formats=[], seed=False, negative=False, sequential=True, max_count=15, options=[]),
+}
+
+
+def _default_format(formats: list[str]) -> str | None:
+    """PNG wherever an image model offers it, then JPEG, then the model's first format."""
+    return next((f for f in ("png", "jpeg") if f in formats), formats[0] if formats else None)
+
+
+for _m in MODELS.values():
+    _m["default_format"] = _default_format(_m["formats"])
+
+
+# Endpoint paths and input fields below were checked against GET /api/v3/models on 2026-11-05.
+def _image(label: str, t2i: str, edit: str, *, max_refs: int, aspects: list[str] | None = None,
+           resolutions: list[str] | None = None, default_resolution: str | None = None,
+           formats: list[str] | None = None, seed: bool = False, negative: bool = False,
+           options: list[dict] | None = None, size_max: int | None = None,
+           size_map: dict[str, str] | None = None, edit_image_field: str = "images",
+           variants: dict[str, tuple[str, str]] | None = None,
+           t2i_only_options: tuple[str, ...] = (), edit_only_options: tuple[str, ...] = (),
+           default_aspect: str = "1:1", count_per_request: int = 1, aspects_edit: list[str] | None = None,
+           edit_extra_field: str | None = None, edit_omit: tuple[str, ...] = ()) -> dict:
+    """Image families from the WaveSpeed model selector, using its API catalog schemas."""
+    resolutions = resolutions if resolutions is not None else []
+    formats = formats if formats is not None else []
+    return dict(label=label, t2i=t2i, edit=edit, max_refs=max_refs, aspects=aspects or A15,
+                resolutions=resolutions, default_aspect=default_aspect,
+                default_resolution=default_resolution or (resolutions[0] if resolutions else None),
+                formats=formats, default_format=_default_format(formats),
+                seed=seed, negative=negative, sequential=False, options=options or [],
+                size_max=size_max, size_map=size_map, edit_image_field=edit_image_field,
+                variants=variants, t2i_only_options=t2i_only_options, edit_only_options=edit_only_options,
+                count_per_request=count_per_request, remote_price=True,
+                **({"aspects_edit": aspects_edit} if aspects_edit else {}),
+                edit_extra_field=edit_extra_field, edit_omit=edit_omit)
+
+
+_NB_ASPECTS = A10 + ["1:4", "4:1", "1:8", "8:1"]
+_FMT = ["jpeg", "png", "webp"]
+_NB_FMT = ["png", "jpeg"]
+_SEARCH = [dict(key="enable_web_search", label="Web search", type="bool", default=False),
+           dict(key="enable_image_search", label="Image search", type="bool", default=False)]
+_EXPAND = [dict(key="enable_prompt_expansion", label="Prompt expansion", type="bool", default=False)]
+# WaveSpeed's content filter is an opt-in request control: every model accepts it without its schema declaring it.
+# Every WaveSpeed model shows it, off by default, and every request sends the choice (see build_payload).
+CONTENT_FILTER = dict(key="enable_content_filter", label="Content filter", type="bool", default=False,
+                      every_endpoint=True)
+
+MODELS.update({
+    "seedream55": _image("Seedream 5.5", "bytedance/seedream-v5.5", "bytedance/seedream-v5.5/edit",
+                          max_refs=10, resolutions=["1k", "1.5k", "2k"], default_resolution="1.5k",
+                          default_aspect="3:2", formats=["png", "jpeg"],
+                          options=[dict(key="background", label="Background", type="select",
+                                        choices=["auto", "transparent", "opaque"], default="auto",
+                                        help="Transparent requires PNG output.")]),
+    "seedream55-layers": _image("Seedream 5.5 Layer Decomposition", "", "bytedance/seedream-v5.5/layer-decomposition",
+                                 max_refs=1, aspects=["auto"], default_aspect="auto",
+                                 resolutions=["1k", "1.5k", "2k"], default_resolution="1.5k", formats=["png", "jpeg"],
+                                 edit_image_field="image",
+                                 options=[dict(key="max_images", label="Maximum output images", type="number",
+                                               minimum=2, maximum=100, step=1, default=5, send_default=True,
+                                               help="Includes the base image and layers. Billed per image; check the total before generating.")]),
+    "seedream5-flash": _image("Seedream 5 Flash", "bytedance/seedream-v5.0-flash", "bytedance/seedream-v5.0-flash/edit",
+                              max_refs=10, resolutions=["1k", "1.5k", "2k"], default_resolution="2k", formats=["jpeg", "png"]),
+    "seedream5-lite": _image("Seedream 5 Lite", "bytedance/seedream-v5.0-lite", "bytedance/seedream-v5.0-lite/edit",
+                             max_refs=10, resolutions=["1k", "2k", "4k"], default_resolution="4k", formats=["jpeg", "png"], size_max=16384),
+    "seedream45": _image("Seedream 4.5", "bytedance/seedream-v4.5", "bytedance/seedream-v4.5/edit",
+                          max_refs=10, resolutions=["1k", "2k", "4k"], default_resolution="4k", size_max=16384),
+    "gpt26": _image("GPT Image 2.6", "openai/gpt-image-2.6-flare/text-to-image", "openai/gpt-image-2.6-flare/edit",
+                     max_refs=16, resolutions=["1k", "2k", "4k"], formats=["png", "jpeg", "webp"],
+                     options=[dict(key="variant", label="Variant", type="select", choices=["Flare", "Sunburst"], default="Sunburst",
+                                   help="Sunburst: higher fidelity, takes longer. Flare: faster. Same price."),
+                              dict(key="quality", label="Quality", type="select",
+                                   choices=["low", "medium", "high", "xhigh", "max"], default="low"),
+                              dict(key="complexity", label="Complexity", type="select",
+                                   choices=["low", "medium", "high"], default="high",
+                                   help="How much the model plans before drawing. Higher improves layout on detailed prompts and takes longer; the price stays the same."),
+                              dict(key="mask_image", label="Mask image URL (edit)", type="text", default="",
+                                   help="Optional. White areas of the mask are edited; the rest of the first reference stays. Use a mask or a markup image, not both."),
+                              dict(key="markup_image", label="Markup image URL (edit)", type="text", default="",
+                                   help="Optional. A transparent PNG of circles, arrows or notes drawn over the first reference to show where and how to edit it.")],
+                     variants={"Flare": ("openai/gpt-image-2.6-flare/text-to-image", "openai/gpt-image-2.6-flare/edit"),
+                               "Sunburst": ("openai/gpt-image-2.6-sunburst/text-to-image", "openai/gpt-image-2.6-sunburst/edit")},
+                     edit_only_options=("mask_image", "markup_image")),
+    "gpt25": _image("GPT Image 2.5", "openai/gpt-image-2.5-flare/text-to-image", "openai/gpt-image-2.5-flare/edit",
+                     max_refs=16, resolutions=["1k", "2k", "4k"], formats=["png", "jpeg", "webp"],
+                     options=[dict(key="variant", label="Variant", type="select", choices=["Flare", "Sunburst"], default="Sunburst",
+                                   help="Sunburst: higher fidelity, takes longer. Flare: faster. Same price."),
+                              dict(key="quality", label="Quality", type="select",
+                                   choices=["low", "medium", "high", "xhigh", "max"], default="low"),
+                              dict(key="mask_image", label="Mask image URL (edit)", type="text", default="",
+                                   help="Optional. White areas of the mask are edited; the rest of the first reference stays.")],
+                     variants={"Flare": ("openai/gpt-image-2.5-flare/text-to-image", "openai/gpt-image-2.5-flare/edit"),
+                               "Sunburst": ("openai/gpt-image-2.5-sunburst/text-to-image", "openai/gpt-image-2.5-sunburst/edit")},
+                     edit_only_options=("mask_image",)),
+    "gpt15": _image("GPT Image 1.5", "openai/gpt-image-1.5/text-to-image", "openai/gpt-image-1.5/edit",
+                     max_refs=10, aspects=["1:1", "2:3", "3:2"], formats=["jpeg", "png"],
+                     size_map={"1:1": "1024*1024", "2:3": "1024*1536", "3:2": "1536*1024"},
+                     options=[dict(key="quality", label="Quality", type="select",
+                                   choices=["low", "medium", "high"], default="low"),
+                              dict(key="background", label="Background", type="select",
+                                   choices=["opaque", "transparent", "auto"], default="opaque"),
+                              dict(key="input_fidelity", label="Input fidelity", type="select",
+                                   choices=["low", "high"], default="high")],
+                     edit_only_options=("input_fidelity",)),
+    "nano-banana21": _image("Nano Banana 2.1", "google/nano-banana-2.1/text-to-image", "google/nano-banana-2.1/edit",
+                             max_refs=14, aspects=_NB_ASPECTS, resolutions=["1k", "2k", "4k"],
+                             formats=_NB_FMT, options=_SEARCH),
+    "nano-banana2": _image("Nano Banana 2", "google/nano-banana-2/text-to-image", "google/nano-banana-2/edit",
+                            max_refs=14, aspects=_NB_ASPECTS, resolutions=["0.5k", "1k", "2k", "4k"],
+                            default_resolution="0.5k", formats=_NB_FMT, options=_SEARCH),
+    "nano-banana2-lite": _image("Nano Banana 2 Lite", "google/nano-banana-2-lite/text-to-image", "google/nano-banana-2-lite/edit",
+                                 max_refs=14, aspects=_NB_ASPECTS, formats=_NB_FMT),
+    "nano-banana": _image("Nano Banana", "google/nano-banana/text-to-image", "google/nano-banana/edit",
+                           max_refs=10, aspects=A10, formats=_NB_FMT),
+    "minimax-h3": _image("MiniMax H3", "wavespeed-ai/minimax-h3/text-to-image", "wavespeed-ai/minimax-h3/image-edit",
+                          max_refs=9, resolutions=["1k", "1.5k", "2k"], formats=_FMT, seed=True),
+    "p-h3": _image("P-H3 Image", "wavespeed-ai/p-h3-image/text-to-image", "wavespeed-ai/p-h3-image/edit",
+                    max_refs=9, resolutions=["1k", "1.5k", "2k", "3k", "4k"], formats=_FMT, seed=True),
+    "qwen3": _image("Qwen Image 3.0", "alibaba/qwen-image-3.0/text-to-image", "alibaba/qwen-image-3.0/edit",
+                     max_refs=3, resolutions=["1k", "2k"], default_resolution="2k", seed=True, options=_EXPAND),
+    "qwen2": _image("Qwen Image 2.0", "wavespeed-ai/qwen-image-2.0/text-to-image", "wavespeed-ai/qwen-image-2.0/edit",
+                     max_refs=3, resolutions=["1k", "2k", "4k"], default_resolution="4k", size_max=4096, seed=True),
+    "qwen": _image("Qwen Image", "wavespeed-ai/qwen-image/text-to-image", "wavespeed-ai/qwen-image/edit",
+                    max_refs=1, resolutions=["1k"], formats=_FMT, size_max=1536, seed=True, edit_image_field="image"),
+    "wan27-image": _image("WAN 2.7", "alibaba/wan-2.7/text-to-image", "alibaba/wan-2.7/image-edit",
+                           max_refs=9, resolutions=["1k", "2k", "4k"], default_resolution="4k", size_max=4096, seed=True,
+                           options=[dict(key="thinking_mode", label="Thinking mode", type="bool", default=True)],
+                           t2i_only_options=("thinking_mode",)),
+    "wan26-image": _image("WAN 2.6", "alibaba/wan-2.6/text-to-image", "alibaba/wan-2.6/image-edit",
+                           max_refs=3, resolutions=["1k", "2k"], default_resolution="2k", size_max=2880, seed=True, options=_EXPAND),
+    "wan25-image": _image("WAN 2.5", "alibaba/wan-2.5/text-to-image", "alibaba/wan-2.5/image-edit",
+                           max_refs=2, resolutions=["1k", "2k"], default_resolution="2k", size_max=2560, seed=True, negative=True,
+                           options=_EXPAND, t2i_only_options=("enable_prompt_expansion",)),
+    "flux3-klein": _image("FLUX 3 Klein", "wavespeed-ai/flux-3-klein-image-distilled/text-to-image",
+                           "wavespeed-ai/flux-3-klein-image-distilled/edit", max_refs=3,
+                           resolutions=["1k", "1.5k", "2k"], formats=_FMT, seed=True,
+                           options=[dict(key="variant", label="Variant", type="select",
+                                         choices=["Distilled", "Base"], default="Distilled")],
+                           variants={"Distilled": ("wavespeed-ai/flux-3-klein-image-distilled/text-to-image",
+                                                   "wavespeed-ai/flux-3-klein-image-distilled/edit"),
+                                     "Base": ("wavespeed-ai/flux-3-klein-image-base/text-to-image",
+                                              "wavespeed-ai/flux-3-klein-image-base/edit")}),
+    "flux2-klein": _image("FLUX 2 Klein", "wavespeed-ai/flux-2-klein-9b/text-to-image",
+                           "wavespeed-ai/flux-2-klein-9b/edit", max_refs=3,
+                           resolutions=["1k", "2k"], default_resolution="2k", size_max=2048, seed=True,
+                           options=[dict(key="variant", label="Variant", type="select",
+                                         choices=["9B", "4B"], default="9B")],
+                           variants={"9B": ("wavespeed-ai/flux-2-klein-9b/text-to-image",
+                                            "wavespeed-ai/flux-2-klein-9b/edit"),
+                                     "4B": ("wavespeed-ai/flux-2-klein-4b/text-to-image",
+                                            "wavespeed-ai/flux-2-klein-4b/edit")}),
+    "z-image-turbo": _image("Z-Image Turbo", "wavespeed-ai/z-image/turbo", "wavespeed-ai/z-image-turbo/image-to-image",
+                             max_refs=1, resolutions=["1k"], formats=_FMT, size_max=1536,
+                             edit_image_field="image", seed=True,
+                             options=[dict(key="strength", label="Strength", type="number", default=0.6,
+                                           minimum=0, maximum=1, step=0.05)]),
+    "nano-banana-pro-ultra": _image("Nano Banana Pro Ultra", "google/nano-banana-pro/text-to-image-ultra",
+                                     "google/nano-banana-pro/edit-ultra", max_refs=14, aspects=A10,
+                                     resolutions=["4k", "8k"], formats=_NB_FMT),
+    "nano-banana-pro-multi": _image("Nano Banana Pro Multi", "google/nano-banana-pro/text-to-image-multi",
+                                     "google/nano-banana-pro/edit-multi", max_refs=14, aspects=["3:2", "2:3", "3:4", "4:3"],
+                                     default_aspect="3:2", formats=_NB_FMT, count_per_request=2),
+})
+MODELS["seedream55"]["default_visible"] = True
+MODELS["seedream55-layers"].update(needs_image=True, prompt_optional=True, no_aspect=True, default_visible=True)
+
+# Added 2026-11-06; schemas from GET /api/v3/models that day. None of these endpoints has a safety setting of its
+# own: WaveSpeed's content filter (off by default) is the only moderation control.
+MODELS.update({
+    "grok-image2": _image("Grok Imagine Image 2.0", "x-ai/grok-imagine-image-v2.0/text-to-image",
+                          "x-ai/grok-imagine-image-v2.0/edit", max_refs=3,
+                          aspects=["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2",
+                                   "19.5:9", "9:19.5", "20:9", "9:20"],
+                          aspects_edit=["auto"],   # the edit endpoint takes no aspect ratio
+                          resolutions=["1k", "2k"], default_resolution="2k",
+                          options=[dict(key="quality", label="Quality", type="select",
+                                        choices=["low", "medium"], default="medium")]),
+    "midjourney81": _image("Midjourney V8.1", "midjourney/text-to-image", "midjourney/text-to-image",
+                           max_refs=1, edit_image_field="sref",   # the image slot is the style reference
+                           aspects=["1:1", "9:16", "16:9", "4:3", "3:4", "2:3", "3:2", "9:21", "21:9"], seed=True,
+                           options=[dict(key="hd", label="HD", type="bool", default=False),
+                                    dict(key="quality", label="Quality", type="select", choices=[1, 4], default=1),
+                                    dict(key="stylize", label="Stylize (0 to 1000)", type="number", default=0,
+                                         minimum=0, maximum=1000, step=1),
+                                    dict(key="chaos", label="Chaos (0 to 100)", type="number", default=0,
+                                         minimum=0, maximum=100, step=1),
+                                    dict(key="weird", label="Weird (0 to 3000)", type="number", default=0,
+                                         minimum=0, maximum=3000, step=1)]),
+    "ideogram45": _image("Ideogram 4.5", "ideogram-ai/ideogram-v4.5", "ideogram-ai/ideogram-v4.5/edit",
+                         max_refs=5, edit_image_field="image", edit_extra_field="reference_images",
+                         aspects=["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"],
+                         aspects_edit=["auto"],   # an edit keeps the source image's size
+                         edit_omit=("resolution",), resolutions=["1k", "2k"], default_resolution="2k",
+                         options=[dict(key="quality", label="Quality", type="select",
+                                       choices=["low", "medium", "high"], default="medium"),
+                                  dict(key="enable_prompt_expansion", label="Prompt expansion", type="bool", default=False),
+                                  dict(key="edit_precision", label="Edit precision (edit)", type="select",
+                                       choices=["regular", "high"], default="regular",
+                                       help="High restores the pixels the edit leaves unchanged."),
+                                  dict(key="mask_url", label="Mask image URL (edit)", type="text", default="",
+                                       help="Optional. Same size as the first image: black areas are edited, white areas stay. "
+                                            "With a mask, up to 3 further images guide the edit.")],
+                         t2i_only_options=("enable_prompt_expansion",),
+                         edit_only_options=("edit_precision", "mask_url")),
+    "krea3": _image("Krea 3", "krea/v3/text-to-image", "krea/v3/edit", max_refs=8,
+                    resolutions=["1k", "2k"], default_resolution="2k", size_max=4096,
+                    formats=["png", "jpeg"], negative=True,
+                    options=[dict(key="model", label="Variant", type="select", choices=["berry", "jam"], default="berry",
+                                  help="Berry favors quality and uses the negative prompt; Jam favors speed."),
+                             dict(key="reasoning_level", label="Reasoning", type="select",
+                                  choices=["low", "medium"], default="low",
+                                  help="Medium reads the prompt more closely and takes longer.")]),
+    # MiniMax's own hosted H3 Image (not the open-weights MiniMax H3 above). Schemas from GET /api/v3/models on
+    # 2026-11-10: the edit endpoint takes 1 to 16 images and picks the aspect ratio itself when none is sent.
+    # 1k and 2k cost the same, so 2k is the default.
+    "minimax-h3-image": _image("MiniMax H3 Image", "minimax/h3-image/text-to-image", "minimax/h3-image/edit",
+                                max_refs=16, aspects_edit=["auto"] + A15, resolutions=["1k", "2k", "4k"],
+                                default_resolution="2k", formats=_FMT),
+})
+
+# Models whose makers document that only the first N reference images get full attention (described as
+# "high fidelity", "preserved with richer detail", "works best with up to N"); the later slots are
+# supplementary. The UI gives those first N slots a teal glow.
+PRIORITY_REFS = {
+    "nano-banana-pro": 6, "nano-banana-pro-ultra": 6, "nano-banana-pro-multi": 6,   # Google: 6 high-fidelity objects of 14
+    "nano-banana21": 10, "nano-banana2": 10,   # Google: 10 high-fidelity objects of 14
+    "nano-banana": 3,   # Google: Gemini 2.5 Flash Image works best with up to 3 input images
+    "gpt15": 5,         # OpenAI: gpt-image-1.5 preserves the first 5 input images with higher fidelity
+}
+for _k, _n in PRIORITY_REFS.items():
+    MODELS[_k]["priority_refs"] = _n
+
+
+_ASP_SD = ["16:9", "9:16", "4:3", "3:4", "1:1", "21:9"]
+_ASP_WAN = ["16:9", "9:16", "1:1", "4:3", "3:4"]
+_AUDIO = dict(key="generate_audio", label="Generate audio", type="bool", default=True)
+
+
+# "Spicy" (less filtered) variants: image-to-video only, so they need a first-frame image; the prompt is optional.
+# Listed at the bottom of the model menu. Schemas from WaveSpeed's authenticated model list 2026-11-02 (their public
+# pages are hidden); the Fast / Mini / Prime spicy tiers are deliberately not offered.
+def _spicy(label: str, i2v: str, *, aspects: list[str], resolutions: list[str], durations: tuple[int, int],
+           options: list[dict]) -> dict:
+    return dict(label=label, kind="video", nsfw=True, needs_image=True, modes=["frames"], t2i=i2v, edit=i2v,
+                t2v=None, i2v=i2v, r2v=None, frames_max=2, refs_max=0, max_refs=2, refs_field=None,
+                aspects=aspects, aspects_frames=aspects, aspects_refs=aspects, default_aspect="auto",
+                resolutions=resolutions, default_resolution="720p", min_duration=durations[0], max_duration=durations[1],
+                default_duration=5, formats=[], seed=True, negative=False, sequential=False, options=options, refs_hint="")
+
+
+MODELS.update({
+    "seedance25-spicy": _spicy("Seedance 2.5 Spicy", "bytedance/seedance-2.5/image-to-video-spicy", aspects=["auto"],
+                               resolutions=["480p", "720p", "1080p", "4k"], durations=(4, 30), options=[_AUDIO]),
+    "seedance20-spicy": _spicy("Seedance 2.0 Spicy", "bytedance/seedance-2.0/image-to-video-spicy", aspects=["auto"] + _ASP_SD,
+                               resolutions=["480p", "720p", "1080p", "4k"], durations=(4, 15), options=[_AUDIO]),
+    "wan3-spicy": _spicy("Wan 3.0 Spicy", "alibaba/wan-3.0/image-to-video-spicy", aspects=["auto"] + _ASP_WAN,
+                         resolutions=["480p", "720p", "1080p"], durations=(2, 30),
+                         options=[_AUDIO, dict(key="enable_prompt_expansion", label="Prompt expansion", type="bool", default=False)]),
+})
+for _k, _p in PRICES.items():
+    MODELS[_k]["price"] = _p
+
+
+_VIDEO_DEFAULT_RESOLUTIONS = {
+    # Highest resolution priced like each model's lowest option, from WaveSpeed price quotes on 2026-11-05.
+    "seedance20-mini": "480p", "wan3-prime": "480p", "wan25-video": "480p",
+    "happyhorse11": "480p", "gemini-omni12": "360p", "gemini-omni11": "360p", "veo31": "1080p",
+    "vidu-q4": "540p", "vidu-q3": "540p", "grok15": "480p",
+}
+
+
+# Video modes besides text-to-video, in menu order. Edit, extend and motion work from a source video ("video" input);
+# avatar animates one image to an audio track. Edit and motion keep the source's length and shape.
+MODES = ("frames", "refs", "edit", "extend", "motion", "avatar")
+FOLLOWS_SOURCE = ("edit", "extend", "motion")
+SOURCE_MODES = ("edit", "extend", "motion", "avatar")   # chosen even with no images in the slots
+_LIST_FIELDS = ("reference_images", "images", "reference_files")
+
+
+def slot_plan(fields: dict) -> dict:
+    """How an endpoint takes the image slots: a first frame (+ keyframes + last frame), a list of images,
+    or only a last frame (extend)."""
+    if "image" in fields:
+        extra = fields.get("keyframes", {}).get("maxItems", 0) if "keyframes" in fields else 0
+        return dict(kind="frames", field="image", max=1 + extra + ("last_image" in fields), last="last_image" in fields)
+    field = next((name for name in _LIST_FIELDS if name in fields), None)
+    if field:
+        return dict(kind="list", field=field, max=fields[field].get("maxItems", 9))
+    if "last_image" in fields:
+        return dict(kind="last", field="last_image", max=1)
+    return dict(kind="none", field=None, max=0)
+
+
+def mode_image_limit(m: dict, mode: str | None) -> int:
+    """Most images a video model takes in a mode."""
+    if m.get("mode_max") and mode in m["mode_max"]:
+        return m["mode_max"][mode]
+    return m["refs_max"] if mode == "refs" else m.get("frames_max", m["max_refs"])
+
+
+def _catalog_video(key: str, spec: dict) -> dict:
+    """Expose all fields of each selected WaveSpeed video endpoint to the browser."""
+    endpoints = spec["endpoints"]
+    modes = [mode for mode in MODES if mode in endpoints]
+    text = endpoints.get("text", {})["fields"] if "text" in endpoints else {}
+    frames = endpoints.get("frames", {})["fields"] if "frames" in endpoints else {}
+    reference = endpoints.get("refs", {})["fields"] if "refs" in endpoints else {}
+    fields = [entry["fields"] for entry in endpoints.values()]
+    resolution_sets = [set(f["resolution"].get("enum", [])) for f in fields if "resolution" in f and f["resolution"].get("enum")]
+    resolutions = sorted(set.union(*resolution_sets), key=lambda r: int(re.match(r"\d+", r).group()) * (1024 if r.endswith("k") else 1)) if resolution_sets else []
+    if not resolutions and any("size" in f for f in fields):
+        resolutions = ["480p", "720p", "1080p"] if spec["label"] == "WAN 2.5" else ["720p", "1080p"]
+    duration_sets = []
+    for f in (entry["fields"] for mode, entry in endpoints.items() if mode not in FOLLOWS_SOURCE):
+        d = f.get("duration")   # these follow their source's length, so their durations do not widen the range
+        if d:
+            duration_sets.append(set(d["enum"]) if d.get("enum") else set(range(d.get("minimum", 1), d.get("maximum", 30) + 1)))
+    durations = sorted(set.union(*duration_sets)) if duration_sets else [5]
+    def aspects(f):
+        return f.get("aspect_ratio", {}).get("enum") or (["16:9", "9:16"] if "size" in f else ["auto"])
+    all_fields = {name: prop for f in fields for name, prop in f.items()}
+    controls = []
+    for name in ("generate_audio", "enable_web_search", "enable_prompt_expansion", "sound", "bgm",
+                 "movement_amplitude", "style", "shot_type", "cfg_scale", "keep_original_sound"):
+        if name not in all_fields:
+            continue
+        prop = all_fields[name]
+        if prop.get("type") == "boolean":
+            controls.append(dict(key=name, label=name.replace("_", " ").capitalize(), type="bool",
+                                 default=prop.get("default", name in ("generate_audio", "sound"))))
+        elif prop.get("enum"):
+            controls.append(dict(key=name, label=name.replace("_", " ").capitalize(), type="select",
+                                 choices=prop["enum"], default=prop.get("default", prop["enum"][0])))
+    slots = {mode: slot_plan(entry["fields"]) for mode, entry in endpoints.items()}
+    if "frames_last" in endpoints:
+        slots["frames"] = dict(slots["frames"], max=2, last=True)
+    ref_field = slots["refs"]["field"] if "refs" in slots else None
+    refs_max = slots["refs"]["max"] if "refs" in slots else 0
+    frames_max = slots["frames"]["max"] if "frames" in slots else 0
+    return dict(label=spec["label"], kind="video", modes=modes or ["frames"],
+                t2i=endpoints.get("text", endpoints.get("frames"))["id"], edit=endpoints.get("frames", endpoints.get("refs"))["id"],
+                t2v=endpoints.get("text", {}).get("id"), i2v=endpoints.get("frames", {}).get("id"),
+                r2v=endpoints.get("refs", {}).get("id"), catalog_endpoints=endpoints,
+                frames_max=frames_max, refs_max=refs_max, refs_field=ref_field, slots=slots,
+                mode_max={mode: slots[mode]["max"] for mode in modes},
+                max_refs=max([frames_max, refs_max] + [slots[mode]["max"] for mode in modes]),
+                aspects=aspects(text) if text else ["auto"], aspects_frames=["auto"] + [a for a in aspects(frames) if a != "auto"],
+                aspects_refs=["auto"] + [a for a in aspects(reference) if a != "auto"],
+                **{"aspects_" + mode: ["auto"] for mode in FOLLOWS_SOURCE + ("avatar",)},
+                default_aspect="16:9" if "16:9" in aspects(text) else aspects(text)[0],
+                resolutions=resolutions, default_resolution=_VIDEO_DEFAULT_RESOLUTIONS.get(
+                    key, "720p" if "720p" in resolutions else (resolutions[0] if resolutions else None)),
+                durations=durations, min_duration=durations[0], max_duration=durations[-1],
+                default_duration=5 if 5 in durations else durations[0], formats=[], seed="seed" in all_fields,
+                negative="negative_prompt" in all_fields, sequential=False, options=controls,
+                refs_hint="Use image slots in order. Additional endpoint inputs are shown below.",
+                remote_price=True, needs_image="text" not in endpoints, nsfw=bool(spec.get("spicy")),  # the catalog keeps WaveSpeed's "-spicy" marker
+                default_visible=bool(spec.get("default_visible")))
+
+
+_video_catalog = json.loads((Path(__file__).with_name("video_catalog.json")).read_text())
+MODELS.update({key: _catalog_video(key, spec) for key, spec in _video_catalog.items()})
+
+
+def _meshy_models() -> dict:
+    """Six Meshy endpoints, from GET /models on 2026-11-10; T2.5 leads T2.
+
+    Maker reference rules: docs.meshy.ai/en/api/retexture — first view is front.
+    Other endpoints take one source image (no documented priority within a list).
+    """
+    catalog = json.loads(Path(__file__).with_name('meshy_catalog.json').read_text())
+    result = {}
+    for endpoint, entry in catalog.items():
+        fields = entry['api_schema']['api_schemas'][0]['request_schema']['properties']
+        text = endpoint.endswith('text-to-3d')
+        retexture = endpoint.endswith('retexture')
+        key = endpoint.replace('/', '-')
+        label = ('Meshy ' + ('T2.5' if '/t2.5/' in endpoint else 'T2') + (' Text to 3D' if text else ' Image to 3D')
+                 if '/t2' in endpoint else 'Meshy N1 Retexture' if retexture else 'Meshy Relief')
+        options = []
+        handled = {'prompt', 'image', 'images', 'seed', 'negative_prompt', 'model'}
+        if text or retexture:
+            handled.add('texture_image')  # optional texture image uses the reference slot
+        for name, prop in fields.items():
+            if name in handled:
+                continue
+            default = prop.get('default', '')
+            if name == 'variant':
+                default = 'high'
+            if prop.get('enum'):
+                choices = prop['enum']
+                if default == '':
+                    choices = ['', *choices]
+                opt = dict(type='select', choices=choices)
+            elif prop['type'] == 'boolean':
+                opt = dict(type='bool')
+            elif prop['type'] in ('number', 'integer'):
+                opt = dict(type='number', step=1 if prop['type'] == 'integer' else 'any',
+                           **{k: prop[k] for k in ('minimum', 'maximum') if k in prop})
+            else:
+                opt = dict(type='text')
+            options.append(dict(key=name, label=name.replace('_', ' ').capitalize(), default=default,
+                                help=prop.get('description', ''), **opt))
+        result[key] = dict(label=label, kind='3d', t2i=endpoint, edit=endpoint,
+            max_refs=4 if retexture else 1, needs_image=not text, prompt_optional=not text,
+            aspects=['auto'], default_aspect='auto', no_aspect=True,
+            resolutions=[], default_resolution=None, formats=[], seed='seed' in fields,
+            negative='negative_prompt' in fields, sequential=False, options=options,
+            remote_price=True, default_visible='/t2.5/' in endpoint or '/t2/' not in endpoint,
+            mesh_schema=fields, mesh_required=entry['api_schema']['api_schemas'][0]['request_schema']['required'],
+            edit_image_field='images' if retexture else 'texture_image' if text else 'image',
+            api_fields={'model': fields['model']} if retexture else {})
+        if retexture:
+            result[key]['priority_refs'] = 1
+    return result
+
+
+MODELS.update(_meshy_models())
+
+
+def pixel_size(aspect: str, tier: str, max_side: int | None = None) -> str:
+    """Convert an aspect and area tier to the 'width*height' API field."""
+    side = {"1k": 1024, "2k": 2048, "4k": 4096}.get(tier, 2048)
+    w, h = (int(x) for x in aspect.split(":"))
+    r = math.sqrt(w / h)
+    width, height = side * r, side / r
+    if max_side and max(width, height) > max_side:
+        scale = max_side / max(width, height)
+        width, height = width * scale, height * scale
+    rnd = lambda v: max(64, int(round(v / 8) * 8))
+    return f"{rnd(width)}*{rnd(height)}"
+
+
+def is_video(m: dict) -> bool:
+    return m.get("kind") == "video"
+
+
+def ref_mode(p: dict, models: dict) -> str:
+    """How reference images are used on a video model; References is the default wherever the model has it."""
+    modes = models.get(p.get("model"), {}).get("modes", ["refs", "frames"])
+    want = p.get("ref_mode") or "refs"
+    return want if want in modes else modes[0]
+
+
+def video_aspects(m: dict, p: dict, n_refs: int, models: dict) -> list[str]:
+    mode = ref_mode(p, models)
+    if mode in SOURCE_MODES and m.get("aspects_" + mode):
+        return m["aspects_" + mode]   # follows the source video (or the avatar image)
+    return m["aspects"] if not n_refs else m["aspects_" + mode]
+
+
+def clamp_duration(m: dict, d) -> int:
+    try:
+        d = math.ceil(float(d))
+    except (TypeError, ValueError):
+        d = m["default_duration"]
+    if m.get("durations"):
+        return min(m["durations"], key=lambda allowed: (abs(allowed - d), allowed))
+    return max(m["min_duration"], min(m["max_duration"], d))
+
+
+def build_video_payload(m: dict, p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
+    if m.get("catalog_endpoints"):
+        return build_catalog_video_payload(m, p, refs, job_index, models)
+    payload: dict = {"duration": clamp_duration(m, p.get("duration")), "resolution": p.get("resolution") or m["default_resolution"]}
+    if p.get("prompt", "").strip():
+        payload["prompt"] = p["prompt"].strip()
+    a = p.get("aspect")
+    if a and a != "auto" and a in video_aspects(m, p, len(refs), models):
+        payload["aspect_ratio"] = a
+    if m.get("seed"):
+        s = p.get("seed")
+        payload["seed"] = (int(s) + job_index) if s not in (None, "", -1, "-1") else -1
+    for opt in m["options"]:
+        if opt["key"] in p.get("options", {}):
+            payload[opt["key"]] = p["options"][opt["key"]]
+    if not refs:
+        if not m.get("t2v"):
+            raise ProviderError(f"{m['label']} needs a first-frame image.")
+        return m["t2v"], payload
+    if ref_mode(p, models) == "refs" and m.get("r2v"):
+        payload[m["refs_field"]] = refs[: m["refs_max"]]
+        return m["r2v"], payload
+    frames = refs[: m["frames_max"]]   # in slot order: first, [middle keyframes…], last
+    payload["image"] = frames[0]
+    if len(frames) > 1:
+        payload["last_image"] = frames[-1]
+    if len(frames) > 2:
+        payload["keyframes"] = frames[1:-1]
+    return m["i2v"], payload
+
+
+def build_catalog_video_payload(m: dict, p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
+    endpoints = m["catalog_endpoints"]
+    chosen = ref_mode(p, models)
+    if chosen in SOURCE_MODES and chosen in endpoints:
+        mode = chosen   # the source video (or avatar audio) comes from the endpoint's own inputs
+    else:
+        mode = "text" if not refs else (chosen if chosen in endpoints else "frames")
+    if mode == "text" and mode not in endpoints:
+        raise ProviderError(f"{m['label']} needs an image.")
+    max_refs = mode_image_limit(m, mode)
+    if len(refs) > max_refs:
+        raise ProviderError(f"{m['label']} takes no images in {MODE_NAMES[mode]} mode." if not max_refs else
+                            f"{m['label']} accepts at most {max_refs} images in {MODE_NAMES[mode]} mode.")
+    if mode == "frames" and len(refs) > 1 and "frames_last" in endpoints:
+        mode = "frames_last"
+    endpoint = endpoints[mode]
+    fields = endpoint["fields"]
+    payload = {}
+    if "prompt" in fields and p.get("prompt", "").strip():
+        payload["prompt"] = p["prompt"].strip()
+    if "duration" in fields and mode not in ("edit", "motion", "avatar"):   # these keep the source length unless api_inputs sets duration
+        payload["duration"] = clamp_duration(m, p.get("duration"))
+        allowed = fields["duration"].get("enum")
+        if allowed and payload["duration"] not in allowed:
+            payload["duration"] = min(allowed, key=lambda x: (abs(x - payload["duration"]), x))
+    if "resolution" in fields and m["resolutions"]:
+        resolution = p.get("resolution") or m["default_resolution"]
+        allowed = fields["resolution"].get("enum") or []
+        if allowed and resolution not in allowed and resolution == m["default_resolution"]:
+            resolution = allowed[0]
+        payload["resolution"] = resolution
+    if "aspect_ratio" in fields:
+        aspect = p.get("aspect") or m["default_aspect"]
+        if aspect != "auto":
+            payload["aspect_ratio"] = aspect
+    if "size" in fields:
+        aspect = p.get("aspect") or "16:9"
+        resolution = p.get("resolution") or m["default_resolution"]
+        dimensions = {"480p": (832, 480), "720p": (1280, 720), "1080p": (1920, 1080)}
+        w, h = dimensions[resolution]
+        payload["size"] = f"{h}*{w}" if aspect == "9:16" else f"{w}*{h}"
+    if "negative_prompt" in fields and p.get("negative", "").strip():
+        payload["negative_prompt"] = p["negative"].strip()
+    if "seed" in fields:
+        seed = p.get("seed")
+        payload["seed"] = int(seed) + job_index if seed not in (None, "", -1, "-1") else -1
+    for option in m["options"]:
+        name = option["key"]
+        if name in fields and name in p.get("options", {}):
+            payload[name] = p["options"][name]
+    if refs:
+        plan = slot_plan(fields)
+        if plan["kind"] == "list":
+            payload[plan["field"]] = refs
+        elif plan["kind"] == "last":
+            payload["last_image"] = refs[0]
+        elif plan["kind"] == "frames":
+            payload["image"] = refs[0]   # in slot order: first, [middle keyframes…], last
+            if len(refs) > 1 and "last_image" in fields:
+                payload["last_image"] = refs[-1]
+            if len(refs) > 2:
+                payload["keyframes"] = refs[1:-1]
+    extras = p.get("api_inputs") or {}
+    if not isinstance(extras, dict):
+        raise ProviderError("Additional API inputs must be a JSON object.")
+    for name, value in extras.items():
+        if name not in fields:
+            raise ProviderError(f"{m['label']} {mode} does not accept {name}.")
+        payload[name] = value
+    for name, value in payload.items():
+        prop = fields[name]
+        if prop.get("enum") and value not in prop["enum"]:
+            raise ProviderError(f"{name} must be one of {prop['enum']}.")
+        if prop.get("type") == "array" and (not isinstance(value, list) or len(value) > prop.get("maxItems", 10**9)):
+            raise ProviderError(f"{name} needs a list of at most {prop.get('maxItems', 'the supported number of')} items.")
+        if prop.get("type") in ("integer", "number") and not isinstance(value, (int, float)):
+            raise ProviderError(f"{name} must be a number.")
+        if isinstance(value, (int, float)) and (value < prop.get("minimum", value) or value > prop.get("maximum", value)):
+            raise ProviderError(f"{name} is outside the supported range.")
+    missing = set(endpoint["required"]) - set(payload)
+    if "video" in missing:
+        raise ProviderError(f"{m['label']} needs a source video: drop a result video on the video field or paste a video URL.")
+    if "audio" in missing:
+        raise ProviderError(f"{m['label']} needs an audio track: paste an audio URL in the audio field.")
+    if "image" in missing:
+        raise ProviderError(f"{m['label']} needs an image in slot 1 for {MODE_NAMES[mode]} mode.")
+    if missing:
+        raise ProviderError(f"{m['label']} needs {', '.join(sorted(missing))} for {mode}.")
+    return endpoint["id"], payload
+
+
+REF_FIELDS = ("images", "image", "last_image", "keyframes", "reference_images")
+MODE_NAMES = {"text": "text-to-video", "frames": "frames", "frames_last": "frames", "refs": "references",
+              "edit": "video edit", "extend": "video extend", "motion": "motion control", "avatar": "talking avatar"}
+
+
+def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
+    """The endpoint and JSON body for one generation. The body always states the content filter choice: off
+    unless the caller turns it on."""
+    path, payload = _model_payload(p, refs, job_index, models)
+    if models[p['model']].get('kind') != '3d':
+        payload[CONTENT_FILTER["key"]] = bool((p.get("options") or {}).get(CONTENT_FILTER["key"], CONTENT_FILTER["default"]))
+    return path, payload
+
+
+def _model_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
+    m = models[p["model"]]
+    if m.get('kind') == '3d':
+        return build_mesh_payload(m, p, refs, job_index)
+    if is_video(m):
+        return build_video_payload(m, p, refs, job_index, models)
+    prompt = (p.get("prompt") or "").strip()
+    payload: dict = {}
+    if m.get("sequential"):
+        n = int(p.get("count", 1))
+        if n > 1 and not re.search(rf"\b{n}\b", prompt):
+            prompt += f"\n\nGenerate {n} images."  # the model reads the count from the prompt too
+        payload["max_images"] = n
+        payload["size"] = pixel_size(p["aspect"], p["resolution"])
+    elif m.get("size_map"):
+        payload["size"] = m["size_map"].get(p.get("aspect"), m["size_map"][m["default_aspect"]])
+    elif m.get("size_max"):
+        payload["size"] = pixel_size(p.get("aspect") or m["default_aspect"],
+                                     p.get("resolution") or m["default_resolution"], m["size_max"])
+    else:
+        if p.get("aspect") and p["aspect"] != "auto":
+            payload["aspect_ratio"] = p["aspect"]
+        if p.get("resolution") and m["resolutions"]:
+            payload["resolution"] = p["resolution"]
+    if m["formats"] and p.get("format"):
+        payload["output_format"] = p["format"]
+    if p.get("options", {}).get("background") == "transparent" and payload.get("output_format") not in (None, "png"):
+        raise ProviderError("Transparent background requires PNG output.")
+    if prompt or not m.get("prompt_optional"):
+        payload["prompt"] = prompt
+    if m.get("negative") and p.get("negative", "").strip():
+        payload["negative_prompt"] = p["negative"].strip()
+    if m.get("seed"):
+        s = p.get("seed")
+        payload["seed"] = (int(s) + job_index) if s not in (None, "", -1, "-1") else -1
+    for opt in m["options"]:
+        value = p.get("options", {}).get(opt["key"], opt["default"])
+        if (opt["key"] == "variant" or opt["key"] not in p.get("options", {})
+                and not opt.get("send_default")
+                or (refs and opt["key"] in m.get("t2i_only_options", ()))
+                or (not refs and opt["key"] in m.get("edit_only_options", ()))):
+            continue
+        if opt["type"] == "text":
+            value = str(value or "").strip()
+            if not value:
+                continue   # optional input left empty
+        elif opt["type"] == "number":
+            try:
+                value = float(value)
+            except (TypeError, ValueError):
+                raise ProviderError(f"{opt['label']} must be a number.") from None
+            if not opt.get("minimum", value) <= value <= opt.get("maximum", value):
+                raise ProviderError(f"{opt['label']} must be from {opt['minimum']} to {opt['maximum']}.")
+            if opt.get("step") == 1:
+                if not value.is_integer():
+                    raise ProviderError(f"{opt['label']} must be a whole number.")
+                value = int(value)   # integer fields
+        elif opt["type"] == "select" and opt["choices"] and isinstance(opt["choices"][0], int):
+            value = int(value)
+        payload[opt["key"]] = value
+    if m.get("needs_image") and not refs:
+        raise ProviderError(f"{m['label']} needs an image in reference slot 1.")
+    if refs:
+        field = m.get("edit_image_field") or "images"
+        single = field in ("image", "sref")
+        payload[field] = refs[0] if single else refs
+        if single and m.get("edit_extra_field") and len(refs) > 1:
+            payload[m["edit_extra_field"]] = refs[1:]
+        for name in m.get("edit_omit", ()):
+            payload.pop(name, None)
+    if m.get("variants"):
+        choice = p.get("options", {}).get("variant") or next(o["default"] for o in m["options"] if o["key"] == "variant")
+        if choice not in m["variants"]:
+            raise ProviderError(f"Unknown {m['label']} variant: {choice}.")
+        return m["variants"][choice][bool(refs)], payload
+    return (m["edit"] if refs else m["t2i"]), payload
+
+
+def build_mesh_payload(m: dict, p: dict, refs: list[str], job_index: int) -> tuple[str, dict]:
+    """Only send fields in the verified Meshy schema, before any paid submission."""
+    fields = m['mesh_schema']
+    if len(refs) > m['max_refs']:
+        raise ProviderError(f"{m['label']} accepts at most {m['max_refs']} reference images.")
+    payload = {}
+    for opt in m['options']:
+        value = (p.get('options') or {}).get(opt['key'], opt['default'])
+        if value not in ('', None):
+            payload[opt['key']] = value
+    if 'prompt' in fields:
+        payload['prompt'] = (p.get('prompt') or '').strip()
+    if 'negative_prompt' in fields and p.get('negative'):
+        payload['negative_prompt'] = p['negative']
+    if 'seed' in fields and p.get('seed') not in ('', None, -1, '-1'):
+        payload['seed'] = int(p['seed']) + job_index
+    if refs:
+        field = m['edit_image_field']
+        payload[field] = refs if field == 'images' else refs[0]
+    extras = p.get('api_inputs') or {}
+    if set(extras) - set(m['api_fields']):
+        raise ProviderError('Unsupported additional 3D model input.')
+    payload.update(extras)
+    for name in m['mesh_required']:
+        if not payload.get(name):
+            raise ProviderError(f"{m['label']} needs {name}.")
+    if m['needs_image'] and not refs:
+        raise ProviderError(f"{m['label']} needs a source image in reference slot 1.")
+    for name, value in list(payload.items()):
+        prop = fields[name]
+        if prop['type'] in ('integer', 'number'):
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise ProviderError(f'{name} must be a number.') from None
+            if not math.isfinite(number) or number < prop.get('minimum', number) or number > prop.get('maximum', number):
+                raise ProviderError(f'{name} is outside the supported range.')
+            if prop['type'] == 'integer' and not number.is_integer():
+                raise ProviderError(f'{name} must be a whole number.')
+            payload[name] = int(number) if prop['type'] == 'integer' else number
+        elif prop['type'] == 'boolean' and type(value) is not bool:
+            raise ProviderError(f'{name} must be true or false.')
+        elif prop['type'] == 'string' and (not isinstance(value, str) or len(value) > prop.get('maxLength', len(value))):
+            raise ProviderError(f'{name} is invalid or too long.')
+        if prop.get('enum') and value not in prop['enum']:
+            raise ProviderError(f"{name} must be one of {prop['enum']}.")
+    if payload.get('remove_base') and 'base_thickness_mm' in payload:
+        raise ProviderError('Leave base thickness empty when removing the base.')
+    return m['t2i'], payload
+
+
+def upload_bytes(http, base: str, blob: bytes, name: str, mime: str, key: str) -> str:
+    boundary = f"wc{uuid.uuid4().hex}"
+    head = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+            f"Content-Type: {mime}\r\n\r\n").encode()
+    status, resp = http("POST", f"{base}/media/upload/binary", key=key,
+                        raw=head + blob + f"\r\n--{boundary}--\r\n".encode(),
+                        ctype=f"multipart/form-data; boundary={boundary}", timeout=180)
+    if status != 200:
+        raise ProviderError(f"Reference upload refused (HTTP {status}): {resp[:300].decode(errors='replace')}")
+    d = json.loads(resp).get("data") or {}
+    url = d.get("download_url") or d.get("url")
+    if not url:
+        raise ProviderError("Reference upload returned no URL.")
+    return url
+
+
+def submit(http, base: str, path: str, payload: dict, key: str) -> str:
+    status, resp = http("POST", f"{base}/{path}", key=key, body=payload, timeout=90)
+    text = resp.decode(errors="replace")
+    if status in (401, 403):
+        raise ProviderError(f"WaveSpeed rejected the API key (HTTP {status}).")
+    if status != 200:
+        raise ProviderError(f"Submit failed (HTTP {status}): {text[:400]}", rejected=status in (400, 422))
+    rid = (json.loads(text).get("data") or {}).get("id")
+    if not rid:
+        raise ProviderError(f"Submit returned no request id: {text[:300]}")
+    return rid
+
+
+def quote_price(http, base: str, path: str, payload: dict, key: str) -> tuple[float, float]:
+    """Get a price quote for model inputs without submitting a generation."""
+    status, resp = http("POST", f"{base}/model/price", key=key,
+                        body={"model_id": path, "inputs": payload}, timeout=30)
+    data = json.loads(resp)
+    if status != 200 or data.get("code") != 200:
+        raise ProviderError(f"Price check failed: {data.get('message') or f'HTTP {status}'}")
+    quote = data.get("data") or {}
+    try:
+        original, discounted = float(quote["price"]), float(quote["discounted_price"])
+    except (KeyError, TypeError, ValueError):
+        raise ProviderError("Price check returned no usable price.") from None
+    if not all(math.isfinite(x) and x >= 0 for x in (original, discounted)):
+        raise ProviderError("Price check returned no usable price.")
+    return original, discounted
+
+
+def account_balance(http, base: str, key: str) -> float:
+    """Read the account's USD balance without submitting a generation."""
+    status, resp = http("GET", f"{base}/balance", key=key, timeout=15)
+    try:
+        data = json.loads(resp)
+    except ValueError:
+        raise ProviderError("Balance check returned an invalid response.") from None
+    if not isinstance(data, dict):
+        raise ProviderError("Balance check returned an invalid response.")
+    if status != 200 or data.get("code") != 200:
+        raise ProviderError(f"Balance check failed: {data.get('message') or f'HTTP {status}'}")
+    account = data.get("data")
+    balance = account.get("balance") if isinstance(account, dict) else None
+    if type(balance) not in (int, float) or not math.isfinite(balance):
+        raise ProviderError("Balance check returned no usable amount.")
+    return float(balance)
+
+
+def poll(http, base: str, rid: str, key: str) -> tuple[str, list[str]]:
+    status, body = http("GET", f"{base}/predictions/{rid}/result", key=key, timeout=30)
+    if status != 200:
+        raise ProviderError(f"Poll failed (HTTP {status}): {body[:200].decode(errors='replace')}")
+    d = json.loads(body).get("data") or {}
+    state = (d.get("status") or "").lower()
+    if state in ('failed', 'cancelled', 'timeout', 'deleted'):
+        raise ProviderError(f"Failed on WaveSpeed: {d.get('error') or 'no reason given'}", rejected=True)
+    return state, list(d.get("outputs") or [])
+
+
+def page_resolutions(html: str) -> list[str]:
+    """The `resolution` choices listed in a model page's embedded schema ([] if none found)."""
+    m = re.search(r'resolution\\?"\s*:\s*\{[^{}]*?enum\\?"\s*:\s*\[([^\]]*)\]', html)
+    return re.findall(r'[0-9.]+k', m.group(1).replace("\\", "")) if m else []
+
+
+def check_upcoming(http, site: str) -> dict:
+    notes, unknown = [], []
+
+    def fetch(slug: str):
+        try:
+            status, body = http("GET", f"{site}/{slug}", timeout=20)
+        except ProviderError:
+            return None, ""
+        return status, body.decode(errors="replace")
+
+    found = False
+    for slug in WATCH_SEQUENTIAL:
+        status, _ = fetch(slug)
+        if status == 200:
+            notes.append(f"Seedream 5.0 Pro Sequential now appears to be on WaveSpeed ({site}/{slug}).")
+            found = True
+            break
+        if status != 404:
+            unknown.append(f"sequential ({slug}: HTTP {status})")
+    four_k = None
+    for slug in WATCH_4K:
+        status, html = fetch(slug)
+        if status == 200:
+            res = page_resolutions(html)
+            if "4k" in res:
+                four_k = slug
+                break
+            if not res:
+                unknown.append(f"4k ({slug}: no resolution list found on the page)")
+        else:
+            unknown.append(f"4k ({slug}: HTTP {status})")
+    if four_k:
+        notes.append(f"Seedream 5.0 Pro now lists 4k resolution on WaveSpeed ({site}/{four_k}).")
+    if notes:
+        notes.append("Ask your agent to add the new option(s) to mondocraft.")
+    return {"done": True, "notes": notes, "unknown": unknown}
+
+
+# Models another provider also serves: the same family name across catalogs lets the app compare their prices.
+# base_price: WaveSpeed's list price at default settings (text-to-image), from GET /api/v3/models on 2026-11-06.
+MODELS["flux3-klein"].update(family="flux-3-klein", base_price=0.01)   # Distilled
+MODELS["flux2-klein"].update(family="flux-2-klein", base_price=0.01)   # 9B
+
+# Public release date of each model (the maker's launch or general availability; a variant WaveSpeed serves,
+# such as Spicy, Ultra or Multi, carries its base model's date). Shown when hovering a model in Options.
+# Researched 2026-11-06 from the makers' announcements and launch coverage. A model whose launch day could not
+# be confirmed has no date (P-H3 Image, Seedance 2.5 Turbo, Seedance 2.0 Turbo, Kling 4.0 Flash, WAN 3.0 Prime).
+RELEASED = {
+    # Maker sources checked 2026-11-10:
+    # https://docs.meshy.ai/en/api/changelog (T2: Jul 13; T2.5: Oct 15)
+    # https://www.meshy.ai/blog/meshy-n1-texture (available to all users Oct 30)
+    # https://seed.bytedance.com/en/blog_list/visual (Seedream 5.5: Nov 9)
+    # Relief: Nov 5 is its API debut; the Oct 28 tutorial predates it but does not
+    # establish the model's launch day. Leave undated until that day is confirmed.
+    "meshy-t2-text-to-3d": "2026-07-13", "meshy-t2-image-to-3d": "2026-07-13",
+    "meshy-t2.5-text-to-3d": "2026-10-15", "meshy-t2.5-image-to-3d": "2026-10-15",
+    "meshy-n1-retexture": "2026-10-30",
+    "gpt2": "2026-04-21", "gpt26": "2026-11-04", "grok-image2": "2026-08-07",
+    "midjourney81": "2026-04-30", "ideogram45": "2026-09-30", "krea3": "2026-10-15", "minimax-h3-2k": "2026-07-31", "gpt25": "2026-09-08", "gpt15": "2025-12-16",
+    "seedream5-pro": "2026-07-08", "seedream5-flash": "2026-09-15", "seedream5-lite": "2026-02-13",
+    "seedream55": "2026-11-09", "seedream55-layers": "2026-11-09",
+    "seedream45": "2025-12-03", "seedream45-seq": "2025-12-03",
+    "nano-banana": "2025-08-26", "nano-banana2": "2026-02-26", "nano-banana2-lite": "2026-06-30",
+    "nano-banana21": "2026-10-06", "nano-banana-pro": "2025-11-20", "nano-banana-pro-ultra": "2025-11-20",
+    "nano-banana-pro-multi": "2025-11-20",
+    "qwen": "2025-08-04", "qwen2": "2026-02-10", "qwen3": "2026-07-21", "qwen3-pro": "2026-08-04",
+    "minimax-h3": "2026-07-31", "minimax-h3-image": "2026-11-10", "minimax-h3-video": "2026-07-31", "minimax-h3-spicy": "2026-07-31",
+    "wan25-image": "2025-09-24", "wan25-video": "2025-09-24", "wan26-image": "2025-12-16", "wan26-video": "2025-12-16",
+    "wan26-spicy": "2025-12-16", "wan27-image": "2026-04-01", "wan27-video": "2026-04-07", "wan27-spicy": "2026-04-07",
+    "wan3": "2026-08-24", "wan3-spicy": "2026-08-24",
+    "flux3-klein": "2026-10-15", "flux2-klein": "2026-01-15", "z-image-turbo": "2025-11-27",
+    "seedance20": "2026-02-12", "seedance20-spicy": "2026-02-12", "seedance20-mini": "2026-06-15",
+    "seedance25": "2026-07-31", "seedance25-spicy": "2026-07-31",
+    "kling26": "2025-12-03", "kling3": "2026-02-05", "kling-o3": "2026-02-05", "kling3-turbo": "2026-06-17",
+    "kling4": "2026-10-15",
+    "happyhorse10": "2026-04-27", "happyhorse11": "2026-06-22",
+    "gemini-omni11": "2026-08-27", "gemini-omni12": "2026-11-05",
+    "veo31": "2025-10-15", "veo31-lite": "2026-03-31",
+    "vidu-q3": "2026-01-30", "vidu-q4": "2026-10-07",   # Vidu Q4: the Preview, the version offered
+    "hailuo23": "2025-10-28", "grok": "2026-02-02", "grok15": "2026-06-16",
+}
+for _key, _date in RELEASED.items():
+    MODELS[_key]["released"] = _date
+for _m in MODELS.values():
+    if _m.get('kind') != '3d':
+        _m["options"] = [*_m["options"], CONTENT_FILTER]
+
+# How each model's prompt names its reference images, from the prompt field descriptions in GET /api/v3/models
+# (read 2026-11-06). `@image N` tags in the user's prompt become this wording (see ref_tags.py): {n} is the
+# image's position among the images sent, counted from 1; {i} counts from 0. A family's frames-only variants
+# (Spicy) use the family's wording. Models whose descriptions name no wording take "image {n}", the wording
+# FLUX documents and the one the other image models follow in plain language.
+_REF_TAG_FAMILIES = {
+    "@Image {n}": ("seedance25", "seedance25-turbo", "seedance25-spicy", "seedance20", "seedance20-turbo",
+                   "seedance20-mini", "seedance20-spicy"),
+    "@Image{n}": ("kling4", "kling4-flash"),
+    "<<<image_{n}>>>": ("kling3", "kling3-turbo", "kling-o3"),
+    "<Picture {n}>": ("minimax-h3", "p-h3", "minimax-h3-video", "minimax-h3-spicy"),
+    "Image {n}": ("wan3", "wan3-prime", "wan3-spicy", "wan27-video", "wan27-spicy"),
+    "character{n}": ("wan26-video", "wan26-spicy"),
+    "[Image {n}]": ("happyhorse10", "happyhorse11"),
+    "<IMAGE_REF_{i}>": ("gemini-omni11", "gemini-omni12"),
+    "<IMAGE_{i}>": ("grok", "grok15"),
+    "<image-{n}>": ("krea3",),
+}
+REF_TAGS = {key: template for template, keys in _REF_TAG_FAMILIES.items() for key in keys}
+for _key, _m in MODELS.items():
+    _m["ref_tag"] = REF_TAGS.get(_key, "image {n}")

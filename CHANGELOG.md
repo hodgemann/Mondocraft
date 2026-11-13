@@ -1,0 +1,327 @@
+# Changelog
+
+Mondocraft uses `major.minor.patch` version numbers. A new feature raises the minor number, a fix or
+adjustment raises the patch number, and commits that change only documentation, the to-do list or tests
+keep the version. 1.0.0 is the rename from Wavecraft to Mondocraft. Versions before 1.38.0 were numbered
+after the fact. Public source history begins with a clean snapshot.
+- **1.123.1** — 2026-11-13 — Fix folder selection when importing a new workspace: local Browse and the paired-device folder picker accept fields without a change handler, preserving the selected path until Import is pressed. Use the bordered goose throughout the installer wizard. Rebuild the Windows installer and refresh the release screenshot.
+- **1.123.0** — 2026-11-13 — Add a local Windows x64 installer with a native console launcher, complete Remix runtime and video-frame tools, folder selection without drive-capacity probes, distinct goose icons and uninstall support that keeps generated files and saved prompts by default.
+- **1.122.2** — 2026-11-13 — Link the lower-left Mondocraft version label to the GitHub repository in a separate browsing context, preserving its colour, dimensions and position. Refresh the README console screenshot from existing Test2 results at the same version.
+- **1.122.1** — 2026-11-13 — Prepare isolated contributor checks with neutral example prompts, add local publication snapshot checks, ignore local archives and download markers, and clarify the development and backup documentation. The README records support for 101 models across three API providers.
+- **1.122.0** — 2026-11-13 — Add the goose browser-tab favicon, cropped around its head from the supplied artwork, with 16, 32 and 48-pixel sizes; the icon also loads on paired-device login screens.
+- **1.121.4** — 2026-11-13 — Model option labels (37 keys, among them Seedream 5.5's Safety checker, Background and Maximum output images) translated into all 55 languages; British English spells "Output colour space"
+- **1.121.3** — 2026-11-13 — The translation key collector picks up every image and video option label from the provider modules (and the WaveSpeed catalog video controls) instead of a hand-kept list; the safety tolerance label is one key with its maximum as `{n}`
+- **1.121.2** — 2026-11-13 — Image and video option labels from provider metadata go through translation; fal Seedream 5.5 settings (Watermark, Text recognition), the prompt box trash can and the results pages translated into all 55 languages (9 keys)
+- **1.121.1** — 2026-11-13 — Workspace prompt transfer, workspace export and import, and the "Add prompt to catalog" wording translated into all 55 languages (32 keys; British English spells "catalogue")
+- **1.121.0** — 2026-11-13 — Results come in pages of 200, newest first: Newer and Older buttons with the page number under the last result step through the whole history (with the same filters and search), and the browser holds only the page shown. A new search, filter or generation goes back to the newest page. `/api/batches` takes a `page` field and answers whether an older page follows in the `X-Mondocraft-Older` header
+- **1.120.0** — 2026-11-13 — Portable history paths: `history.jsonl` names its files relative to a named root (`{save}/…` the workspace's save location, `{downloads}/…` the Download folder, `{app}/…` the program folder, `{workspace}/…` the workspace folder), written with `/`, and resolves them against this computer's folders when read, so a workspace folder copied by hand to another computer or system (Linux to Windows and back) finds its files. Each entry also keeps the folders it was written with, so outputs stay found after the save location changes. Older absolute entries are read as they are; one whose root does not exist here (another computer's drive or home folder) is matched against the local roots on read, without rewriting the file. Workspace export keeps each path relative to its root (a reference image keeps its folders), and an import without "Include downloads" points each output at its place under the root instead of a `downloads/<name>` that holds nothing; older zips still import.
+- **1.119.2** — 2026-11-13 — Options "Add a saved prompt" renamed "Add prompt to catalog", with its button and messages
+- **1.119.1** — 2026-11-13 — Updating a workspace with "Include downloads" ticked copies every output in the zip that the workspace does not already have with the same bytes, including outputs left out by an earlier import without downloads or deleted since; the history entries already there point at the copies. A different file of the same name is never overwritten.
+- **1.119.0** — 2026-11-13 — The workspace import dialog gains "Update a workspace": the zip is merged into the chosen workspace, adding saved prompts it lacks (exact duplicates are skipped, the same match as Transfer prompts), rejection records and history entries not already there, and the outputs those new history entries point at. The workspace keeps its name, colour theme, folders and settings, and the dialog's message line reports the prompts added and skipped; a second import of the same zip adds nothing. "Include downloads" now sits after the Export and Import buttons and serves both: unticked, an import copies no outputs. `POST /api/workspaces/import?mode=update&target=<id>`, `&downloads=0`.
+- **1.118.0** — 2026-11-13 — The workspace import dialog gains "Replace a workspace" with a workspace menu (any workspace, the main one included, set to the open one): the zip's saved prompts, rejection records and history take the place of that workspace's, and a file the zip lacks is removed. The workspace keeps its name, colour theme, folder and save location; outputs in the zip go byte for byte into its folder's `downloads` subfolder (the program folder's for the main workspace) without overwriting. The open workspace stays open; when it is the one replaced, its saved prompts and results reload in the open tab without a page reload. A failed write puts the workspace's files back. `POST /api/workspaces/import?mode=replace&target=<id>`.
+- **1.117.0** — 2026-11-13 — Options → Prompt catalog → Workspace → Import adds a workspace zip as a new workspace: the system file dialog picks the zip, a small import dialog ("Add as new workspace") takes an optional prompt folder (Browse, blank uses `workspaces/<name>`), and Mondocraft switches to the new workspace. The whole zip is checked before any file is written; a taken name becomes "Name (2)" and a taken folder "folder-2". Prompt files are encrypted when prompt encryption is on, outputs are copied byte for byte into the workspace folder's `downloads` subfolder without overwriting any file, and history paths point at them.
+- **1.116.0** — 2026-11-13 — Options → Prompt catalog → Workspace → Export saves the shown workspace as a zip in the Download folder: its name and colour theme, saved prompts, rejection records and history, never API keys, secrets or global settings. Encrypted prompt files go in as plain text, history paths become relative (`downloads/<name>`), and "Include downloads" (off by default) adds the generated outputs byte for byte.
+- **1.115.0** — 2026-11-13 — Leaving the result viewer (bordered or full screen) after stepping through results scrolls the results pane to the last result viewed, placing it where the first clicked result sat on screen and never under the pinned title bar.
+- **1.114.2** — 2026-11-12 — Development demo-batch helper supports larger T2I batches, skips reference-image prompts, prepares priced plans without submitting, checks cumulative budgets, and verifies downloaded files against workspace history.
+- **1.114.1** — 2026-11-12 — Accent-coloured section headings in every theme, including Dark teal and Stereo Bench; Galactic keeps magenta and saturated red themes use their readable gold accent. Heading sizes and spacing stay unchanged.
+- **1.114.0** — 2026-11-12 — A trash can at the left of the prompt's character count empties the prompt box (Ctrl+Z brings the text back); it has no label, only a hover tip, and is disabled while the box is empty.
+- **1.113.0** — 2026-11-12 — Dragging a result thumbnail out of the browser drops the file under its real name instead of `file.png`: result URLs end in the file name (`/file/<name>?p=…`) and the server names the file in `Content-Disposition`. In Chromium browsers the drag also carries the file itself (`DownloadURL`) for drops on other programs.
+- **1.112.0** — 2026-11-12 — Add fal's Seedream 5.5 text-to-image, Edit and Layerize models with PNG defaults, transparent backgrounds, layer and text-recognition settings, live prices including input fees and layer output caps, and the November 9 release date in Options hover popups. All three endpoints participate in fal's model and price-drop checks.
+- **1.112.1** — 2026-11-12 — Clearer prompt transfer buttons: Copy and Move are two buttons that name the selection ("Copy 3 prompts") and act in one click, replacing the Copy/Move menu beside a button of the same name. A select-all checkbox with a partial state heads the list beside the count, replacing the small Tick all and Clear all buttons, and applies to the rows shown. The last result line clears when the selection changes, a search without matches says so, keyboard focus stays in the dialog after a transfer, and the buttons wrap at phone width.
+- **1.111.0** — 2026-11-12 — Options → Prompt catalog → Transfer prompts copies or moves individual saved prompts or whole catalogs between workspaces, with search and selection across image, video and 3D prompts. Keep saved metadata and encryption, skip destination duplicates, and refresh the active prompt list without reloading the tab.
+- **1.110.3** — 2026-11-12 — Enter leaves full screen in the result and 3D viewers; text editing, form submission, button activation and the 3D point-selection shortcut keep their Enter behavior.
+- **1.110.2** — 2026-11-12 — Remove the 1.4 MB standalone Stereo Bench copy `sbs-viewer_redblue.html` from the repository: the resolver unit test checks `viewer3d.html` alone, and the Stereo Bench test kit ships the corrected resolver functions as `resolver.js` (cut from `viewer3d.html`), adding a standalone viewer only when one is passed with `--viewer`.
+- **1.110.1** — 2026-11-12 — Translate the pending page text into all 55 languages: the workspace colour theme choice None, the Options section headings, the prompt character count, the shorter result-copy tooltip and the Garnet and ivory, Claret and pearl, Scarlet and graphite, Crimson and steel, Cardinal red and Oxblood red theme labels (Prompt catalogue in UK English); remove translations the page no longer uses.
+- **1.110.0** — 2026-11-12 — Each workspace can have a default colour theme (Options → Workspace → Colour theme), applied when switching to that workspace; it is kept in config.json, so a backup and its restore carry it with the rest of the workspace's information.
+- **1.109.1** — 2026-11-12 — The right-column Options sections (API providers, Prompt catalog, Files and backups, Preferences, Network access, Advanced options, Developer mode) start collapsed; a shortcut to a control inside one, such as a provider key, still opens it
+
+- **1.109.0** — 2026-11-12 — Add Oxblood red as the companion to Cardinal red: darker oxblood-red background, sidebar and panels with warm white text, a warm red accent and red selected fills across the page, dialogs, tooltips and embedded 3D viewer.
+- **1.108.0** — 2026-11-12 — Add Cardinal red, a red-surfaced colour theme: deep saturated red background, sidebar and panels with warm white text, a bright red accent and red selected fills across the page, dialogs, tooltips and embedded 3D viewer.
+- **1.107.0** — 2026-11-12 — Add Crimson and steel as the companion to Scarlet and graphite: steel-blue surfaces, cool white text and a crimson-red accent with red selected fills across the page, dialogs, tooltips and embedded 3D viewer.
+- **1.106.0** — 2026-11-12 — Add Scarlet and graphite to the saved Colour theme menu: graphite surfaces, bone text and a saturated scarlet accent with red selected fills across the page, dialogs, tooltips and embedded 3D viewer.
+- **1.105.0** — 2026-11-12 — Add Claret and pearl as a darker companion to Garnet and ivory, with near-black wine surfaces, pearl text and a soft salmon accent across the page, dialogs, tooltips and embedded 3D viewer.
+- **1.104.0** — 2026-11-12 — Add Garnet and ivory to the saved Colour theme menu: deep garnet surfaces, warm ivory text and red accents, including dialogs, tooltips and the embedded 3D viewer.
+- **1.103.7** — 2026-11-12 — Keep the generation counter visible at zero with a still, dark-red light; retain the pulsing theme accent while jobs run.
+- **1.103.6** — 2026-11-12 — Close Saved prompts on an outside click, keep Options open underneath, and record outside-click dismissal as a popup constraint in the style bible.
+- **1.103.5** — 2026-11-12 — Move Options explanations into the standard hover and keyboard-focus popups.
+- **1.103.4** — 2026-11-12 — Remove the Generate cost explanation and shorten the result-copy hint.
+- **1.103.3** — 2026-11-12 — Colour the Mondocraft version label with the selected theme’s accent.
+- **1.103.2** — 2026-11-12 — Rework Galactic with violet surfaces, cyan actions and magenta secondary accents across the page and 3D viewer; remove gold and yellow.
+- **1.103.1** — 2026-11-12 — Dim open Options with the page while the server is offline and restore its brightness on reconnect.
+- **1.103.0** — 2026-11-12 — Organize Options into collapsible sections, group prompt catalog controls together, and place Download folder at the top of the right column.
+- **1.102.0** — 2026-11-12 — Double-click a generation thumbnail to open its image directly in full screen; a single click opens the bordered viewer.
+- **1.101.0** — 2026-11-12 — Show a live character count below the prompt box, including saved, remixed and restored prompts.
+- **1.100.1** — 2026-11-11 — Translate the result tile's "Use as reference image" hint and the Storm grey and ice blue, Abyss and seafoam and Galactic colour themes into all 55 languages, and drop the retired "Use this image as a reference image" text.
+- **1.100.0** — 2026-11-11 — Add Galactic to the saved Colour theme menu: deep space surfaces with a starlight gold accent and no pink, including dialogs, tooltips and the embedded 3D viewer.
+- **1.99.0** — 2026-11-11 — Add Abyss and seafoam to the saved Colour theme menu, pairing with Dark teal, including dialogs, tooltips and the embedded 3D viewer.
+- **1.98.0** — 2026-11-11 — Add Storm grey and ice blue to the saved Colour theme menu, pairing with Midnight blue and slate, including dialogs, tooltips and the embedded 3D viewer.
+
+- **1.97.5** — 2026-11-11 — Result action popup reads "Use as reference image"
+- **1.97.4** — 2026-11-11 — Strengthen Midnight blue and slate selection colours, including aspect-ratio chips, active prompt rows and native controls.
+
+- **1.97.3** — 2026-11-11 — Hide file format from every model’s result settings popup; retain saved formats and generation controls.
+
+- **1.97.2** — 2026-11-11 — Translate all 11 colour-theme controls and labels in 55 languages and fix static page-key extraction in the translation tool.
+
+- **1.97.1** — 2026-11-11 — Hide prompt optimization from Seedream 5 family result settings popups.
+
+- **1.97.0** — 2026-11-11 — Add Espresso and soft copper to the saved Colour theme menu, including dialogs, tooltips and the embedded 3D viewer.
+
+- **1.96.0** — 2026-11-11 — Add Monochrome to Colour theme, with black, white and neutral gray controls, states, dialogs and 3D viewer chrome while preserving media and editor colours.
+
+- **1.95.0** — 2026-11-11 — Add Deep aubergine and pewter to the saved Colour theme menu, including dialogs, tooltips and the embedded 3D viewer.
+
+- **1.94.0** — 2026-11-11 — Add Ink and muted olive to the saved Colour theme menu, including dialogs, tooltips and the embedded 3D viewer.
+
+- **1.93.2** — 2026-11-11 — Recover stalled polling in long-lived network tabs, reconnect when returning to the page, and keep startup themes working when browser locks are refused.
+
+- **1.93.1** — 2026-11-11 — Apply random startup themes to open tabs and the loaded 3D viewer after a server restart, without refreshing.
+
+- **1.93.0** — 2026-11-11 — Add Warm graphite and amber to the saved Colour theme menu, including dialogs, tooltips and the embedded 3D viewer.
+
+- **1.92.0** — 2026-11-11 — Add a saved Random theme at startup checkbox to Options → Colour theme. Choose once per server start and share the choice with tabs and the 3D viewer.
+- **1.91.0** — 2026-11-11 — Add Midnight blue and slate to the saved Colour theme menu, including dialogs, tooltips and the embedded 3D viewer.
+- **1.90.0** — 2026-11-11 — Add Charcoal and sage to the saved Colour theme menu, including dialogs, tooltips and the embedded 3D viewer.
+- **1.89.0** — 2026-11-11 — Add Options → Colour theme with Dark teal and Dark purple, saved in this browser and shared with open tabs, dialogs, tooltips and the 3D viewer. Preserve control sizes and native selects.
+- **1.88.6** — 2026-11-11 — Ghost and disable the Remix prompt button during startup warm-up, then restore it when the remixer is ready.
+- **1.88.5** — 2026-11-11 — Translate the remaining eight saved prompts viewer and search-and-replace strings across all 55 languages, including replacement and undo counts.
+- **1.88.4** — 2026-11-11 — Translate nine page strings across all 55 languages: the fal LTX 2.5 billing help, Remix warm-up status and saved prompts viewer labels and help.
+- **1.88.3** — 2026-11-11 — The Remix prompt button reads `Warming up…` as soon as the page loads while the launch warm-up of the remixer still runs, and changes back to Remix prompt when it ends. Clicking it meanwhile works as before.
+- **1.88.2** — 2026-11-11 — Saved prompts Replace no longer skips a prompt: when the result would be empty, or would match another saved prompt of the same kind, that prompt is removed instead (the other prompt already holds the text). Undo puts removed prompts back in their old place with every key they had. The "Skipped" message line is gone.
+- **1.88.1** — 2026-11-11 — `start.sh` and `stop.sh` end their output with a date and time stamp on every path: started, already running, failed to start, stopped and not running.
+- **1.88.0** — 2026-11-11 — Search and replace in Options → Saved prompts → View and edit: a Replace field next to the search replaces the search text, matched literally (case ignored, any white space matching any white space), in the shown kind of prompt. Each match is marked and each matching prompt gets a checkbox, all ticked at first, with Tick all and Clear all; the Replace button reads how many prompts it will change. A blank Replace field removes the search text. The server applies the change in one write (`POST /api/prompts/replace`), changing only the text; a result that would be empty or duplicate another saved prompt of the same kind is skipped and counted in the message line. Undo puts back the texts of the last replacement (`POST /api/prompts/replace/undo`).
+- **1.87.0** — 2026-11-11 — Options → Saved prompts → View and edit opens a dialog that lists every saved image, video or 3D prompt whole and as written, with a search. Edit changes a prompt's text in place (Save or Ctrl+Enter keeps it, Escape or Cancel drops the change) and leaves its other keys, such as mondo-harvest's `harvest`, as they were; Remove deletes it with an Undo row. The server edits at `POST /api/prompts/edit`.
+- **1.86.0** — 2026-11-11 — The Remix button reads `Warming up…` while a click waits for the background remix warm-up, then `Remixing…` once the remix itself starts. The server reports the warm-up at `GET /api/prompts/remix/warming`.
+- **1.85.2** — 2026-11-11 — Remix stays quick with thousands of saved prompts: parsed prompts of every kind stay cached, near-copy families update only for added or removed prompts, using a prompt no longer reorders the remix sources, and the startup warm-up also prepares families and the parsed corpus. On 6,254 prompts a Fever dream click after startup, a new saved prompt or a new prompt-box anchor takes 1.9–2.7 s instead of 88–104 s. Add `tools/remix_timing.py`.
+- **1.85.1** — 2026-11-11 — The prompt harvester moves out of Mondocraft into its own program, mondo-harvest, which also reads prompts from non-ComfyUI metadata; `comfy_harvest.py` is removed.
+- **1.85.0** — 2026-11-11 — `comfy_harvest.py crawl` saves its progress every two minutes and on Ctrl+C, and a crawl run again after a crash or stop carries on where it left off.
+- **1.84.1** — 2026-11-11 — `comfy_harvest.py crawl` stops reading each PNG once it has the ComfyUI data, about four times faster on a Windows drive, and ends by printing the merge commands to copy.
+- **1.84.0** — 2026-11-11 — Add `comfy_harvest.py`: harvest prompts, unused workflow prompts, models, LoRAs, negative prompts, settings and seeds from ComfyUI images and videos into one file per folder, and merge them into a workspace's saved prompts without duplicates.
+- **1.83.1** — 2026-11-10 — Restore the full-screen image when returning directly from a video, keeping its zoom and position.
+- **1.83.0** — 2026-11-10 — Add fal LTX 2.5 Upscale, SDR to HDR, Reframe and Alpha Gen video processors, unchecked by default. Preserve HDR EXR archives and both Alpha Gen outputs.
+- **1.82.3** — 2026-11-10 — Add verified model release dates to Options popups for Meshy T2, T2.5 and N1, and the Seedream 5.5 family. Meshy Relief remains undated pending confirmation of its public launch day.
+- **1.82.2** — 2026-11-10 — Hide Complexity in GPT Image 2.6 result-header settings popups.
+- **1.82.1** — 2026-11-10 — Generation countdowns distinguish all provider options, including GPT variants and complexity, and prefer matching aspect ratios; video modes and sequential output counts are recorded separately. Resolution-specific timings and the model-wide fallback for settings without history are preserved.
+- **1.82.0** — 2026-11-10 — Failed generations have the same Copy prompt button as successful results, at the bottom right.
+- **1.81.2** — 2026-11-10 — Developer notes use a native modal dialog so they open above the current dialog and accept typing everywhere, including Save with password; closing a note keeps the underlying dialog open.
+- **1.81.1** — 2026-11-10 — Swap Save with password and Save without password in the backup dialog, keeping their behavior and dimensions.
+- **1.81.0** — 2026-11-10 — New image models, off by default in the model list: MiniMax H3 Image on WaveSpeed (MiniMax's own hosted H3 Image: text-to-image and edit with up to 16 images, 1k/2k/4k), and H3 Image by fal and H3 Image Highspeed by fal (text-to-image and edit with up to 16 images, sizes up to 4k, optional prompt expansion). fal bills these on MiniMax token usage, so their price is worked out from fal's published token rates.
+- **1.80.3** — 2026-11-10 — Seedream 5.5 no longer offers 3k in the resolution list. WaveSpeed accepts only 1k, 1.5k and 2k for it.
+- **1.80.2** — 2026-11-10 — The result viewer keeps its zoom and position when stepping to another result (wheel or arrows), also after a click showed 100% in full screen, so the same part of each image can be compared. The next click still brings back the fitted view.
+- **1.80.1** — 2026-11-10 — The result viewer waits 300 ms instead of 400 ms for a second click before a single click on the image acts (100% toggle in full screen, close in the bordered view).
+- **1.80.0** — 2026-11-10 — In the result viewer's full screen, a single click on the image shows it at 100% (one image pixel per screen pixel) and another click brings back the fitted view; + and - zoom on from 100%. A double click goes back to the bordered view with the same result; Esc still closes the viewer. A click on a zoomed image no longer closes the viewer at once.
+- **1.79.0** — 2026-11-10 — A double click on the image in the result viewer switches to full screen, as the Full screen button does. A single click on the image closes the viewer after a short wait for a second click; a click beside the image still closes it at once.
+- **1.78.0** — 2026-11-10 — Arrival countdown on running tiles (`0:42`, then `+0:08` past the expected time). It is the median provider time of the latest 20 recorded generations of the model with the same duration, resolution, quality and reference count, else the nearest reference count, else the model alone, recomputed from the history when each job starts. No countdown for a model without recorded timings.
+- **1.77.0** — 2026-11-10 — Record generation timing on each history line: `started` (the Generate click), `submitted` (the provider accepted the request), `completed` (the provider reported done, before the download) and the settings that drive the time (resolution, aspect, options, duration, reference count, outputs). Restored batches keep their Generate click time after a restart.
+- **1.76.9** — 2026-11-10 — Hide tooltips while something is dragged, so the ⤓ Export .txt hint no longer covers the result it is dropped on.
+- **1.76.8** — 2026-11-10 — Dismiss shared tooltips when the pointer moves within their control, close them after six seconds and keep them quiet until a new hover or keyboard focus interaction.
+- **1.76.7** — 2026-11-10 — Fit result model settings popups to their text, align them beneath the model name and keep their text left aligned.
+- **1.76.6** — 2026-11-10 — Translate Backup and restore into all 55 languages.
+- **1.76.5** — 2026-11-10 — Make styled tooltips wait for a 600ms hover, keep mouse clicks and application focus quiet, dismiss field hints while typing, and stop returning to the focused prompt's hint when the pointer leaves another control. Document the behavior in the style bible.
+- **1.76.4** — 2026-11-10 — Replace browser title tooltips across the main page and 3D viewer with styled Mondocraft popups, with hover, keyboard focus, Escape dismissal and placement inside screen edges; preserve control sizes and existing translations.
+- **1.76.3** — 2026-11-10 — Match the result model settings popup to the prompt popup style, with keyboard focus support and unchanged header sizing.
+- **1.76.2** — 2026-11-10 — Keep the Mondocraft name and version bright when the page dims while the program is stopped.
+- **1.76.1** — 2026-11-10 — Options → Backup: Restore asks before it overwrites the current settings and saved prompts with the picked backup.
+- **1.76.0** — 2026-11-10 — Options → Backup: Back up saves one zip of the settings, model menu, every workspace's prompts, rejections and history, `refurls.json`, `model_updates.json` and `secrets/` into the Download folder (never the generated files), with an optional AES-256 password. Restore picks a backup in the browser's file dialog, asks for its password, checks the whole zip before changing anything and puts the old files back if a step fails. Saved keys that cannot be read after a restore are named.
+- **1.75.0** — 2026-11-10 — Hover over the model name above a result to see its saved generation options in short form, including quality, resolution, aspect ratio, duration, format and a fixed seed. The header keeps its size.
+- **1.74.2** — 2026-11-10 — Send `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy: frame-ancestors 'self'` with every answer, so other sites cannot frame the page while the 3D viewer's own iframe keeps working. Pin the image and model file types so the Windows registry cannot change them under nosniff.
+- **1.74.1** — 2026-11-10 — Check incoming request bodies before reading them: malformed, negative or conflicting `Content-Length` gets 400, `Transfer-Encoding` gets 501, and oversized bodies get 413 before any byte is read (10 MB for JSON, 512 MB for Generate with its data-URL reference images, 2 GB for frame-picker videos, 400 MB for 3D model files as before). Incomplete uploads answer 400 and stalled ones 408 after 60 seconds; a partial frame-picker video is deleted. Early refusals close the connection so unread bytes are never taken for the next request.
+- **1.74.0** — 2026-11-10 — Add native Windows PowerShell 5.1 launch and stop scripts with validated Python discovery, configured ports, UTF-8 logs, bounded readiness and startup notes, and process identity checks. Validate Windows Python discovery in the browser check and close Options through its normal control before drag checks.
+- **1.73.4** — 2026-11-10 — Configure startup stdout and stderr for UTF-8 with replacement so Unicode output works in Windows consoles and redirected logs; safely handle absent or substituted streams.
+- **1.73.3** — 2026-11-10 — Translate Meshy generation controls, relief and texture settings, saved 3D prompts and 3D results into all 55 languages. Remove the superseded empty-results text.
+- **1.73.2** — 2026-11-10 — Translate the 3D viewer entry into all 55 languages.
+- **1.73.1** — 2026-11-10 — Translate the workspace controls, folder dialog titles and save-location help into all 55 languages.
+- **1.73.0** — 2026-11-10 — Add workspaces (Options → Workspace): separate sets of saved prompts, each with its own remix rejections, prompt rejection counts, history, success counts and save location. New, rename, remove (files stay), choose a prompt folder (an existing one opens as it is) and a save location that overrides the Download folder. Prompt encryption covers every workspace; the MCP server follows the workspace chosen in the page.
+- **1.72.0** — 2026-11-10 — Add WaveSpeed Meshy T2.5 and T2 text/image-to-3D, Relief and N1 Retexture. Generated models and companion assets are saved unchanged, recorded in history and shown in a separate 3D results filter. Model tiles open in Stereo Bench with linked assets and STL support; result navigation keeps edits. N1 accepts a model file or URL and highlights the front-view reference slot. T2.5 is the default Meshy version; prices use live free quotes.
+- **1.71.0** — 2026-11-10 — The results bar opens Stereo Bench as an integrated 3D viewer and editor: local GLB, glTF, FBX and OBJ files, transforms, materials, texture painting, decals, lighting, stereo and setup save/load. Closing keeps the scene and edits for reopening and pauses rendering. Linked glTF binary files and textures resolve from the supplied local files.
+- **1.70.3** — 2026-11-10 — The Generate button has no tooltip when several aspect ratios are picked; the list of each aspect ratio's price only repeated the same price
+- **1.70.2** — 2026-11-09 — The Multiple aspect ratios checkbox sits under the aspect ratio chips instead of under the Generate button
+- **1.70.1** — 2026-11-09 — Translations: the Faves results filter, the fave star tooltips and the Fave mark option in all 55 languages
+- **1.70.0** — 2026-11-09 — Faves are recorded in the history (`"fave": true` on the output's `history.jsonl` line), so the ★ and the Faves filter no longer read the file name. Options → Fave mark sets the text starring adds to the file name before the extension (default " +++"); left blank, starring keeps the name. Each fave keeps the mark it was given (`"fave_mark"`), so unstarring removes that mark even after the setting has changed. The star's tooltip names the mark it adds or removes
+- **1.69.0** — 2026-11-09 — Results filters: a Faves section (All, Faves) shows only the fave images, each batch with just its faves; the server searches the whole history for them
+- **1.68.1** — 2026-11-09 — Results: a fave's ★ is the UI's cyan accent color instead of gold
+- **1.68.0** — 2026-11-09 — Results: a ☆ star in the top corner of each image (shown on hover) marks it as a fave by renaming the file with " +++" before the extension (`cat 1.png` → `cat 1 +++.png`); a fave keeps a filled ★, and clicking it again takes the " +++" off. The image's bytes are untouched. Its Export .txt beside it is renamed with it, and the history, the hosted-URL cache and any reference slot holding it follow the new name. A file already named that way is never overwritten
+- **1.67.5** — 2026-11-09 — Results: failed generations hidden by Clear failed no longer come back after a search. A search or filter shows only the matching results, and the page used to trim its list of hidden failures to those, forgetting the rest; the list is now kept whole.
+- **1.67.4** — 2026-11-09 — Prompt box: the @image marks stay on their tags in Firefox too when the box shows a scroll bar. The mark layer behind the box now gets its own unseen scroll bar whenever the box has one, so both wrap their lines at the same width, instead of working out the scroll bar's width from the box, which Firefox reports differently.
+- **1.67.3** — 2026-11-09 — The Export .txt tooltip, with its new sentence about dropping the button on a result, is translated into all 55 languages, and the old tooltip text is removed from the language files
+- **1.67.2** — 2026-11-09 — Remix from this prompt works again on a prompt with only one idea of its own (the rest shared wording), such as a Cast swap of such a prompt. Every draft swapped out that one idea for a single idea from one saved prompt and was turned down as not new, so a second remix in a row sometimes failed with "no ideas this remix style can combine"
+- **1.67.1** — 2026-11-09 — The ⤓ Export .txt button is the same size as the Remove prompt and Reopen settings buttons again (1.67.0 made it bigger)
+- **1.67.0** — 2026-11-09 — Drag a batch's ⤓ Export .txt button onto one of its results to name the .txt after that result, in the same folder. A click still names it after the batch's first output. The button is now a draggable element that works the same in Firefox, where a real button cannot be dragged; Enter and Space still press it
+- **1.66.1** — 2026-11-09 — The highlighted `@image` tags in the prompt box stay on their words when the prompt is longer than the box and scrolls. The marks had 2px of side padding the text in the box does not have, so the lines wrapped differently
+- **1.66.0** — 2026-11-09 — A reset button at the top right of the results filter panel clears every filter at once (it is dimmed while no filter is set). It replaces the Clear filters link at the bottom of the panel
+- **1.65.0** — 2026-11-09 — Each section of the results filter panel opens and closes from its heading. The sections start closed, the ones you open stay open on this browser, and the heading of a section with a filter set is lit with a dot, so a closed section still shows it
+- **1.64.3** — 2026-11-09 — The results filters' Same prompt heading is translated into all 55 languages.
+- **1.64.2** — 2026-11-09 — The results filters' aspect ratio (Landscape, Portrait, Square) and reference image (With, Without) choices are translated into all 55 languages.
+- **1.64.1** — 2026-11-09 — The results filters (type, date, provider and Clear filters) are translated into all 55 languages.
+- **1.64.0** — 2026-11-09 — A click on a batch's prompt (or Enter on it) shows every batch made from that prompt, across models, and a second click shows them all again; it is listed first in the filter panel as Same prompt. Typing in the saved prompts search also filters the results (the words show in the title bar's search box), hovering or arrowing to a saved prompt narrows them to that prompt's batches, and picking a prompt or closing the list empties the search and puts every result back. Both reach the whole history on the server
+- **1.63.0** — 2026-11-09 — Three more results filters: Aspect ratio (landscape, portrait or square, or chosen ratios shown with their shapes), Resolution (for example only 4K) and Reference images (only batches made with them, or only those without); like the others they reach the whole history on the server
+- **1.62.2** — 2026-11-09 — The results filters and the prompt-word search reach the whole history: the page sends them to the server, which filters every batch before keeping the newest 200, so older results (for example Black Forest Labs batches behind 200 newer WaveSpeed ones) show up; the filter's model list also holds every model the history has used
+- **1.62.1** — 2026-11-09 — The results filter's Provider list shows every provider module Mondocraft finds in `providers/`, not only the providers that already have results
+- **1.62.0** — 2026-11-09 — Filters for the results: a funnel just left of the title bar's magnifier opens a panel to keep only images or videos, today's, this week's, this month's or chosen days' results, and chosen models and providers (a model two providers serve is listed once for each); the funnel turns the accent colour while any filter is set, the filters combine with the search, and Clear filters brings every result back
+- **1.61.5** — 2026-11-09 — The result viewer's Full screen button and its tooltip "Show the result on the whole screen" are translated into the 55 other languages
+- **1.61.4** — 2026-11-09 — The results search in the title bar (its "Search results…" box, label and the magnifier's tooltip) is translated into the 55 other languages
+- **1.61.3** — 2026-11-09 — The developer mode text (Developer mode, its description, Copy debug info, Hide prompts / Show prompts and the developer note box) is translated into the 55 other languages
+- **1.61.2** — 2026-11-09 — The reference trash can's tooltip "Remove all reference images" is translated into the 55 other languages; `node tools/i18n.js --merge FILE` adds translations to the language files
+- **1.61.1** — 2026-11-09 — Opening or closing the Reference images section by its header no longer removes the attached images: the header passed its clicks on to the trash can inside it
+- **1.61.0** — 2026-11-09 — A trash can at the far right of the Reference images header, collapsed or open, removes every reference image at once; it is dimmed while all slots are empty and does not open or close the section
+- **1.60.0** — 2026-11-09 — The collapsed Reference images header glows a soft red while images are still attached but the prompt has no @image tag (for example after switching to another prompt); source images and video frames, which are not tagged, never glow
+- **1.59.1** — 2026-11-09 — Reject remix puts the prompt the rejected remix was made from back in the prompt box before remixing again, so with Remix from this prompt ticked the new remix starts from the original, not from the rejected one
+- **1.59.0** — 2026-11-09 — A constant title bar above the results, pinned while they scroll with its controls a little below the screen edge (F11 full screen): the running count and Clear failed come and go inside it, so results no longer jump down. A magnifier just left of Clear failed opens into a search that keeps only the batches whose prompt holds every typed word; Ctrl+F (Cmd+F on a Mac) or "/" outside a text box opens it, Ctrl+F again inside it opens the browser's own Find bar, and Esc clears and closes it
+- **1.58.1** — 2026-11-09 — Hide prompts hides only the text in the prompt box: the box itself stays in place, empty-looking
+- **1.58.0** — 2026-11-09 — The result viewer opens in the bordered view (94% of the window) with a small Full screen button beneath the result; full screen takes the whole monitor edge to edge and stays on while the arrows and the wheel move between results; closing it leaves the next result opening bordered again
+- **1.57.1** — 2026-11-09 — Hide prompts sits beside Copy debug info at the bottom of the panel instead of floating over it in the corner
+- **1.57.0** — 2026-11-09 — Developer mode adds a Hide prompts button at the lower left of the page: it hides the prompt box, the negative prompt, the saved prompts list and the prompts above the results for a screenshot, and Show prompts brings them back
+- **1.56.1** — 2026-11-09 — The full-screen viewer takes the whole monitor (the browser's full-screen mode) and scales each result up or down until it touches the screen's edges, with no padding or border; leaving full screen closes the viewer
+- **1.56.0** — 2026-11-09 — Full-screen result viewer: clicking a result image shows it full screen; the left and right arrow keys and the scroll wheel move to the previous and next result (videos fill the screen, paused and looping, with their own controls); + and - zoom an image, dragging moves a zoomed image, Esc or a click closes
+- **1.55.0** — 2026-11-09 — Video frames for reference images are grabbed by ffmpeg instead of the browser: the exact frame on screen, decoded with the video's own colour matrix and full-precision chroma, as a lossless PNG (⧉ Frame, dragging a result video onto a slot, and the frame picker). ffmpeg is now a required install
+- **1.54.1** — 2026-11-09 — The resolution menu shows sizes only again (the per-size prices from 1.54.0 are removed)
+- **1.54.0** — 2026-11-09 — The resolution menu shows each size's price for the current settings (in the display currency, or credits) when the sizes cost different amounts
+- **1.53.1** — 2026-11-09 — Options: the Developer mode description shows only once its box is ticked
+- **1.53.0** — 2026-11-09 — Drag an aspect ratio chip onto another to change the chips' order; each model keeps its order, and Save as this model's defaults saves it with the model's defaults
+- **1.52.0** — 2026-11-09 — Developer mode (Options): Ctrl+Shift+Alt+click any part of the page to add a note about it to TODO.md with the element, page state and the code that serves it; page errors are written to mondocraft.log; Copy debug info at the bottom of the panel copies version, browser and settings (no prompt text) for an agent
+- **1.51.0** — 2026-11-09 — Drag a filled reference slot onto another slot to change the order of the reference images; the slots between shift over and the prompt's @image tags follow their images
+- **1.50.9** — 2026-11-09 — The remix styles, their descriptions and notes are translated into isiXhosa, Yoruba, Chinese (Simplified and Traditional) and isiZulu
+- **1.50.8** — 2026-11-09 — The remix styles, their descriptions and notes are translated into Swahili, Tamil, Thai, Tigrinya, Setswana, Turkish, Ukrainian, Urdu, Vietnamese and Wolof
+- **1.50.7** — 2026-11-09 — The remix styles, their descriptions and notes are translated into Polish, Portuguese (Brazil and Portugal), Romanian, Russian, Kinyarwanda, Shona, Somali, Sesotho and Swedish
+- **1.50.6** — 2026-11-09 — The remix styles, their descriptions and notes are translated into Italian, Japanese, Korean, Lingala, Malagasy, Māori, Malay, Norwegian Bokmål, Dutch and Oromo
+- **1.50.5** — 2026-11-09 — The remix styles, their descriptions and notes are translated into Persian, Finnish, Filipino, French, Hausa, Hebrew, Hindi, Hungarian, Indonesian and Igbo
+- **1.50.4** — 2026-11-09 — The remix styles, their descriptions and notes are translated into Afrikaans, Twi, Amharic, Arabic, Bengali, Czech, Danish, German, Greek and Spanish
+- **1.50.3** — 2026-11-09 — Fever dream is the default remix style (Splice when the server offers only Splice); a style you picked is still remembered
+- **1.50.2** — 2026-11-08 — Rename the "Several aspect ratios" checkbox label to "Multiple aspect ratios"
+- **1.50.1** — 2026-11-08 — Remove the dark bar across result thumbnails when the server is offline, while keeping the image dimmed and Copy available
+- **1.50.0** — 2026-11-08 — Generate at several aspect ratios in one click: select multiple ratio chips, see their combined price at the chosen count per ratio, and submit all ratios together. The checkbox and selected ratios are remembered per model
+- **1.49.0** — 2026-11-08 — Remix reads emoji and line breaks: each emoji (👩🏽‍🚀, 🇯🇵, ❤️, #️⃣) is one unit no edit splits, an emoji after a phrase moves with it, and emoji count as words when telling prompts apart. Lines that wrap mid-phrase read as one sentence; other line breaks end a sentence and stay in the draft, also in Splice. Labels such as "Style:" are not ideas. Remix no longer drops drafts over 4000 characters: each model's own limit applies
+- **1.48.1** — 2026-11-08 — Portal carries a phrase with its participle and ending ("ice melting into a lake") instead of cutting it after "melting", with either spaCy model
+- **1.48.0** — 2026-11-08 — Dream remix styles: Metamorphosis (the subject turning into another prompt's thing), Chimera (two things fused into a hybrid), Fractal (the subject built from countless tiny copies of another thing), Portal (a place torn open to reveal another prompt's thing), Kaleidoscope (the subject kept, up to four other ideas each from a different prompt) and Fever dream (two or three styles stacked on one draft)
+- **1.47.1** — 2026-11-08 — A generation finishing while a remix is in the prompt box no longer hides the remix message and its Reject remix button, and no longer re-enables Remix prompt while a remix is still running
+- **1.47.0** — 2026-11-08 — Remix from this prompt: a checkbox below the prompt box keeps the box's prompt (saved or not, reference image tags included) as one of the two prompts in every remix, so a remix can be remixed again; the remix styles show what they do when hovered in the open menu; Wild card is renamed Kindred
+- **1.46.0** — 2026-11-08 — Remix styles: with spaCy and its English model installed, a menu beside Remix prompt offers Cast swap, Crossover, Restage, Mutate, Wild card and Surprise me beside Splice; they tell each prompt's frame from its ideas and edit ideas phrase by phrase, keeping "no …" constraints, weights, titles and hyphenated words whole; Splice drafts whose ideas all come from one saved prompt are passed over; setup installs into a `.venv` (with `en_core_web_lg`), which start.sh uses
+- **1.45.7** — 2026-11-07 — Batches of more than 8 show in even rows of at most 8 (10 as 5+5, 12 as 6+6, 14 as 7+7) instead of wrapping into narrow rows
+- **1.45.6** — 2026-11-07 — Export .txt leaves out the content filter line
+- **1.45.5** — 2026-11-07 — Remix leaves out saved prompts that name a reference image ("@image 1", "@ image 2", "@image3"), for image and video prompts alike
+- **1.45.4** — 2026-11-07 — The Set up Windows explanations in Options → Network access are translated into every language
+- **1.45.3** — 2026-11-07 — Under WSL, Set up Windows adds a Windows port forward and firewall rule instead of switching WSL to mirrored networking (which cut WSL's internet on some computers); WSL's networking stays as it is, no restart is needed, and the button returns when WSL's address changes after a restart
+- **1.45.2** — 2026-11-07 — When its port is taken, Mondocraft stops at once and says so instead of hanging with no page; start.sh gives up on an unanswered check after 2 seconds
+- **1.45.1** — 2026-11-07 — Network access, pairing and the in-page folder list are translated into every language
+- **1.45.0** — 2026-11-07 — Options → Network access opens Mondocraft from other devices on the same network: they pair once with a six-digit code (or by scanning its QR code), paired devices are listed with Remove, Browse on them lists the Mondocraft computer's folders in the page, and under WSL a Set up Windows button turns on mirrored networking and adds the firewall rule
+- **1.44.2** — 2026-11-07 — Browse, Choose a download folder, Previous frame and Next frame are translated into every language
+- **1.44.1** — 2026-11-07 — The frame picker's step buttons show Previous frame and Next frame as hover tooltips
+- **1.44.0** — 2026-11-07 — The video frame picker has one-frame step buttons beside the timeline (also the , and . keys); each step lands on the exact next or previous frame
+- **1.43.1** — 2026-11-07 — Browse opens the system's own folder dialog (Windows, including from WSL; macOS; Linux with zenity or kdialog), on the download folder or, when that folder is missing, on the Mondocraft folder
+- **1.43.0** — 2026-11-07 — Options → Download folder has a Browse button: pick the folder from a list of the computer's folders, with Up to go to the parent folder
+- **1.42.0** — 2026-11-07 — Reference slots a model weighs most get a subtle teal glow: the first 6 on Nano Banana Pro (Ultra, Multi), 10 on Nano Banana 2 and 2.1, 3 on Nano Banana, 5 on GPT Image 1.5
+- **1.41.0** — 2026-11-07 — Options save the model menu, download folder and generation limit as they change; Include all asks first, and a new Clear all button unchecks every model after asking
+- **1.40.21** — 2026-11-07 — Add Malay and Filipino
+- **1.40.20** — 2026-11-07 — Add Vietnamese and Indonesian
+- **1.40.19** — 2026-11-07 — Add Tamil and Thai
+- **1.40.18** — 2026-11-07 — Add Bengali and Urdu
+- **1.40.17** — 2026-11-07 — Add Persian and Hindi
+- **1.40.16** — 2026-11-07 — Add Turkish and Hebrew
+- **1.40.15** — 2026-11-07 — Add Romanian and Greek
+- **1.40.14** — 2026-11-07 — Add Finnish and Hungarian
+- **1.40.13** — 2026-11-07 — Add Norwegian Bokmål and Danish
+- **1.40.12** — 2026-11-07 — The browser tab title reads "Mondocraft"
+- **1.40.11** — 2026-11-07 — Add Swedish
+- **1.40.10** — 2026-11-07 — Add Tigrinya and Dutch
+- **1.40.9** — 2026-11-07 — The version label in the creation panel reads "Mondocraft" before the number
+- **1.40.8** — 2026-11-07 — Add Māori, Setswana, Lingala and Twi
+- **1.40.7** — 2026-11-07 — Add Russian, Ukrainian, Polish and Czech
+- **1.40.6** — 2026-11-07 — Add Chinese (Simplified and Traditional), Japanese and Korean
+- **1.40.5** — 2026-11-07 — Add Shona, Malagasy, Wolof and Sesotho; text a language lacks shows in English without failing the language check
+- **1.40.4** — 2026-11-07 — Add Xhosa, Somali, Oromo and Kinyarwanda
+- **1.40.3** — 2026-11-07 — Add Hausa, Yoruba, Igbo and Zulu
+- **1.40.2** — 2026-11-07 — Add Swahili, Afrikaans, Arabic and Amharic; prompts keep their own text direction in right-to-left languages
+- **1.40.1** — 2026-11-07 — Add English (UK), Spanish, French, Italian and Portuguese (Brazil and Portugal)
+- **1.40.0** — 2026-11-07 — Language options: the page's text in the language closest to the system's by default, with a Language menu in Options (German first)
+- **1.39.0** — 2026-11-07 — Add a Black Forest Labs option to show prices per generation in credits, off by default
+- **1.38.0** — 2026-11-07 — Version numbers: a VERSION file, this changelog, and the version label in the lower left of the creation panel
+- **1.37.0** — 2026-11-07 — Announce new Black Forest Labs models from its release notes
+- **1.36.0** — 2026-11-07 — Announce new fal models and fal price drops from an hourly check
+- **1.35.0** — 2026-11-07 — Check every WaveSpeed model's discount and announce new ones; check for new models hourly
+- **1.34.0** — 2026-11-07 — Tag discounted models in the Options model list
+- **1.33.1** — 2026-11-07 — Move WaveSpeed discounts under the model list in Options
+- **1.33.0** — 2026-11-07 — Show prices and balances in a chosen currency, detected from the system by default
+- **1.32.0** — 2026-11-06 — Add an option to encrypt prompt files, off by default
+- **1.31.0** — 2026-11-06 — Add a provider filter to the model list in Options
+- **1.30.2** — 2026-11-06 — Add test runner that skips tests whose covered code is unchanged
+- **1.30.1** — 2026-11-06 — Set Seedream 5.5 model defaults and restore GPT Image 2 startup
+- **1.30.0** — 2026-11-06 — Add Seedream 5.5 image and layer models
+- **1.29.1** — 2026-11-06 — Keep fal inspection tool read only
+- **1.29.0** — 2026-11-06 — Show fal key and moderation settings in Mondocraft UI
+- **1.28.0** — 2026-11-06 — Add fal provider adapter and frontier model catalog
+- **1.27.0** — 2026-11-06 — Remix: prefer drafts whose source families and opening words were seen longest ago; add Reject remix button
+- **1.26.0** — 2026-11-06 — Backup tool: tools/backup.py zips the last commit, leaving out private and uncommitted files; drop the done to-do item
+- **1.25.0** — 2026-11-06 — Save the current model's settings as its defaults; drop the done item from the to-do list
+- **1.24.2** — 2026-11-06 — GPT Image 2.6, 2.5 and 1.5: default Quality to low, the cheapest level (no level up costs the same)
+- **1.24.1** — 2026-11-06 — GPT Image 2.6 and 2.5: default to Sunburst, the higher-fidelity variant (same price as Flare)
+- **1.24.0** — 2026-11-06 — Cheaper version: Add key opens the cheaper provider's key field when it has no key; saving it loads that version
+- **1.23.0** — 2026-11-06 — Options: API keys section with one row per provider module; paste a key and Save
+- **1.22.0** — 2026-11-06 — Server: read the provider list from the modules in providers/; one-step key setup per provider
+- **1.21.1** — 2026-11-06 — Strip C2PA manifests from downloaded images: some viewers showed BFL's embedded 256px preview instead of the image
+- **1.21.0** — 2026-11-06 — Creation screen: show the cheaper provider's version of the selected model under the picker and as a flag above Generate; Switch loads it, ticked or not
+- **1.20.0** — 2026-11-06 — Server: name the cheaper provider's version of each model (cheaper_versions), sent with state and discounts
+- **1.19.0** — 2026-11-06 — Add Grok Imagine Image 2.0, Midjourney V8.1, Ideogram 4.5, Krea 3 and MiniMax H3 2K
+- **1.18.0** — 2026-11-06 — Image payloads: one-image edit fields with extra references, a style reference slot, edit-only aspect lists and dropped fields, integer options
+- **1.17.1** — 2026-11-06 — Page: show option help under dropdowns too
+- **1.17.0** — 2026-11-06 — Add GPT Image 2.6 (Flare and Sunburst) with complexity and markup image
+- **1.16.1** — 2026-11-06 — Model catalog check: accept options every endpoint takes without declaring them
+- **1.16.0** — 2026-11-06 — Aspect ratio buttons show their shape
+- **1.15.2** — 2026-11-06 — Balance: drop the selected provider's credit row as soon as the model changes
+- **1.15.1** — 2026-11-06 — FLUX 3 Video: pair landscape and portrait aspect ratios; show resolutions as pixel sizes
+- **1.15.0** — 2026-11-06 — Page: highlight @image tags in the prompt box and results
+- **1.14.0** — 2026-11-06 — Convert @image N reference tags to each model's own wording when generating
+- **1.13.2** — 2026-11-06 — Content filters off by default: WaveSpeed checkbox, BFL least strict safety tolerance
+- **1.13.1** — 2026-11-06 — Page: FLUX 3 Video source video and UI checks
+- **1.13.0** — 2026-11-06 — Generate video with Black Forest Labs FLUX 3 Video
+- **1.12.0** — 2026-11-06 — Convert the page script and UI check to pure functional code
+- **1.11.0** — 2026-11-06 — Show WaveSpeed models' release dates on hover in Options
+- **1.10.0** — 2026-11-06 — Generate with Black Forest Labs FLUX models; mark the cheaper provider with 💰
+- **1.9.0** — 2026-11-06 — Show Black Forest Labs credit balance in credits and US dollars
+- **1.8.0** — 2026-11-06 — Serve each provider's own model catalog; name the NSFW model group per provider (WaveSpeed: Spicy)
+- **1.7.1** — 2026-11-06 — Offline: drop the Not connected popup; keep offline-capable controls bright
+- **1.7.0** — 2026-11-06 — Add a saved prompt from Options without generating
+- **1.6.0** — 2026-11-06 — Dim the UI with a Not connected banner while the program is not running; add tools/ui_check.js headless UI check
+- **1.5.0** — 2026-11-06 — Offer every image endpoint input: Nano Banana Pro Ultra and Multi, GPT Image 2.5 mask, GPT Image 1.5 input fidelity, WAN 2.7 thinking mode, Z-Image strength
+- **1.4.0** — 2026-11-06 — Add edit, extend, motion and avatar video modes; remix skips image-edit prompts
+- **1.3.0** — 2026-11-06 — Add Gemini Omni 1.2 Flash with video edit mode, and a copy button on the new-models popup
+- **1.2.0** — 2026-11-06 — Add Export .txt button that saves a batch's settings and prompt beside its first output
+- **1.1.0** — 2026-11-06 — Add active generation counter, prompt removal from results, and livelier remixes
+- **1.0.1** — 2026-11-05 — Increase prompt remix variety while preserving seeded results
+- **1.0.0** — 2026-11-05 — Rename Wavecraft to Mondocraft
+- **0.32.0** — 2026-11-05 — Support dragging results into reference inputs
+- **0.31.0** — 2026-11-05 — Show WaveSpeed discounts for every model in the picker
+- **0.30.1** — 2026-11-05 — Default image models to PNG, then JPEG
+- **0.30.0** — 2026-11-05 — Read discounts from WaveSpeed automatically and announce changes
+- **0.29.0** — 2026-11-05 — Add MiniMax H3, Wan 2.7 and Wan 2.6 Spicy image-to-video models
+- **0.28.0** — 2026-11-05 — Add P-H3 Image text-to-image and edit model
+- **0.27.1** — 2026-11-05 — Set hidden model defaults to highest lowest-cost resolution
+- **0.27.0** — 2026-11-05 — Show provider account balance below Generate
+- **0.26.0** — 2026-11-05 — Add weighted random prompt remix from saved prompts
+- **0.25.0** — 2026-11-05 — Check WaveSpeed catalog for new models and filter discounts by picker
+- **0.24.1** — 2026-11-05 — Restore original model defaults and options order
+- **0.24.0** — 2026-11-05 — Show all models by default and expose advanced settings
+- **0.23.0** — 2026-11-05 — Add WaveSpeed video catalog and provider advanced options
+- **0.22.0** — 2026-11-05 — Add WaveSpeed image models and picker controls
+- **0.21.0** — 2026-11-05 — Add saved API connections to Settings
+- **0.20.1** — 2026-11-05 — Resume paid requests after download failures
+- **0.20.0** — 2026-11-05 — Extract WaveSpeed provider defaults and configure generation picker
+- **0.19.0** — 2026-11-05 — Show saved prompt search result count
+- **0.18.1** — 2026-11-05 — Darken page and sidebar backgrounds
+- **0.18.0** — 2026-11-05 — Use generation dropdown and dark cyan-teal theme
+- **0.17.0** — 2026-11-05 — Add failed result clearing and prompt outcome rates
+- **0.16.0** — 2026-11-05 — Add prompt search and full prompt preview
+- **0.15.0** — 2026-11-03 — Raise job concurrency to 64; show 'queued' while waiting for a slot
+- **0.14.0** — 2026-11-02 — Separate saved prompts for image and video models
+- **0.13.0** — 2026-11-02 — Video generation (Seedance 2.5/2.0, Kling 4.0, Wan 3.0, spicy i2v)
+- **0.12.0** — 2026-11-02 — Paste images from the clipboard into the next free reference slot
+- **0.11.0** — 2026-11-02 — Collapsible reference images section, collapsed by default
+- **0.10.0** — 2026-11-02 — Qwen Image 3.0 Pro, Copy button, reuse 7-day WaveSpeed URLs, startup look-ahead, nbp 2k default
+- **0.9.0** — 2026-11-01 — Saved-prompts list with per-row delete and undo
+- **0.8.0** — 2026-11-01 — Remix (use result as reference, reopen settings), MCP server, mock tests, retry fixes
+- **0.7.0** — 2026-11-01 — Gpt2 offers all 15 aspect ratios with or without references
+- **0.6.0** — 2026-11-01 — Per-model discount percentages applied to the cost estimate
+- **0.5.0** — 2026-11-01 — Estimated cost on the Generate button
+- **0.4.0** — 2026-11-01 — Master prompt file with save tickbox and saved-prompt dropdown
+- **0.3.0** — 2026-11-01 — Remembered key, per-model defaults, row layout, storage URLs in ref slots
+- **0.2.0** — 2026-11-01 — Default aspect ratios per model; start.sh and stop.sh
+- **0.1.0** — 2026-11-01 — Wavecraft — dark browser GUI for WaveSpeed image models

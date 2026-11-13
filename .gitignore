@@ -1,0 +1,31 @@
+secrets/
+config.json
+history.jsonl
+downloads/
+__pycache__/
+*.tmp
+mondocraft.pid
+mondocraft.log
+wavecraft.pid
+wavecraft.log
+prompts.json
+prompt_rejections.json
+remix_rejections.json
+docs/TEAM_STATUS.md
+.collaboration/
+refurls.json
+model_updates.json
+# Temporary WaveSpeed model catalog screenshots
+wavespeed*models*.jpg
+ref_cache/
+.test_cache.json
+.venv
+workspaces/
+harvests/
+# Local archives and Windows download markers
+*.zip
+*.bundle
+*:Zone.Identifier
+.pytest_cache/
+build/
+dist/

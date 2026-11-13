@@ -1,0 +1,691 @@
+{
+  "meshy/t2.5/text-to-3d": {
+    "model_id": "meshy/t2.5/text-to-3d",
+    "name": "meshy/t2.5/text-to-3d",
+    "base_price": 0.6,
+    "description": "Meshy T2.5 Text-to-3D turns a text description into a low-poly 3D mesh with native triangle topology.",
+    "type": "text-to-3d",
+    "sort_order": 1000,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/meshy/t2.5/text-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "animation_action_id": {
+                "default": 92,
+                "description": "Animation action ID to apply when animation is enabled.",
+                "type": "integer"
+              },
+              "auto_size": {
+                "default": false,
+                "description": "Estimate the real-world size of the object and scale the model to it.",
+                "type": "boolean"
+              },
+              "enable_animation": {
+                "default": false,
+                "description": "Rig and animate the character with animation_action_id. The animated model is returned last.",
+                "type": "boolean"
+              },
+              "enable_pbr": {
+                "default": false,
+                "description": "Generate PBR maps (metallic, roughness, normal).",
+                "type": "boolean"
+              },
+              "enable_rigging": {
+                "default": false,
+                "description": "Rig the generated character (humanoids). The rigged model is returned after the model.",
+                "type": "boolean"
+              },
+              "mode": {
+                "default": "full",
+                "description": "preview makes an untextured mesh; full also textures it.",
+                "enum": [
+                  "preview",
+                  "full"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "negative_prompt": {
+                "description": "Optional negative prompt.",
+                "type": "string"
+              },
+              "pose_mode": {
+                "description": "Generate characters in an A-pose or T-pose (useful before rigging).",
+                "enum": [
+                  "a-pose",
+                  "t-pose"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "prompt": {
+                "description": "Describe the object to generate. Up to 600 characters.",
+                "maxLength": 600,
+                "type": "string"
+              },
+              "rigging_height_meters": {
+                "default": 1.7,
+                "description": "Character height in meters used for rigging.",
+                "type": "number"
+              },
+              "seed": {
+                "description": "Optional seed value.",
+                "type": "integer"
+              },
+              "target_polycount": {
+                "default": 30000,
+                "description": "Target number of polygons (triangles), 100-30000.",
+                "maximum": 30000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "texture_image": {
+                "description": "Optional reference image for the texture. If both texture_prompt and texture_image are provided, texture_prompt takes priority.",
+                "type": "string"
+              },
+              "texture_prompt": {
+                "description": "Optional description of the texture.",
+                "type": "string"
+              },
+              "texture_resolution": {
+                "default": "2k",
+                "description": "Texture resolution: 2k, 4k or 8k (8k costs more).",
+                "enum": [
+                  "2k",
+                  "4k",
+                  "8k"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "prompt",
+              "mode",
+              "negative_prompt",
+              "seed",
+              "texture_prompt",
+              "texture_image",
+              "enable_pbr",
+              "texture_resolution",
+              "target_polycount",
+              "pose_mode",
+              "auto_size",
+              "enable_rigging",
+              "rigging_height_meters",
+              "enable_animation",
+              "animation_action_id"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "meshy/t2.5/image-to-3d": {
+    "model_id": "meshy/t2.5/image-to-3d",
+    "name": "meshy/t2.5/image-to-3d",
+    "base_price": 0.6,
+    "description": "Meshy T2.5 Image-to-3D turns a single image into a low-poly 3D mesh with native triangle topology.",
+    "type": "image-to-3d",
+    "sort_order": 100,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/meshy/t2.5/image-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "animation_action_id": {
+                "default": 92,
+                "description": "Animation action ID to apply when animation is enabled.",
+                "type": "integer"
+              },
+              "auto_size": {
+                "default": false,
+                "description": "Estimate the real-world size of the object and scale the model to it.",
+                "type": "boolean"
+              },
+              "enable_animation": {
+                "default": false,
+                "description": "Rig and animate the character with animation_action_id. The animated model is returned last.",
+                "type": "boolean"
+              },
+              "enable_pbr": {
+                "default": false,
+                "description": "Generate PBR maps (metallic, roughness, normal).",
+                "type": "boolean"
+              },
+              "enable_rigging": {
+                "default": false,
+                "description": "Rig the generated character (humanoids). The rigged model is returned after the model.",
+                "type": "boolean"
+              },
+              "image": {
+                "description": "Image of the object (JPEG, PNG or WebP).",
+                "type": "string"
+              },
+              "pose_mode": {
+                "description": "Generate characters in an A-pose or T-pose (useful before rigging).",
+                "enum": [
+                  "a-pose",
+                  "t-pose"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "rigging_height_meters": {
+                "default": 1.7,
+                "description": "Character height in meters used for rigging.",
+                "type": "number"
+              },
+              "should_texture": {
+                "default": true,
+                "description": "Texture the model. Turn off for an untextured mesh at a lower price.",
+                "type": "boolean"
+              },
+              "target_polycount": {
+                "default": 30000,
+                "description": "Target number of polygons (triangles), 100-30000.",
+                "maximum": 30000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "texture_image": {
+                "description": "Optional reference image for the texture. If both texture_prompt and texture_image are provided, texture_prompt takes priority.",
+                "type": "string"
+              },
+              "texture_prompt": {
+                "description": "Optional description of the texture.",
+                "type": "string"
+              },
+              "texture_resolution": {
+                "default": "2k",
+                "description": "Texture resolution: 2k, 4k or 8k (8k costs more).",
+                "enum": [
+                  "2k",
+                  "4k",
+                  "8k"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "image",
+              "should_texture",
+              "texture_prompt",
+              "texture_image",
+              "enable_pbr",
+              "texture_resolution",
+              "target_polycount",
+              "pose_mode",
+              "auto_size",
+              "enable_rigging",
+              "rigging_height_meters",
+              "enable_animation",
+              "animation_action_id"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "meshy/t2/text-to-3d": {
+    "model_id": "meshy/t2/text-to-3d",
+    "name": "meshy/t2/text-to-3d",
+    "base_price": 0.6,
+    "description": "Meshy T2 Text-to-3D turns a text description into a low-poly 3D mesh with native triangle topology.",
+    "type": "text-to-3d",
+    "sort_order": 1000,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/meshy/t2/text-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "animation_action_id": {
+                "default": 92,
+                "description": "Animation action ID to apply when animation is enabled.",
+                "type": "integer"
+              },
+              "auto_size": {
+                "default": false,
+                "description": "Estimate the real-world size of the object and scale the model to it.",
+                "type": "boolean"
+              },
+              "enable_animation": {
+                "default": false,
+                "description": "Rig and animate the character with animation_action_id. The animated model is returned last.",
+                "type": "boolean"
+              },
+              "enable_pbr": {
+                "default": false,
+                "description": "Generate PBR maps (metallic, roughness, normal).",
+                "type": "boolean"
+              },
+              "enable_rigging": {
+                "default": false,
+                "description": "Rig the generated character (humanoids). The rigged model is returned after the model.",
+                "type": "boolean"
+              },
+              "mode": {
+                "default": "full",
+                "description": "preview makes an untextured mesh; full also textures it.",
+                "enum": [
+                  "preview",
+                  "full"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "negative_prompt": {
+                "description": "Optional negative prompt.",
+                "type": "string"
+              },
+              "pose_mode": {
+                "description": "Generate characters in an A-pose or T-pose (useful before rigging).",
+                "enum": [
+                  "a-pose",
+                  "t-pose"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "prompt": {
+                "description": "Describe the object to generate. Up to 600 characters.",
+                "maxLength": 600,
+                "type": "string"
+              },
+              "rigging_height_meters": {
+                "default": 1.7,
+                "description": "Character height in meters used for rigging.",
+                "type": "number"
+              },
+              "seed": {
+                "description": "Optional seed value.",
+                "type": "integer"
+              },
+              "target_polycount": {
+                "default": 15000,
+                "description": "Target number of polygons (triangles), 100-15000.",
+                "maximum": 15000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "texture_image": {
+                "description": "Optional reference image for the texture. If both texture_prompt and texture_image are provided, texture_prompt takes priority.",
+                "type": "string"
+              },
+              "texture_prompt": {
+                "description": "Optional description of the texture.",
+                "type": "string"
+              },
+              "texture_resolution": {
+                "default": "2k",
+                "description": "Texture resolution: 2k, 4k or 8k (8k costs more).",
+                "enum": [
+                  "2k",
+                  "4k",
+                  "8k"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "prompt",
+              "mode",
+              "negative_prompt",
+              "seed",
+              "texture_prompt",
+              "texture_image",
+              "enable_pbr",
+              "texture_resolution",
+              "target_polycount",
+              "pose_mode",
+              "auto_size",
+              "enable_rigging",
+              "rigging_height_meters",
+              "enable_animation",
+              "animation_action_id"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "meshy/t2/image-to-3d": {
+    "model_id": "meshy/t2/image-to-3d",
+    "name": "meshy/t2/image-to-3d",
+    "base_price": 0.6,
+    "description": "Meshy T2 Image-to-3D turns a single image into a low-poly 3D mesh with native triangle topology.",
+    "type": "image-to-3d",
+    "sort_order": 100,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/meshy/t2/image-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "animation_action_id": {
+                "default": 92,
+                "description": "Animation action ID to apply when animation is enabled.",
+                "type": "integer"
+              },
+              "auto_size": {
+                "default": false,
+                "description": "Estimate the real-world size of the object and scale the model to it.",
+                "type": "boolean"
+              },
+              "enable_animation": {
+                "default": false,
+                "description": "Rig and animate the character with animation_action_id. The animated model is returned last.",
+                "type": "boolean"
+              },
+              "enable_pbr": {
+                "default": false,
+                "description": "Generate PBR maps (metallic, roughness, normal).",
+                "type": "boolean"
+              },
+              "enable_rigging": {
+                "default": false,
+                "description": "Rig the generated character (humanoids). The rigged model is returned after the model.",
+                "type": "boolean"
+              },
+              "image": {
+                "description": "Image of the object (JPEG, PNG or WebP).",
+                "type": "string"
+              },
+              "pose_mode": {
+                "description": "Generate characters in an A-pose or T-pose (useful before rigging).",
+                "enum": [
+                  "a-pose",
+                  "t-pose"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "rigging_height_meters": {
+                "default": 1.7,
+                "description": "Character height in meters used for rigging.",
+                "type": "number"
+              },
+              "should_texture": {
+                "default": true,
+                "description": "Texture the model. Turn off for an untextured mesh at a lower price.",
+                "type": "boolean"
+              },
+              "target_polycount": {
+                "default": 15000,
+                "description": "Target number of polygons (triangles), 100-15000.",
+                "maximum": 15000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "texture_image": {
+                "description": "Optional reference image for the texture. If both texture_prompt and texture_image are provided, texture_prompt takes priority.",
+                "type": "string"
+              },
+              "texture_prompt": {
+                "description": "Optional description of the texture.",
+                "type": "string"
+              },
+              "texture_resolution": {
+                "default": "2k",
+                "description": "Texture resolution: 2k, 4k or 8k (8k costs more).",
+                "enum": [
+                  "2k",
+                  "4k",
+                  "8k"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "image",
+              "should_texture",
+              "texture_prompt",
+              "texture_image",
+              "enable_pbr",
+              "texture_resolution",
+              "target_polycount",
+              "pose_mode",
+              "auto_size",
+              "enable_rigging",
+              "rigging_height_meters",
+              "enable_animation",
+              "animation_action_id"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "meshy/relief": {
+    "model_id": "meshy/relief",
+    "name": "meshy/relief",
+    "base_price": 0.8,
+    "description": "Meshy Relief turns a photo into an embossed or engraved relief model with GLB, STL and depth-map outputs.",
+    "type": "image-to-3d",
+    "sort_order": 10000,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/meshy/relief",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "base_thickness_mm": {
+                "description": "Base plate thickness in mm (0.1-10). Leave unset with remove_base.",
+                "maximum": 10,
+                "minimum": 0.1,
+                "type": "number"
+              },
+              "bend_angle": {
+                "default": 60,
+                "description": "Arc the bend spans, in degrees (0-360).",
+                "maximum": 360,
+                "minimum": 0,
+                "type": "number"
+              },
+              "bend_axis": {
+                "default": "xz",
+                "description": "xz curls the left and right edges, yz the top and bottom (with bend_mode convex or concave).",
+                "enum": [
+                  "xz",
+                  "yz"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "bend_mode": {
+                "default": "off",
+                "description": "Bend the relief: convex bulges the front outward, concave curves it inward.",
+                "enum": [
+                  "off",
+                  "convex",
+                  "concave"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "carving_depth_mm": {
+                "description": "Carving depth in mm (0-60). Default follows variant.",
+                "maximum": 60,
+                "minimum": 0,
+                "type": "number"
+              },
+              "carving_mode": {
+                "default": "emboss",
+                "description": "emboss raises the subject from the plate; engrave cuts the nearer parts in.",
+                "enum": [
+                  "emboss",
+                  "engrave"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "image": {
+                "description": "Photo to turn into a relief (JPEG, PNG or WebP, at least 32 x 32 px, up to 20 MB).",
+                "type": "string"
+              },
+              "mesh_resolution": {
+                "default": 1024,
+                "description": "Mesh points along the longer side (512-2048). Higher keeps more detail and makes larger files.",
+                "maximum": 2048,
+                "minimum": 512,
+                "type": "integer"
+              },
+              "removal_threshold": {
+                "default": 0.01,
+                "description": "Depth below which the background is cut (used with remove_base).",
+                "maximum": 1,
+                "minimum": 0.01,
+                "type": "number"
+              },
+              "remove_base": {
+                "default": false,
+                "description": "Cut away the background and build no base plate.",
+                "type": "boolean"
+              },
+              "should_generate_model": {
+                "default": true,
+                "description": "Turn off to get only the 16-bit depth map, with no model files. The price is the same.",
+                "type": "boolean"
+              },
+              "size_mm": {
+                "default": 60,
+                "description": "Length of the photo's longer side on the model, in mm, measured flat before any bend.",
+                "maximum": 250,
+                "minimum": 20,
+                "type": "number"
+              },
+              "variant": {
+                "default": "low",
+                "description": "Relief style; sets the default carving depth (low 3 mm, high 6 mm).",
+                "enum": [
+                  "low",
+                  "high"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "image",
+              "variant",
+              "should_generate_model",
+              "size_mm",
+              "carving_mode",
+              "carving_depth_mm",
+              "remove_base",
+              "removal_threshold",
+              "base_thickness_mm",
+              "bend_mode",
+              "bend_axis",
+              "bend_angle",
+              "mesh_resolution"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "meshy/n1/retexture": {
+    "model_id": "meshy/n1/retexture",
+    "name": "meshy/n1/retexture",
+    "base_price": 0.4,
+    "description": "Meshy N1 Retexture textures an existing 3D model from one to four reference images.",
+    "type": "image-to-3d",
+    "sort_order": 10000,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/meshy/n1/retexture",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "enable_original_uv": {
+                "default": true,
+                "description": "Reuse the model's existing UV layout.",
+                "type": "boolean"
+              },
+              "images": {
+                "description": "1 to 4 reference images of the object. Use this or texture_image.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "type": "array"
+              },
+              "model": {
+                "description": "The 3D model to texture (GLB, GLTF, FBX, OBJ or STL).",
+                "type": "string",
+                "x-accept": ".glb,.gltf,.fbx,.obj,.stl",
+                "x-ui-component": "uploader"
+              },
+              "texture_image": {
+                "description": "One reference image for the texture style. Use this or images.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "model"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "model",
+              "texture_image",
+              "images",
+              "enable_original_uv"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

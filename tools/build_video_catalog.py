@@ -1,0 +1,95 @@
+"""Build the checked-in video catalog from a saved WaveSpeed GET /api/v3/models response.
+
+Usage: python3 tools/build_video_catalog.py /tmp/mondocraft-video-catalog.json
+This does not submit generations or make network requests.
+"""
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Every endpoint WaveSpeed has for a family is offered as a mode: video-edit (Edit video), video-extend (Extend
+# video), motion-control and talking-avatar, besides text, frames and references. Grok Imagine names its edit
+# endpoint differently.
+MODES = (("text", "text-to-video"), ("frames", "image-to-video"), ("refs", "reference-to-video"),
+         ("edit", "video-edit"), ("extend", "video-extend"), ("motion", "motion-control"), ("avatar", "talking-avatar"))
+EDIT_PART = {"grok": "edit-video"}
+# The original flagship video models: shown in the model menu by default.
+DEFAULT_VISIBLE = {"seedance25", "seedance20", "kling4", "wan3"}
+
+# One menu entry per family. The chosen tier is explicit where WaveSpeed has several.
+FAMILIES = {
+    "seedance25": ("Seedance 2.5", "bytedance/seedance-2.5", ""),
+    "seedance20": ("Seedance 2.0", "bytedance/seedance-2.0", ""),
+    "kling4": ("Kling 4.0", "kwaivgi/kling-v4.0", ""),
+    "wan3": ("Wan 3.0", "alibaba/wan-3.0", ""),
+    "seedance25-turbo": ("Seedance 2.5 Turbo", "bytedance/seedance-2.5", "-turbo"),
+    "seedance20-turbo": ("Seedance 2.0 Turbo", "bytedance/seedance-2.0", "-turbo"),
+    "seedance20-mini": ("Seedance 2.0 Mini", "bytedance/seedance-2.0-mini", ""),
+    "minimax-h3-video": ("MiniMax H3", "wavespeed-ai/minimax-h3", ""),
+    "minimax-h3-2k": ("MiniMax H3 2K", "minimax/h3", ""),   # MiniMax's own hosted H3, up to 2K
+    "wan3-prime": ("WAN 3.0 Prime", "alibaba/wan-3.0-prime", ""),
+    "kling4-flash": ("Kling 4.0 Flash", "kwaivgi/kling-v4.0-flash", ""),
+    "kling3": ("Kling 3.0", "kwaivgi/kling-v3.0-pro", ""),
+    "kling3-turbo": ("Kling 3.0 Turbo", "kwaivgi/kling-v3-turbo-pro", ""),
+    "kling-o3": ("Kling O3", "kwaivgi/kling-video-o3-pro", ""),
+    "wan27-video": ("WAN 2.7", "alibaba/wan-2.7", ""),
+    "wan26-video": ("WAN 2.6", "alibaba/wan-2.6", ""),
+    "wan25-video": ("WAN 2.5", "alibaba/wan-2.5", ""),
+    "happyhorse11": ("Happy Horse 1.1", "alibaba/happyhorse-1.1", ""),
+    "happyhorse10": ("Happy Horse 1.0", "alibaba/happyhorse-1.0", ""),
+    "kling26": ("Kling 2.6", "kwaivgi/kling-v2.6-pro", ""),
+    "gemini-omni12": ("Gemini Omni 1.2 Flash", "google/gemini-omni-1.2-flash", ""),
+    "gemini-omni11": ("Gemini Omni 1.1 Flash", "google/gemini-omni-1.1-flash", ""),
+    "veo31": ("Veo 3.1", "google/veo3.1", ""),
+    "veo31-lite": ("Veo 3.1 Lite", "google/veo3.1-lite", ""),
+    "vidu-q4": ("Vidu Q4", "vidu/q4", ""),
+    "vidu-q3": ("Vidu Q3", "vidu/q3", ""),
+    "hailuo23": ("Hailuo 2.3", "minimax/hailuo-2.3", "-standard"),
+    "grok15": ("Grok Imagine 1.5", "x-ai/grok-imagine-video-v1.5", ""),
+    "grok": ("Grok Imagine", "x-ai/grok-imagine-video", ""),
+    # Spicy (less filtered) image-to-video endpoints, shown in the Spicy menu group.
+    "minimax-h3-spicy": ("MiniMax H3 Spicy", "wavespeed-ai/minimax-h3", "-spicy"),
+    "wan27-spicy": ("Wan 2.7 Spicy", "alibaba/wan-2.7", "-spicy"),
+    "wan26-spicy": ("Wan 2.6 Spicy", "alibaba/wan-2.6", "-spicy"),
+}
+
+
+def main(path):
+    catalog = {item["model_id"]: item for item in json.loads(Path(path).read_text())["data"]}
+    result = {}
+    for key, (label, base, suffix) in FAMILIES.items():
+        endpoints = {}
+        for mode, part in MODES:
+            endpoint = base + "/" + ("t2v" if key == "hailuo23" and mode == "text" else
+                                      "i2v" if key == "hailuo23" and mode == "frames" else
+                                      EDIT_PART.get(key, part) if mode == "edit" else part) + suffix
+            if endpoint not in catalog:
+                continue
+            schema = catalog[endpoint]["api_schema"]["api_schemas"][0]["request_schema"]
+            fields = {}
+            for name, prop in schema["properties"].items():
+                fields[name] = {k: prop[k] for k in ("type", "enum", "minimum", "maximum", "minItems", "maxItems", "default") if k in prop}
+                if prop.get("items", {}).get("type"):
+                    fields[name]["items_type"] = prop["items"]["type"]
+            endpoints[mode] = {"id": endpoint, "fields": fields, "required": schema.get("required", [])}
+        if key == "veo31-lite":
+            endpoint = base + "/start-end-to-video"
+            schema = catalog[endpoint]["api_schema"]["api_schemas"][0]["request_schema"]
+            endpoints["frames_last"] = {"id": endpoint,
+                                        "fields": {n: {**{k: p[k] for k in ("type", "enum", "minimum", "maximum", "minItems", "maxItems", "default") if k in p},
+                                                        **({"items_type": p["items"]["type"]} if p.get("items", {}).get("type") else {})}
+                                                   for n, p in schema["properties"].items()},
+                                        "required": schema.get("required", [])}
+        if not endpoints:
+            raise ValueError(f"No endpoints for {label}")
+        result[key] = {"label": label, "endpoints": endpoints, **({"spicy": True} if suffix == "-spicy" else {}),
+                       **({"default_visible": True} if key in DEFAULT_VISIBLE else {})}
+    dest = ROOT / "providers" / "video_catalog.json"
+    dest.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    print(f"Wrote {len(result)} video families to {dest}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

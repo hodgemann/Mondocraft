@@ -1,0 +1,2102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mondocraft</title>
+<link rel="icon" href="/favicon.ico" type="image/vnd.microsoft.icon" sizes="16x16 32x32 48x48">
+<script src="/themes.js"></script>
+<link rel="stylesheet" href="/themes.css">
+<style>
+:root{--bg:#091216;--sidebar:#0d1d23;--panel:#102127;--panel2:#182d34;--line:#2b4852;--text:#e7f1f3;--dim:#9aafb5;--accent:#2ea9bf;--accent2:#135f70;--bad:#ff7676;--ok:#43bbca}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,sans-serif;color-scheme:dark}
+#app{display:grid;grid-template-columns:400px 1fr;height:100%}
+/* Offline: dim everything except controls that work without the program (.offline-ok). Each dimmed subtree is the largest
+   one with no .offline-ok inside; the containers around .offline-ok controls darken only their own background and border. */
+#app *{transition:filter .25s}
+body.offline :is(#app,#app :has(.offline-ok))>:not(.offline-ok):not(:has(.offline-ok)){filter:brightness(.4) grayscale(.7)}
+body.offline :is(#app,#app :has(.offline-ok)):not(.acts){background-image:linear-gradient(#0009,#0009)}
+body.offline #modal .box{filter:brightness(.4) grayscale(.7)}
+body.offline .tile:has(.offline-ok){border-color:color-mix(in srgb,var(--line) 40%,#000)}
+#left{background:var(--sidebar);border-right:1px solid var(--line);overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:14px}
+#right{overflow-y:auto;padding:0 16px 16px}
+label.h,#reftoggle{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:5px}
+select,input[type=text],input[type=search],input[type=password],input[type=number],input[type=url],textarea{width:100%;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 9px;font:inherit}
+input[type=checkbox]{accent-color:var(--accent)}
+textarea{resize:vertical;min-height:110px}
+select:focus,input:focus,textarea:focus{outline:1px solid var(--accent);border-color:var(--accent)}
+button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 12px;font:inherit;cursor:pointer}
+button:hover,span.mini[role=button]:hover{border-color:var(--accent)}
+.tile.over{border-color:var(--accent);outline:1px solid var(--accent)}
+button.primary{background:var(--accent2);border-color:var(--accent);font-weight:600;padding:11px}
+button.primary:hover{background:var(--accent);color:#08252c}
+button:disabled{opacity:.5;cursor:default}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.top{display:flex;gap:8px;align-items:center}.top select{flex:1}
+#cheaper{display:flex;gap:8px;align-items:center;margin-top:6px;font-size:12px;color:var(--dim)}#cheaper[hidden]{display:none}
+#cheaper span{flex:1;min-width:0}#cheaper button{padding:2px 10px;font-size:12px}
+#cheaperflag{font-size:12px;color:#e0b45c;cursor:pointer;margin-bottom:-4px}#cheaperflag[hidden]{display:none}
+.gear{padding:7px 10px}
+#slots{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+.fold{cursor:pointer;user-select:none}.fold:hover{color:var(--text)}
+#refbox.closed .fold{padding:8px;border:1.5px dashed var(--line);border-radius:6px}.fold.flash::after{content:attr(data-flash);margin-left:8px;color:var(--ok);text-transform:none;letter-spacing:0}
+#refbox.closed.untagged .fold{border-color:rgba(255,118,118,.55);box-shadow:0 0 6px rgba(255,118,118,.35)}
+#reftoggle{display:flex;align-items:center;gap:4px}
+#refclear{order:1;margin-inline-start:auto;padding:3px 6px;line-height:0;background:none;border-color:transparent;color:var(--dim)}#refclear:hover:not(:disabled){color:#ff7676;border-color:var(--line)}#refclear:disabled{opacity:.35;pointer-events:none}
+#refbox.closed .fold.over{border-color:var(--accent);color:var(--text)}
+.caret{display:inline-block;width:10px;transition:transform .15s}
+#refbox.closed .caret{transform:rotate(-90deg)}[dir=rtl] #refbox.closed .caret{transform:rotate(90deg)}#refbox.closed .refbody{display:none}
+#rmodebox{margin-bottom:8px}#rmodebox small{display:block;margin-top:4px}
+.tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.tile.vid .acts{top:6px;bottom:auto}#refbox.closed .h{margin-bottom:0}
+.slot .drop{height:84px;border:1.5px dashed var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:12px;cursor:pointer;position:relative;overflow:hidden;text-align:center}
+.slot .drop.over{border-color:var(--accent);color:var(--text)}
+.slot .drop.has{height:auto;min-height:40px;border-style:solid;cursor:grab}
+.slot.moving{opacity:.4}
+.slot.prime .drop:not(.over){border-color:#2ea9bf66;box-shadow:0 0 6px #2ea9bf40}
+.slot .drop img{display:block;width:100%;height:auto;max-height:240px;object-fit:contain}
+.slot .x{position:absolute;top:3px;right:3px;background:#000a;border-radius:50%;width:20px;height:20px;padding:0;line-height:18px;font-size:12px}
+.slot input{margin-top:4px;font-size:12px;padding:5px 7px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{padding:4px 9px;border-radius:14px;font-size:12px;background:var(--panel2);border:1px solid var(--line);cursor:pointer}
+.chip .ar,#rfilters .ar{display:inline-flex;align-items:center;justify-content:center;width:16px;height:12px;margin-right:5px;vertical-align:-1px}
+.chip .ar i,#rfilters .ar i{box-sizing:border-box;min-width:2px;min-height:2px;border:1.5px solid currentColor;border-radius:1.5px;opacity:.75}.chip.on .ar i{opacity:1}
+.chip.on{background:var(--accent2);border-color:var(--accent)}
+.chip.moving{opacity:.4}.chip.over{border-color:var(--accent);outline:1px solid var(--accent)}
+.chk{display:flex;gap:8px;align-items:center}.chk input{width:auto}
+#multiaspectbox{margin-top:8px}#multiaspectbox[hidden]{display:none}
+small.dim,.dim{color:var(--dim);font-size:12px}
+#warn{display:none;background:#3a2020;border:1px solid #6b2f2f;border-radius:6px;padding:8px;font-size:13px}
+#pricemsg:not(:empty){color:var(--bad)}
+#balance-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#balance-refresh{padding:1px 8px;font-size:14px;line-height:1.3}
+#credit-balances small{display:block}
+#version{margin-top:auto;color:var(--accent);opacity:.55;font-size:11px;user-select:text}
+#version a{color:inherit;text-decoration:none}
+#version a:hover{text-decoration:underline}
+#devrow{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-top:-10px}#devrow[hidden]{display:none}#devrow button{font-size:11px;opacity:.55}#devrow button:hover,#devrow button:focus-visible{opacity:1}
+body.hideprompts :is(#neg,#prows,.bh .prompt-wrap,#rfilters .rf-prompt span),body.hideprompts #prompthl{visibility:hidden}
+body.hideprompts #prompt{color:transparent;caret-color:transparent}body.hideprompts #prompt::placeholder{color:transparent}body.hideprompts #prompt::selection{background:transparent;color:transparent}
+.batch{margin-bottom:22px}
+.bh{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
+.bh b{font-weight:600}.prompt-wrap{position:relative;flex:1;min-width:0}.bh .p{display:block;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}.bh .p:hover{color:var(--text)}
+.prompt-popover{display:none;position:absolute;top:100%;right:0;z-index:8;width:min(600px,calc(100vw - 440px));max-height:60vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:12px;box-shadow:0 8px 28px #000c;line-height:1.5}
+.prompt-wrap:hover .prompt-popover,.prompt-wrap:focus-within .prompt-popover,.model-wrap:hover .prompt-popover,.model-wrap:focus-within .prompt-popover{display:block}
+.model-wrap{position:relative}.model-wrap .prompt-popover{font-weight:400;text-align:left;width:max-content}
+.grid{display:flex;flex-wrap:wrap;gap:10px;--h:220px;--hmax:min(62vh,560px)}
+.grid.one{flex-wrap:nowrap}
+.grid-rows{display:flex;flex-direction:column;gap:10px}
+.tile{aspect-ratio:var(--a,1);flex:var(--a,1) 1 calc(var(--a,1)*var(--h));min-width:0;max-width:calc(var(--a,1)*var(--hmax));background:var(--panel);border:1px solid var(--line);border-radius:8px;overflow:hidden;position:relative;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px;font-size:12px;color:var(--dim)}
+.tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;cursor:zoom-in}
+.tile.bad{border-color:#6b2f2f;color:var(--bad);flex-direction:column;gap:6px;overflow:auto}
+.tile.bad button:not(.act){font-size:12px;padding:3px 10px}
+.tile.bad .acts{justify-content:flex-end}
+#prompt-tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}#pdd{position:relative;flex:1 1 14em;min-width:0}#pbtn{width:100%;text-align:left}
+#remixprompt{white-space:nowrap}#remixtools{display:flex;gap:6px;flex:1 0 auto}#remixstyle{flex:1;min-width:0}#remixstyle[hidden]{display:none}#remixtools #remixprompt{flex:none}
+#promptwrap{position:relative;background:var(--panel2);border-radius:6px}
+#promptcountrow{display:flex;align-items:center;margin-top:4px}#promptcount{margin-inline-start:auto}
+#promptclear{margin-inline-start:-6px;padding:3px 6px;line-height:0;background:none;border-color:transparent;color:var(--dim)}#promptclear:hover:not(:disabled){color:#ff7676;border-color:var(--line)}#promptclear:disabled{opacity:.35;pointer-events:none}
+#promptwrap textarea{position:relative;display:block;background:transparent}
+#prompthl{position:absolute;top:0;left:0;bottom:0;right:0;overflow:hidden;scrollbar-color:transparent transparent;padding:7px 9px;border:1px solid transparent;font:inherit;white-space:pre-wrap;overflow-wrap:break-word;color:transparent;pointer-events:none}
+#prompthl mark{padding:0;color:transparent;background:var(--accent2);border-radius:3px;box-shadow:0 0 0 1px var(--accent)}
+#prompthl mark.missing{background:transparent;box-shadow:0 0 0 1px var(--bad)}
+mark.reftag{background:var(--accent2);color:var(--text);border-radius:3px;padding:0 2px}
+#remixmsg:not(:empty){display:block;margin-bottom:6px}
+#promptfoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}#promptchecks{display:flex;flex-wrap:wrap;gap:4px 14px}
+#rejectremix{font-size:12px;padding:2px 10px;white-space:nowrap}#rejectremix[hidden]{display:none}
+#plist{position:absolute;z-index:5;left:0;right:0;top:100%;margin-top:2px;max-height:55vh;overflow:auto;background:var(--panel2);border:1px solid var(--line);border-radius:6px;display:none;box-shadow:0 6px 24px #000a}
+#psearchbar{position:sticky;top:0;z-index:1;padding:8px 8px 4px;background:var(--panel2);border-bottom:1px solid var(--line)}
+#psearch{display:block;width:100%;background:var(--panel)}
+#psearchcount{display:block;min-height:17px;padding-top:3px;text-align:right;color:var(--dim);font-size:11px}
+.prow{display:flex;gap:6px;align-items:center;padding:6px 8px;cursor:pointer;border-bottom:1px solid var(--line)}.prow:hover,.prow.active{background:#203c46}
+.prow span{flex:1;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow.reject-only span{color:var(--dim)}
+.prompt-rate{color:var(--dim);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.prow button{padding:0 7px;border:0;background:none;color:var(--dim);font-size:14px}.prow button:hover{color:var(--bad)}
+.prow.undo{color:var(--accent)}.pempty{padding:8px;color:var(--dim);font-size:12px}
+.mini{font-size:12px;padding:2px 8px;white-space:nowrap}
+span.mini[role=button]{display:inline-block;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;cursor:pointer}
+#defaults-row{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-top:4px}
+.linkish{background:none;border:0;padding:0;color:var(--dim);font-size:12px;cursor:pointer;text-decoration:underline dotted}
+.linkish:hover{color:inherit}
+.acts{position:absolute;left:6px;right:6px;bottom:6px;display:flex;justify-content:space-between;gap:6px;z-index:2;pointer-events:none}
+.act{font-size:11px;padding:2px 7px;background:#000b;border-color:#fff3;pointer-events:auto}
+.fave{position:absolute;top:6px;right:6px;z-index:2;font-size:14px;line-height:1;padding:3px 6px;color:#fff;opacity:0}
+.tile:hover .fave,.fave:focus-visible,.fave.on{opacity:1}.fave.on{color:var(--accent)}
+.eta{display:block;margin-top:2px;font-variant-numeric:tabular-nums}
+.spin{width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;margin:0 auto 6px}
+@keyframes s{to{transform:rotate(360deg)}}
+.empty{color:var(--dim);text-align:center;margin-top:20vh}
+/* The title bar: pinned while the results scroll, its controls a little below the screen edge (F11 full screen drops the browser menu there). */
+#rpages{display:flex;justify-content:center;align-items:center;gap:10px;margin-top:16px}#rpages[hidden]{display:none}
+#result-actions{position:sticky;top:0;z-index:4;display:flex;align-items:center;justify-content:flex-end;gap:10px;height:48px;padding:6px 0;background:var(--bg)}#result-actions [hidden]{display:none}
+#rsearch{display:flex;align-items:center;gap:4px}
+#rsearchbtn{display:flex;align-items:center;justify-content:center;padding:5px;border:0;background:none;color:var(--dim)}#rsearchbtn:hover,#rsearchbtn:focus-visible{color:var(--text)}#rsearch.open #rsearchbtn{color:var(--accent)}
+#rsearchq{width:0;padding:5px 0;border-color:transparent;opacity:0;transition:width .15s,opacity .15s,padding .15s}#rsearch:not(.open) #rsearchq{visibility:hidden;border-width:0}
+#rsearch.open #rsearchq{width:220px;padding:5px 8px;border-color:var(--line);opacity:1}
+/* The results filters: a funnel left of the magnifier that turns the accent colour while any filter is set, and its panel. */
+#rfilterbtn{display:flex;align-items:center;justify-content:center;padding:5px;border:0;background:none;color:var(--dim)}#rfilterbtn:hover,#rfilterbtn:focus-visible{color:var(--text)}#rfilterbtn.on{color:var(--accent)}
+#rfilters{position:absolute;top:100%;right:0;z-index:6;width:300px;max-height:70vh;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:12px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;box-shadow:0 8px 28px #000c}#rfilters[hidden]{display:none}
+#rfilters .rf-body{display:flex;flex-direction:column;gap:5px;padding-top:4px}#rfilters summary{display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer;user-select:none;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}#rfilters summary::-webkit-details-marker{display:none}
+#rfilters summary::before{content:"";width:0;height:0;border-left:4px solid currentColor;border-top:3.5px solid transparent;border-bottom:3.5px solid transparent;transition:transform .12s}#rfilters details[open]>summary::before{transform:rotate(90deg)}#rfilters summary:hover,#rfilters summary.set{color:var(--text)}#rfilters summary.set::after{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent)}
+#rfilters .rf-row{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}#rfilters .rf-row[hidden]{display:none}#rfilters .rf-list{display:flex;flex-direction:column;gap:3px;max-height:180px;overflow:auto}
+#rfilters input[type=date]{flex:1;min-width:0;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 6px;font:inherit;color-scheme:dark}
+#rfilters .rf-reset{align-self:flex-end;position:relative;z-index:1;margin:-4px -4px -28px 0;display:flex;padding:4px;border:0;background:none;color:var(--dim)}#rfilters .rf-reset:not(:disabled):hover,#rfilters .rf-reset:focus-visible{color:var(--text)}#rfilters .rf-reset:disabled{opacity:.35;cursor:default}#rfilters .rf-prompt label{min-width:0}#rfilters .rf-prompt span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#rfilters .rf-wrap{display:flex;flex-wrap:wrap;gap:4px 12px}
+#activegens{margin-right:auto;display:flex;align-items:center;gap:6px}#activegens::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--generation-idle,#6b2f2f)}#activegens.running::before{background:var(--accent);animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.3}}
+#modal,#lb,#modelupdates,#discchanges,#framepicker,#folderpicker,#pairing{position:fixed;inset:0;background:#000b;display:none;align-items:center;justify-content:center;z-index:10}
+#modal .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(960px,96vw);display:flex;flex-direction:column;gap:12px;max-height:90vh;overflow:auto}
+#modelupdates .box,#discchanges .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(540px,94vw);max-height:85vh;overflow:auto}
+#framepicker .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(760px,94vw);display:flex;flex-direction:column;gap:10px;max-height:94vh}
+#folderpicker .box,#pairing .box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(560px,94vw);display:flex;flex-direction:column;gap:10px;max-height:85vh}
+#folderpickerpath{overflow-wrap:anywhere}
+#folderpickerlist{list-style:none;margin:0;padding:0;overflow:auto;min-height:120px;max-height:50vh;border:1px solid var(--line);border-radius:6px}
+#folderpickerlist button{display:block;width:100%;text-align:start;border:0;border-radius:0;background:none;padding:6px 10px;overflow-wrap:anywhere}
+#folderpickerlist button:hover,#folderpickerlist button:focus-visible{background:var(--line)}
+#backuppass{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(460px,94vw)}#backuppass::backdrop{background:#000b}
+#backuppass .box{display:flex;flex-direction:column;gap:10px}#backuppass [hidden]{display:none}
+#wsimport{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(520px,94vw)}#wsimport::backdrop{background:#000b}
+#wsimport .box{display:flex;flex-direction:column;gap:10px}#wsimport label{display:flex;flex-direction:column;gap:4px}#wsimport [hidden]{display:none}#wsimportfile{overflow-wrap:anywhere}
+#folderpicker .controls,#pairing .controls,#backuppass .controls,#wsimport .controls{display:flex;gap:10px;align-items:center}
+/* Options → Saved prompts: every saved prompt of one kind, whole and as written, each with Edit and Remove. */
+#promptviewer,#prompttransfer{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:18px;width:min(760px,94vw);max-height:85vh}#promptviewer::backdrop,#prompttransfer::backdrop{background:#000b}
+#promptviewer[open],#prompttransfer[open]{display:flex;flex-direction:column;gap:10px}
+#promptviewer .controls{display:flex;gap:8px;align-items:center}#pvkind{width:auto}#pvsearch,#pvreplace{flex:1;min-width:0}#pvcount{color:var(--dim);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#pvlist{flex:1;min-height:120px;overflow:auto;border:1px solid var(--line);border-radius:6px}
+/* Transfer prompts: one bordered list whose header row holds the select-all checkbox and the count; Copy and Move act at once. */
+#prompttransfer .controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}#prompttransfer .controls>label{flex:1;min-width:120px}
+#ptbox{flex:1;min-height:160px;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+#pthead{display:flex;gap:10px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel2)}
+#pthead label{flex:1;display:flex;gap:10px;align-items:center;font-size:13px;cursor:pointer}#pthead .pvpick{margin:0}
+#ptlist{flex:1;min-height:0;overflow:auto}#ptlist .pvrow:last-child{border-bottom:0}#ptlist label.pvrow{cursor:pointer}
+#ptcount{color:var(--dim);font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#ptmsg{flex:1 1 200px;min-width:0}#ptmsg:empty{display:none}#ptactions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-left:auto}#ptactions button{white-space:nowrap;font-variant-numeric:tabular-nums}
+.pvrow{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-bottom:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 60px}
+.pvtext{flex:1;min-width:0;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.pvrow.editing textarea{flex:1;min-width:0;font-size:13px;line-height:1.5;resize:vertical}
+.pvacts{display:flex;flex-direction:column;gap:6px}.pvrow .pvdel:hover{border-color:var(--bad);color:var(--bad)}
+.pvrow.undo .linkish{color:var(--accent);text-decoration:none;font-size:13px;text-align:start}
+.pvpick{margin:4px 0 0;flex:none}.pvtext mark{background:var(--accent2);color:inherit;border-radius:2px;box-shadow:0 0 0 1px var(--accent)}
+#pvreplacebar[hidden]{display:none}#pvreplacebar{justify-content:flex-end}
+#devnote{position:fixed;inset:auto;margin:0;max-width:none;max-height:none;color:var(--text);width:min(360px,calc(100vw - 16px));background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px;box-shadow:0 8px 28px #000c;display:flex;flex-direction:column;gap:6px}
+#devnote::backdrop{background:transparent}#devnoteform{display:flex;flex-direction:column;gap:6px}
+#devnote[hidden]{display:none}#devnote .controls{display:flex;gap:8px;align-items:center;justify-content:flex-end}#devnote .controls small{margin-inline-end:auto}#devnotetarget{overflow-wrap:anywhere}
+#paircode{font-size:1.6em;letter-spacing:.3em;text-align:center;font-variant-numeric:tabular-nums}
+#network [hidden]{display:none}
+#lanpair{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin:8px 0}
+#lanqr{width:150px;height:150px;flex:none;border-radius:6px;overflow:hidden}#lanqr svg{display:block;width:100%;height:100%}
+#lanpair .info{display:flex;flex-direction:column;gap:4px;min-width:0}
+#lanurl{overflow-wrap:anywhere;user-select:all}
+#lancode{font-size:1.6em;letter-spacing:.2em;font-variant-numeric:tabular-nums}
+.landevice{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0}
+#lanwindows{margin:8px 0}#lanwindows p{margin:0 0 6px}
+#framepicker video{width:100%;max-height:65vh;background:#000}
+#framepicker .controls{display:flex;gap:10px;align-items:center}
+#framepicker input[type=range]{flex:1;min-width:0}
+#framepicker .framestep{padding:5px 9px;line-height:0}#framepicker .framestep svg{width:14px;height:14px;fill:currentColor}
+#modelupdateslist{max-height:55vh;overflow:auto;padding-left:20px}#modelupdateslist li{margin:8px 0;overflow-wrap:anywhere}
+.optionslayout{display:grid;grid-template-columns:minmax(280px,1fr) minmax(300px,1fr);gap:20px;align-items:start}
+.settings-panel,.left-panel{display:flex;flex-direction:column;gap:12px}
+.options-section{min-width:0}
+.options-section[hidden]{display:none}
+.options-section>summary{cursor:pointer;font-weight:600;color:var(--text)}
+.options-body label[data-tooltip]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.options-section>summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.options-body{padding-top:12px}
+.options-section[id^="options-"]>.options-body{display:flex;flex-direction:column;gap:12px}
+#viewer3d{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--bg);color:var(--text)}
+#viewer3d[open]{display:flex;flex-direction:column}#viewer3d::backdrop{background:#000}
+#viewer3d header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 14px 6px;flex:none}
+#viewer3d iframe{display:block;width:100%;flex:1;min-height:0;border:0}
+.tile .model-open{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:100%;height:100%;padding:16px;background:transparent;border:0;color:var(--accent);overflow:hidden}.model-open span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#nav3d{display:flex;align-items:center;gap:8px}#nav3d[hidden]{display:none}
+#lb{flex-direction:column;gap:6px}#lb img,#lb video{max-width:94vw;max-height:calc(94vh - 28px);box-shadow:0 0 40px #000}#lb [hidden]{display:none}
+#lbfull{color:#bbb;opacity:.55}#lbfull:hover,#lbfull:focus-visible{opacity:1;color:#fff}
+#lb.full{background:#000;gap:0}#lb.full img,#lb.full video{width:100vw;height:100vh;max-width:none;max-height:none;object-fit:contain;box-shadow:none}#lb.full #lbfull{display:none}
+#lb img{transform:translate(var(--x,0px),var(--y,0px)) scale(var(--z,1));user-select:none;-webkit-user-drag:none}#lb.zoomed img{cursor:grab}#lb.panning img{cursor:grabbing}
+.msg{font-size:12px;min-height:16px}
+.wsrow{display:grid;grid-template-columns:8em 1fr;gap:8px;align-items:center;margin-top:6px}
+.wsrow select{min-height:36px}
+.provider-key{padding:7px 0;border-top:1px solid var(--line)}.provider-key:first-child{border-top:0;padding-top:0}
+.provider-key-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-bottom:6px}.provider-key-head a{margin-left:auto}
+.provider-key-line{display:flex;gap:8px}.provider-key-line input{flex:1;min-width:0}
+.api-entry{display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
+.api-entry span{flex:1;min-width:0;overflow-wrap:anywhere}.api-entry small{display:block;color:var(--dim)}
+#modelchecks{border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.models-panel .options-body>small{display:block;margin-bottom:5px}
+#modelchecks .h{margin:12px 0 5px}#modelchecks .h:first-child{margin-top:0}
+#modelchecks .modelgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:3px 12px}
+#modelchecks .chk{padding:3px 0}#modelchecks [hidden]{display:none}
+#modelchecks .disctag{margin-left:6px;font-size:11px;color:var(--accent);white-space:nowrap}
+#modelprovider{width:auto;margin-bottom:6px}#modelprovider[hidden]{display:none}
+#advanced .h{margin-bottom:8px}#advanced summary{cursor:pointer}#advanced .provider-panel{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:6px}
+
+#apiinputs [data-video-refs].over{border-color:var(--accent);outline:1px solid var(--accent)}
+hr{border:0;border-top:1px solid var(--line);width:100%}
+@media(max-width:800px){#app{grid-template-columns:1fr;height:auto}#left{border-right:0}.bh{flex-wrap:wrap}.prompt-wrap{flex-basis:100%;order:1}.prompt-popover{width:min(600px,calc(100vw - 32px))}.optionslayout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div id="app">
+<aside id="left">
+  <div><label class="h">Model</label>
+    <div class="top"><select id="model"></select><button class="gear" id="gear" aria-label="Options" data-tooltip="Options">⚙</button></div>
+    <div id="cheaper" hidden><span id="cheapertext"></span><button id="cheaperswitch" type="button"></button></div></div>
+  <div id="warn"></div>
+  <div id="promptbox"><label class="h" id="promptlabel">Prompt</label>
+    <div id="prompt-tools"><div id="pdd"><button id="pbtn" type="button">Saved prompts…</button><div id="plist"><div id="psearchbar"><input id="psearch" dir="auto" type="search" placeholder="Search saved prompts…" aria-label="Search saved prompts"><small id="psearchcount" aria-live="polite"></small></div><div id="prows"></div></div></div><span id="remixtools"><select id="remixstyle" aria-label="Remix style" hidden></select><button id="remixprompt" type="button" disabled data-tooltip="Create a new prompt by joining two saved prompts at shared wording">Remix prompt</button></span></div>
+    <small class="dim" id="remixmsg" aria-live="polite"></small>
+    <div id="promptwrap"><div id="prompthl" dir="auto" aria-hidden="true"></div><textarea id="prompt" dir="auto" class="offline-ok" placeholder="Describe the image…" data-tooltip="Name reference images as @image 1, @image 2… or @image1, @image2… (the reference slot numbers). Each model receives them in its own wording."></textarea></div>
+    <div id="promptcountrow"><button id="promptclear" class="offline-ok" type="button" data-tooltip="Empty the prompt box" aria-label="Empty the prompt box" disabled><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M3.8 4l.8 9.5h6.8l.8-9.5M6.6 6.5v5M9.4 6.5v5"/></svg></button><small id="promptcount" class="dim"></small></div>
+    <div id="promptfoot"><span id="promptchecks"><label class="chk"><input type="checkbox" id="saveprompt"> Save prompt when I generate</label><label class="chk" data-tooltip="Each remix keeps the prompt in this box as one of its two prompts, so you can remix a remix. With fewer than 12 words here, Remix uses two saved prompts."><input type="checkbox" id="remixanchor"> Remix from this prompt</label></span><button id="rejectremix" type="button" hidden data-tooltip="Never suggest this remix again, and show a new one">Reject remix</button></div></div>
+  <div id="negbox" style="display:none"><label class="h">Negative prompt</label><textarea id="neg" dir="auto" style="min-height:60px"></textarea></div>
+  <div id="refbox"><div class="h fold" id="reftoggle" data-tooltip="Show / hide reference images. Tip: Ctrl+V pastes a copied image or screenshot into the next free slot."><span class="caret">▾</span> Reference images <span id="refcount" class="dim"></span><button id="refclear" type="button" data-tooltip="Remove all reference images" aria-label="Remove all reference images" disabled><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M3.8 4l.8 9.5h6.8l.8-9.5M6.6 6.5v5M9.4 6.5v5"/></svg></button></div><div class="refbody">
+    <div id="rmodebox" style="display:none"><select id="rmode"><option value="frames">Use images as frames (first → last)</option><option value="refs">Use images as references (characters, products, style)</option><option value="edit">Edit a video (source video below)</option><option value="extend">Extend a video (source video below)</option><option value="motion">Motion control (copy a source video's motion)</option><option value="avatar">Talking avatar (image + audio)</option></select><small class="dim" id="rmodehint"></small></div>
+    <div id="slots"></div></div></div>
+  <div id="aspectbox"><label class="h">Aspect ratio</label><div class="chips" id="aspects"></div>
+    <label class="chk" id="multiaspectbox"><input type="checkbox" id="multiaspect"> Multiple aspect ratios</label></div>
+  <div class="row"><div id="resbox"><label class="h">Resolution</label><select id="res"></select></div>
+    <div id="fmtbox"><label class="h">File format</label><select id="fmt"></select></div>
+    <div id="durbox" style="display:none"><label class="h" id="durlabel">Duration (seconds)</label><input type="number" id="dur" step="1"></div></div>
+  <div id="opts" class="row"></div>
+  <div id="apiinputsbox" style="display:none"><label class="h">Additional model inputs</label><div id="apiinputs" class="row"></div></div>
+  <div class="row"><div id="seedbox"><label class="h">Seed</label><input type="number" id="seed" placeholder="random"></div>
+    <div><label class="h" id="countlabel" for="count">Generations</label><select id="count"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div></div>
+  <small class="dim" id="hint"></small>
+  <small id="cheaperflag" role="button" tabindex="0" hidden></small>
+  <button class="primary" id="go">Generate</button>
+  <div id="defaults-row"><button id="savedefaults" class="linkish" type="button" data-tooltip="Save this model's current settings (everything but the prompt and reference images) as the settings it opens with">Save as this model's defaults</button><button id="cleardefaults" class="linkish" type="button" data-tooltip="Go back to this model's built-in settings" hidden>Use built-in defaults</button><small id="defaultsmsg" class="dim" aria-live="polite"></small></div>
+  <div id="balance-row"><small id="balance" class="dim" aria-live="polite"></small><button id="balance-refresh" type="button" data-tooltip="Refresh account balance" aria-label="Refresh account balance">↻</button></div>
+  <div id="credit-balances" aria-live="polite"></div>
+  <small id="pricemsg" class="dim" aria-live="polite"></small>
+  <small id="version" class="offline-ok"></small>
+  <div id="devrow" hidden><button id="copydebug" class="linkish offline-ok" type="button" data-tooltip="Copy the version, browser, model, mode, settings and recent page errors (no prompt text) to paste to an agent">⎘ Copy debug info</button><button id="hideprompts" class="linkish offline-ok" type="button" aria-pressed="false" data-tooltip="Hide the prompt text and the prompts above the results, for a screenshot">Hide prompts</button></div>
+</aside>
+<main id="right"><div id="result-actions"><small id="activegens" class="dim" aria-live="polite"></small><button id="rfilterbtn" class="offline-ok" type="button" data-tooltip="Filter the results" aria-label="Filter the results" aria-expanded="false" aria-controls="rfilters"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h12l-4.6 5.4v4.4l-2.8 1.4V8.4z"/></svg></button><div id="rfilters" class="offline-ok" role="group" aria-label="Filter the results" hidden></div><span id="rsearch"><button id="rsearchbtn" class="offline-ok" type="button" data-tooltip="Search the results by prompt words" aria-label="Search the results"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.8"/><path d="M10.4 10.4 14.5 14.5"/></svg></button><input id="rsearchq" class="offline-ok" type="search" dir="auto" placeholder="Search results…" aria-label="Search the results" autocomplete="off"></span><button id="open3d" type="button" aria-haspopup="dialog">3D viewer</button><button id="clearfailed" class="offline-ok" type="button" data-tooltip="Hide failed and rejected generations from the results">Clear failed</button></div><div id="out"><div class="empty">Your images, videos and 3D models will appear here.</div></div><nav id="rpages" aria-label="Result pages" hidden><button id="rnewer" type="button" data-tooltip="Show newer results">Newer</button><small id="rpagenum" class="dim"></small><button id="rolder" type="button" data-tooltip="Show older results">Older</button></nav></main>
+</div>
+
+<div id="modal"><div class="box">
+  <b>Options</b>
+  <div class="optionslayout">
+    <div class="left-panel">
+      <details class="models-panel options-section" open><summary data-tooltip="Checked models appear in the picker. The starting models are checked; add any others you want.">Models in the picker</summary><div class="options-body"><small id="modelcount" class="dim"></small>
+        <select id="modelprovider" aria-label="Show models from" hidden></select>
+        <div id="modelchecks"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"><button id="selectallmodels" type="button">Include all</button><button id="clearallmodels" type="button">Clear all</button></div><div class="msg dim" id="modelsmsg"></div>
+      </div></details>
+      <hr>
+      <details class="discount-panel options-section" open><summary data-tooltip="Read from WaveSpeed's price API for every WaveSpeed model at startup, after unlocking your key, after saving the picker, and every hour. New and bigger discounts are announced; the model list tags each discounted model.">Current WaveSpeed discount (% off list price)</summary><div class="options-body">
+        <div id="disc" style="display:grid;grid-template-columns:1fr 80px;gap:6px;align-items:center"></div>
+        <button id="checkdisc" style="margin-top:6px">Check now</button><div class="msg dim" id="discmsg"></div>
+        </div></details>
+      <hr>
+      <div><label class="h" data-tooltip="WaveSpeed's and fal's model lists and Black Forest Labs' release notes are checked at startup and every hour. The first check saves the current list; later checks announce newly listed models. fal price drops are announced too." tabindex="0">New models</label><button id="checkmodels" type="button">Check model list</button><div class="msg dim" id="modelupdatesmsg"></div>
+        </div>
+    </div>
+    <div class="settings-panel">
+      <div><label class="h" for="dir">Download folder</label><div style="display:flex;gap:8px"><input type="text" id="dir" style="flex:1;min-width:0"><button id="browsedir" type="button">Browse</button></div><div class="msg dim" id="dirmsg"></div></div>
+      <hr>
+      <details class="options-section" id="options-providers"><summary>API providers</summary>
+<div class="options-body"><div><label class="h" data-tooltip="Paste a provider's key and press Save: every model it serves is ready to use. Keys are encrypted with a local key file in secrets/." tabindex="0">API keys</label>
+        <div id="providerkeys"></div><div class="msg dim" id="providerkeymsg"></div>
+        </div>
+<hr>
+      <div><label class="h" data-tooltip="The key is always kept encrypted with your passphrase (PBKDF2 + Fernet) in secrets/wavespeed.enc. With “Remember” on, a second copy is encrypted with a random key file stored beside it, so the app unlocks itself at start — anyone who can read this folder could do the same. The WAVESPEED_API_KEY environment variable also works." tabindex="0">WaveSpeed key with a passphrase <span id="keystate" class="dim"></span></label>
+        <input type="password" id="apikey" placeholder="paste API key" autocomplete="off">
+        <input type="password" id="pass" placeholder="passphrase (encrypts the key on disk)" autocomplete="new-password" style="margin-top:6px">
+        <label class="chk" style="margin-top:8px"><input type="checkbox" id="remember" checked> Remember on this machine (no unlock needed after restart)</label>
+        <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button id="keysave">Encrypt &amp; save</button><button id="keyunlock">Unlock saved key</button><button id="keyunremember">Stop remembering</button><button id="keyforget">Forget</button></div>
+        <div class="msg dim" id="keymsg"></div>
+        </div>
+<hr>
+      <div><label class="h" data-tooltip="API keys are encrypted with a local key stored beside them in secrets/. Generation uses the WaveSpeed models shown in the model picker." tabindex="0">Additional API connections</label>
+        <div id="api_rows"></div>
+        <input type="text" id="api_name" placeholder="API name" aria-label="API name" autocomplete="off">
+        <input type="url" id="api_url" placeholder="https://api.example.com" aria-label="API base URL" autocomplete="off" style="margin-top:6px">
+        <input type="password" id="api_key" placeholder="API key" aria-label="Additional API key" autocomplete="new-password" style="margin-top:6px">
+        <button id="api_add" style="margin-top:6px">Save API</button><div class="msg dim" id="api_msg"></div>
+        </div>
+</div></details>
+      <hr>
+      <details class="options-section" id="options-prompts"><summary>Prompt catalog</summary>
+<div class="options-body">      <div><label class="h" for="workspace" data-tooltip="Each workspace keeps its own saved prompts, remixes and results. The main workspace saves into the Download folder; the others save into their save location, or into the Download folder when it is blank." tabindex="0">Workspace</label>
+        <div style="display:flex;gap:8px"><select id="workspace" style="flex:1;min-width:0"></select><button id="newworkspace" type="button">New</button><button id="removeworkspace" type="button">Remove</button></div>
+        <div class="wsrow"><label for="workspacename">Name</label><input type="text" id="workspacename" maxlength="60" spellcheck="false" autocomplete="off"></div>
+        <div class="wsrow"><label for="workspacetheme">Colour theme</label><select id="workspacetheme"><option value="">None</option></select></div>
+        <div id="workspaceextra">
+          <div class="wsrow"><label for="workspacefolder">Prompt folder</label><div style="display:flex;gap:8px"><input type="text" id="workspacefolder" style="flex:1;min-width:0"><button id="browseworkspacefolder" type="button">Browse</button></div></div>
+          <div class="wsrow"><label for="workspacesave">Save location</label><div style="display:flex;gap:8px"><input type="text" id="workspacesave" style="flex:1;min-width:0"><button id="browseworkspacesave" type="button">Browse</button></div></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px"><button id="exportworkspace" type="button" data-tooltip="Saves this workspace's settings, saved prompts, rejected remixes and history as a zip in the Download folder, for sharing. API keys are never in it.">Export</button><button id="importworkspace" type="button" data-tooltip="Adds a workspace zip's settings, saved prompts, rejected remixes, history and any downloads to Mondocraft.">Import</button><label class="chk"><input type="checkbox" id="exportdownloads"> Include downloads</label><input type="file" id="importworkspacefile" accept=".zip,application/zip" hidden></div>
+        <div class="msg dim" id="workspacemsg" style="overflow-wrap:anywhere"></div>
+        </div>
+<hr>
+      <div><label class="h" data-tooltip="Scroll through every saved prompt, and edit or remove each one." tabindex="0">Saved prompts</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="openpromptviewer" type="button">View and edit</button><button id="openprompttransfer" type="button">Transfer prompts</button></div>
+        </div>
+<hr>
+      <div><label class="h" for="addprompttext" data-tooltip="Adds the prompt to the image or video prompt catalog without generating." tabindex="0">Add prompt to catalog</label>
+        <textarea id="addprompttext" dir="auto" rows="4" placeholder="paste a prompt"></textarea>
+        <div style="display:flex;gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap"><label for="addpromptkind">Save as</label><select id="addpromptkind" style="width:auto"><option value="image">Image prompt</option><option value="video">Video prompt</option></select><button id="addprompt" type="button">Add to catalog</button></div>
+        <div class="msg dim" id="addpromptmsg"></div>
+        </div>
+<hr>
+      <div><label class="h" data-tooltip="Encrypts the saved prompts, generation history and rejected remixes (prompts.json, history.jsonl, remix_rejections.json) with a local key file, secrets/prompts.key. Copies of those files are unreadable without that key. Turning this off rewrites them as plain text." tabindex="0">Prompt files</label>
+        <label class="chk"><input type="checkbox" id="encryptprompts"> Encrypt prompt files</label>
+        <div class="msg dim" id="encryptpromptsmsg"></div>
+        </div>
+</div></details>
+      <hr>
+      <details class="options-section" id="options-files"><summary>Files and backups</summary>
+<div class="options-body">      <div><label class="h" data-tooltip="Back up saves one zip of your settings, model menu, saved prompts, history, every workspace's files and the encrypted API keys into the Download folder. Generated images and videos are not in it. Restore puts a backup's files back in place of the current ones." tabindex="0">Backup</label>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button id="makebackup" type="button">Back up</button><button id="restorebackup" type="button">Restore</button><input type="file" id="restorefile" accept=".zip,application/zip" hidden></div>
+        <div class="msg dim" id="backupmsg" style="overflow-wrap:anywhere"></div>
+        </div>
+<hr>
+      <div><label class="h" for="favemark" data-tooltip="Starring an image adds this to its file name, before the extension. Left blank, the name stays as it is." tabindex="0">Fave mark</label><input type="text" id="favemark" maxlength="40" spellcheck="false" autocomplete="off"><div class="msg dim" id="favemarkmsg"></div>
+        </div>
+</div></details>
+      <hr>
+      <details class="options-section" id="options-preferences"><summary>Preferences</summary>
+<div class="options-body">      <div><label class="h" for="theme">Colour theme</label><select id="theme"><option value="teal">Dark teal</option><option value="purple">Dark purple</option><option value="sage">Charcoal and sage</option><option value="midnight">Midnight blue and slate</option><option value="amber">Warm graphite and amber</option><option value="olive">Ink and muted olive</option><option value="aubergine">Deep aubergine and pewter</option><option value="monochrome">Monochrome</option><option value="espresso">Espresso and soft copper</option><option value="storm">Storm grey and ice blue</option><option value="abyss">Abyss and seafoam</option><option value="galactic">Galactic</option><option value="garnet">Garnet and ivory</option><option value="claret">Claret and pearl</option><option value="scarlet">Scarlet and graphite</option><option value="crimson">Crimson and steel</option><option value="cardinal">Cardinal red</option><option value="oxblood">Oxblood red</option></select>
+        <label class="chk" style="margin-top:8px"><input type="checkbox" id="randomtheme"> Random theme at startup</label></div>
+<hr>
+      <div><label class="h" for="language" data-tooltip="Sets the program's text and the format of numbers, dates and prices. Messages from providers and model settings stay in English." tabindex="0">Language</label><select id="language"></select><div class="msg dim" id="languagemsg"></div>
+        </div>
+<hr>
+      <div><label class="h" for="currency">Currency</label><select id="currency"></select><div class="msg dim" id="currencymsg"></div></div>
+<hr>
+      <div><label class="h" for="maxgenerations">Max generations in the picker</label><input type="number" id="maxgenerations" min="1" step="1" inputmode="numeric"><div class="msg dim" id="maxgenerationsmsg"></div></div>
+</div></details>
+      <hr>
+      <details class="options-section" id="network"><summary data-tooltip="Paired devices use Mondocraft and its API keys like this computer does, apart from this setting and the system folder dialog.">Network access</summary><div class="options-body">
+        <label class="chk"><input type="checkbox" id="lanaccess"> Open Mondocraft from other devices on this network</label>
+        <div id="lanwindows" hidden><p id="lanwindowstext"></p><button id="lanwindowsbtn" type="button">Set up Windows</button></div>
+        <div id="lanpair" hidden data-tooltip="Scan the QR code with a phone's camera, or open the address on another device and enter the code. Each code pairs one device." tabindex="0"><div id="lanqr" role="img" aria-label="QR code with the address and pairing code"></div>
+          <div class="info"><small class="dim">Address</small><b id="lanurl"></b><small class="dim">Pairing code</small><b id="lancode"></b>
+            <button id="lannewcode" type="button" style="align-self:flex-start">New code</button></div></div>
+        <div id="landevices"></div>
+        <div class="msg dim" id="lanmsg"></div>
+      </div></details>
+      <hr>
+      <details class="options-section" id="advanced"><summary>Advanced options</summary><div class="options-body">
+        <div><label class="h" for="listenport" data-tooltip="The number in the local app address. A saved change takes effect next time you start the app." tabindex="0">App startup</label>
+          <label for="listenport">Local app port</label>
+          <input type="number" id="listenport" min="1" max="65535" step="1" inputmode="numeric">
+        </div>
+        <div style="margin-top:14px"><label class="h">Provider settings</label><div id="provideradvanced"></div></div>
+        <button id="saveadvanced" type="button" style="margin-top:12px">Save advanced options</button>
+        <div class="msg dim" id="advancedmsg"></div>
+      </div></details>
+      <hr>
+      <details class="options-section" id="devsection"><summary>Developer mode</summary><div class="options-body">
+        <label class="chk" data-tooltip="Ctrl+Shift+Alt+click any part of the page to write a note about it. The note goes to the to-do list (TODO.md) with the element, the page state and the code that serves it, so an agent finds it at once. Page errors are written to mondocraft.log, Copy debug info and Hide prompts appear at the bottom of the panel; Hide prompts hides the prompt text for a screenshot."><input type="checkbox" id="devmode"> Developer mode</label>
+        <div class="msg dim" id="devmsg"></div>
+      </div></details>
+    </div>
+  </div>
+  <button id="close">Close</button>
+</div></div>
+<div id="modelupdates" role="dialog" aria-modal="true" aria-labelledby="modelupdatestitle"><div class="box">
+  <b id="modelupdatestitle">New models</b>
+  <p>These models were added to your providers' API catalogs. Ask your agent to add any you want in Mondocraft.</p>
+  <ul id="modelupdateslist"></ul>
+  <div class="controls" style="justify-content:flex-end"><button id="copymodelupdates" type="button" data-tooltip="Copy each provider, model ID and type, one per line, to paste to your agent">⎘ Copy list</button><button id="dismissmodelupdates" type="button">Got it</button></div>
+</div></div>
+<div id="discchanges" role="dialog" aria-modal="true" aria-labelledby="discchangestitle"><div class="box">
+  <b id="discchangestitle">Price changes</b>
+  <p>The Generate button now uses these prices.</p>
+  <ul id="discchangeslist"></ul>
+  <button id="dismissdiscchanges" type="button">Got it</button>
+</div></div>
+<dialog id="viewer3d" aria-labelledby="viewer3dtitle"><header><b id="viewer3dtitle">3D viewer</b><span id="nav3d" hidden><button id="prev3d" type="button" aria-label="Previous result">←</button><span id="name3d"></span><button id="next3d" type="button" aria-label="Next result">→</button></span><button id="close3d" type="button" autofocus>Close</button></header></dialog>
+<div id="lb"><img id="lbimg" alt="" draggable="false"><video id="lbvid" controls playsinline loop hidden></video><button id="lbfull" class="linkish" type="button" data-tooltip="Show the result on the whole screen">Full screen</button></div>
+<div id="framepicker" role="dialog" aria-modal="true" aria-labelledby="framepickertitle"><div class="box">
+  <b id="framepickertitle">Choose a video frame</b>
+  <small class="dim" id="framepickername"></small>
+  <video id="framepickervideo" controls playsinline preload="auto"></video>
+  <small class="dim" id="framepickermsg" aria-live="polite"></small>
+  <div class="controls" dir="ltr"><button id="framepickerprev" class="framestep" type="button" data-tooltip="Previous frame" aria-label="Previous frame" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11 3v10L3 8z"/><rect x="12" y="3" width="2" height="10"/></svg></button><input id="framepickertime" type="range" min="0" max="0" step="0.01" value="0" aria-label="Frame time"><button id="framepickernext" class="framestep" type="button" data-tooltip="Next frame" aria-label="Next frame" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="2" height="10"/><path d="M5 3v10l8-5z"/></svg></button><span id="framepickerstamp" class="dim">0:00</span></div>
+  <div class="controls" style="justify-content:flex-end"><button id="framepickercancel" type="button">Cancel</button><button class="primary" id="framepickeruse" type="button" disabled>Use this frame</button></div>
+</div></div>
+
+<div id="folderpicker" role="dialog" aria-modal="true" aria-labelledby="folderpickertitle"><div class="box">
+  <b id="folderpickertitle">Choose a download folder</b>
+  <div class="controls"><button id="folderpickerup" type="button">Up</button><small class="dim" id="folderpickerpath"></small></div>
+  <ul id="folderpickerlist"></ul>
+  <small class="dim" id="folderpickermsg" aria-live="polite"></small>
+  <div class="controls" style="justify-content:flex-end"><button id="folderpickercancel" type="button">Cancel</button><button class="primary" id="folderpickeruse" type="button">Use this folder</button></div>
+</div></div>
+
+<dialog id="wsimport" aria-labelledby="wsimporttitle"><form method="dialog" class="box" id="wsimportform">
+  <b id="wsimporttitle">Import workspace</b>
+  <small class="dim" id="wsimportfile"></small>
+  <label for="wsimportmode">Mode<select id="wsimportmode"><option value="new">Add as new workspace</option><option value="replace">Replace a workspace</option><option value="update">Update a workspace</option></select></label>
+  <label for="wsimporttarget" id="wsimporttargetrow" hidden>Workspace<select id="wsimporttarget"></select></label>
+  <label for="wsimportfolder" id="wsimportfolderrow">Prompt folder<span style="display:flex;gap:8px"><input type="text" id="wsimportfolder" style="flex:1;min-width:0" spellcheck="false" autocomplete="off"><button id="browsewsimportfolder" type="button">Browse</button></span></label>
+  <small id="wsimportmsg" aria-live="polite"></small>
+  <div class="controls" style="justify-content:flex-end"><button id="wsimportcancel" type="button">Cancel</button><button class="primary" id="wsimportok" type="submit">Import</button></div>
+</form></dialog>
+
+<dialog id="backuppass" aria-labelledby="backuppasstitle"><form method="dialog" class="box" id="backuppassform">
+  <b id="backuppasstitle"></b>
+  <p style="margin:0" id="backuppasstext"></p>
+  <input type="password" id="backuppassword" autocomplete="new-password" placeholder="Password" aria-label="Password">
+  <input type="password" id="backuppassword2" autocomplete="new-password" placeholder="Repeat password" aria-label="Repeat password">
+  <small id="backuppassmsg" aria-live="polite"></small>
+  <div class="controls" style="justify-content:flex-end"><button id="backuppasscancel" type="button">Cancel</button><button class="primary" id="backuppassok" type="submit"></button><button id="backupnopass" type="button">Save without password</button></div>
+</form></dialog>
+<dialog id="promptviewer" aria-labelledby="pvtitle">
+  <b id="pvtitle">Saved prompts</b>
+  <div class="controls"><select id="pvkind" aria-label="Kind of prompt"><option value="image">Image prompts</option><option value="video">Video prompts</option><option value="3d">3D prompts</option></select>
+    <input id="pvsearch" dir="auto" type="search" placeholder="Search saved prompts…" aria-label="Search saved prompts"><input id="pvreplace" dir="auto" type="text" placeholder="Replace with…" aria-label="Replace with"><small id="pvcount" aria-live="polite"></small></div>
+  <div class="controls" id="pvreplacebar" hidden><button id="pvtickall" type="button" class="mini">Tick all</button><button id="pvclearall" type="button" class="mini">Clear all</button><button id="pvdoreplace" type="button" class="mini"></button></div>
+  <div id="pvlist"></div>
+  <div class="controls"><div class="msg dim" id="pvmsg" style="flex:1;min-width:0"></div><button id="pvclose" type="button">Close</button></div>
+</dialog>
+<dialog id="prompttransfer" aria-labelledby="pttitle">
+  <b id="pttitle" data-tooltip="Prompts already saved in the destination are skipped and stay in the source." tabindex="0">Transfer prompts</b>
+  <div class="controls"><label for="ptsource">From workspace<select id="ptsource"></select></label><label for="ptdestination">To workspace<select id="ptdestination"></select></label></div>
+  <input id="ptsearch" dir="auto" type="search" placeholder="Search saved prompts…" aria-label="Search saved prompts">
+  <div id="ptbox"><div id="pthead"><label><input type="checkbox" id="ptall" class="pvpick">Select all</label><small id="ptcount" aria-live="polite"></small></div><div id="ptlist"></div></div>
+  <div class="controls"><div class="msg dim" id="ptmsg" aria-live="polite"></div><div id="ptactions"><button id="ptcopy" type="button">Copy</button><button id="ptmove" type="button">Move</button><button id="ptclose" type="button">Close</button></div></div>
+</dialog>
+<dialog id="devnote" hidden aria-label="Developer note"><form id="devnoteform"><textarea id="devnotetext" dir="auto" rows="3" placeholder="Note for the to-do list" aria-label="Developer note"></textarea>
+  <small class="dim" id="devnotetarget"></small>
+  <div class="controls"><small id="devnotemsg" aria-live="polite"></small><button id="devnotecancel" type="button">Cancel</button><button class="primary" id="devnotesave" type="submit">Add to to-do</button></div>
+</form></dialog>
+<div id="pairing" role="dialog" aria-modal="true" aria-labelledby="pairingtitle"><form class="box" id="pairform">
+  <b id="pairingtitle">Pair this device</b>
+  <p style="margin:0">Enter the pairing code shown in Options → Network access on the Mondocraft computer.</p>
+  <input type="text" id="paircode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Pairing code">
+  <small id="pairmsg" aria-live="polite"></small>
+  <div class="controls" style="justify-content:flex-end"><button class="primary" id="pairbtn" type="submit">Pair</button></div>
+</form></div>
+
+<script src="/tooltips.js"></script>
+<script src="/ui_core.js"></script>
+<script>
+/* The page's side effects: DOM, fetch, localStorage and timers. The logic lives in ui_core.js (Core) as pure functions.
+   readForm() reads the panel's controls; `state` is the page's one frozen value, replaced (never changed) by commit(). */
+'use strict';
+const $=id=>document.getElementById(id);
+document.addEventListener('loadedmetadata',e=>{if(e.target.tagName==='VIDEO')e.target.volume=0.4},true);
+
+// ---- state ----
+let state=Core.deepFreeze({
+  server:{models:{},key:'missing'},   // /api/state without its batches and prompts
+  refs:[],aspect:null,aspects:[],multiAspect:false, // selected aspect ratios; aspect is the primary one
+  aspectOrder:[],                     // the chips' order the user dragged them into (none: the model's own order)
+  allPrompts:[],lastDeleted:null,     // saved prompts (both kinds) and the one Undo restores
+  batches:[],hiddenFailed:[],pendingFill:{},resultsPage:0,resultsOlder:false,   // results, failed jobs hidden by Clear failed, local uploads awaiting their hosted URLs
+  filters:Core.NO_FILTERS,            // the title bar's results filters (Core.filterBatches)
+  peekPrompt:'',                      // the saved prompt row hovered or arrowed to: the results show only its batches meanwhile
+  keyThenSwitch:null,                 // {provider, model}: Add key on a cheaper version; loaded once that key is saved
+  framePicker:null,                   // {url, slot} while choosing a video frame; slot null = the next free slot
+  modelUpdates:[],dragged:null,       // models in the New WaveSpeed models popup; the result being dragged {kind, file, frame}
+  balance:{request:0,at:0,model:''},credits:{request:0,at:0,rows:[]},   // request: the latest request's number (older answers are ignored)
+  price:{request:0,pendingKey:null,cache:{},generating:false},
+});
+const commit=patch=>{state=Core.deepFreeze({...state,...patch});return state};
+const patchIn=(key,patch)=>commit({[key]:{...state[key],...patch}});
+const setServer=patch=>patchIn('server',patch);
+const setRef=(i,r)=>commit({refs:Core.setAt(state.refs,i,r)});
+// Timers by name: starting one cancels the earlier timer of that name.
+const timers=new Map();
+const later=(name,fn,ms)=>{clearTimeout(timers.get(name));timers.set(name,setTimeout(fn,ms))};
+const cancel=name=>clearTimeout(timers.get(name));
+const lsGet=(k,d)=>{try{return localStorage.getItem(k)??d}catch{return d}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
+
+// Any answer from the server means the program is running; a failed fetch means it is not.
+const setLink=up=>document.body.classList.toggle('offline',!up);
+const api=async(p,b,signal)=>{let r;
+  try{r=await fetch(p,{...(b===undefined?{}:{method:'POST',body:JSON.stringify(b)}),signal})}catch(e){if(signal?.aborted)throw e;setLink(false);throw new Error(Core.t('The Mondocraft program is not running.'))}
+  setLink(true);const j=await r.json();if(r.status===401&&j.pair)showPairing(j.language);if(!r.ok)throw new Error(j.error||r.status);if(p.startsWith('/api/batches')){j.older=r.headers.get('X-Mondocraft-Older')==='1';await window.MondocraftTheme.serverStartup(r.headers.get('X-Mondocraft-Startup'))}return j};
+const M=()=>state.server.models[$('model').value];
+/** The currency of the browser's language region, used when Options → Currency is Automatic. */
+const systemCurrency=Core.localeCurrency(navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language]);
+const rmode=()=>$('rmode').value;
+const t=Core.t,tn=Core.tn;
+$('activegens').textContent=t('{n} generating',{n:0});
+/** The browser's language tags, most preferred first. */
+const systemTags=navigator.languages&&navigator.languages.length?[...navigator.languages]:[navigator.language||'en-US'];
+// A page last shown in another language stays hidden until that language is applied, so English does not flash first.
+if(lsGet('language','en-US')!=='en-US')document.body.style.visibility='hidden';
+/** Put the static page text (text, data-tooltip, placeholder, aria-label) into the chosen language; keys are the English text. */
+function translateDOM(root){
+  const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  for(let n=walk.nextNode();n;n=walk.nextNode()){
+    if(n.parentElement.closest('script,style'))continue;
+    const key=n.nodeValue.trim();if(!key||!/\p{L}/u.test(key))continue;
+    const x=t(key);if(x!==key)n.nodeValue=n.nodeValue.replace(key,x)}
+  for(const el of root.querySelectorAll('[data-tooltip],[placeholder],[aria-label]'))
+    for(const a of ['data-tooltip','placeholder','aria-label'])if(el.hasAttribute(a))el.setAttribute(a,t(el.getAttribute(a)));
+}
+/** Load and apply the chosen language (Options → Language; Automatic matches the browser's languages). */
+async function applyLanguage(language){
+  const lg={...language,system:Core.matchLanguage(systemTags,(language.choices||[]).map(c=>c.code))},code=Core.chosenLanguage(lg);
+  let strings={};
+  if(code!=='en-US')try{strings=await api('/locales/'+encodeURIComponent(code)+'.json')}catch{}
+  Core.setLanguage(code,strings,Core.languageLocale(lg,systemTags[0]));
+  document.documentElement.lang=code;document.documentElement.dir=Core.languageDir(lg,code);
+  translateDOM(document.body);lsSet('language',code);
+  return lg;
+}
+const say=(id,t,bad)=>{$(id).textContent=t;$(id).style.color=bad?'var(--bad)':'var(--ok)'};
+/** The panel's control values. */
+function readForm(){
+  const apiInputList=[...$('apiinputs').querySelectorAll('[data-api-input]')].map(e=>({name:e.dataset.apiInput,type:e.dataset.type,value:e.value}));
+  return {model:$('model').value,rmode:rmode(),res:$('res').value,fmt:$('fmt').value,dur:$('dur').value,
+    count:$('count').value,countOptions:$('count').options.length,neg:$('neg').value,seed:$('seed').value,
+    prompt:$('prompt').value,savePrompt:$('saveprompt').checked,apiInputList,
+    apiInputs:Object.fromEntries(apiInputList.map(e=>[e.name,e.value])),
+    opts:Object.fromEntries([...$('opts').querySelectorAll('[id^=opt_]')].map(e=>[e.id.slice(4),{value:e.value,checked:e.checked}]))};
+}
+
+async function init(){
+  const {batches,prompts,...loaded}=await api('/api/state');
+  const language=await applyLanguage(loaded.language||{choice:'auto',choices:[]}).finally(()=>{document.body.style.visibility=''});
+  const server={...loaded,language,currency:{...loaded.currency,system:systemCurrency}};
+  let hidden=[];try{const saved=JSON.parse(lsGet('hiddenFailed','[]'));if(Array.isArray(saved))hidden=saved.filter(x=>typeof x==='string')}catch{}
+  commit({server,hiddenFailed:hidden});
+  const firstGpt2=lsGet('gpt2-default','')!=='1';
+  renderModelPicker(firstGpt2?'gpt2':lsGet('model','gpt2'));
+  if(firstGpt2)lsSet('gpt2-default','1');
+  $('prompt').value=lsGet('prompt','');renderPromptTags();
+  $('dir').value=server.download_dir;renderWorkspaces();applyWorkspaceTheme();$('favemark').value=server.fave_mark??' +++';
+  $('maxgenerations').value=server.max_generations||8;
+  renderPromptEncryption();
+  renderLanguage();renderCurrency();
+  renderAdvanced();renderDevMode();$('network').hidden=!isLocal();$('network').nextElementSibling.hidden=!isLocal();
+  $('saveprompt').checked=lsGet('saveprompt','')==='1';
+  $('remixanchor').checked=lsGet('remixanchor','')==='1';
+  setPrompts(prompts);watchRemixWarmup();
+  renderDisc(); renderModelChecks(); checkModelUpdatesStatus();
+  loadModel(); renderKey(); renderProviderKeys(); renderConnections(); render(batches); refreshBalance(true); poll();
+  try{const imp=JSON.parse(sessionStorage.getItem('workspace-imported')||'null');if(imp){sessionStorage.removeItem('workspace-imported');
+    say('workspacemsg',t('Imported {name}.',{name:imp.name}))}}catch{}
+  try{const done=JSON.parse(sessionStorage.getItem('backup-restored')||'null');if(done){sessionStorage.removeItem('backup-restored');
+    if(done.unreadable&&done.unreadable.length)say('backupmsg',t('Restored. Enter these API keys again: {names}.',{names:done.unreadable.join(', ')}),1);else say('backupmsg',t('Restored.'))}}catch{}
+  try{const at=sessionStorage.getItem('reopen-options');if(at){sessionStorage.removeItem('reopen-options');openOptions();const el=$(at==='1'?'language':at)||$('language');revealOption(el);el.focus()}}catch{}
+}
+
+// ---- model picker and settings panel ----
+function renderModelPicker(preferred){
+  $('model').innerHTML=Core.modelPickerHTML(state.server);
+  if(preferred&&Core.pickerVisible(state.server).includes(preferred))$('model').value=preferred;
+}
+function renderModelChecks(){
+  const f=$('modelprovider'),html=Core.providerFilterHTML(state.server,f.value);
+  f.innerHTML=html;f.hidden=!html;
+  $('modelchecks').innerHTML=Core.modelChecksHTML(state.server);filterModelChecks();updateModelCount();
+}
+/** Show only the chosen provider's checkboxes; hidden boxes keep their checked state and are saved as they are. */
+function filterModelChecks(){
+  const p=$('modelprovider').value;
+  for(const row of $('modelchecks').querySelectorAll('label.chk'))row.hidden=!!p&&row.dataset.provider!==p;
+  for(const g of $('modelchecks').querySelectorAll('.modelgroup'))g.hidden=!g.querySelector('label.chk:not([hidden])');
+}
+$('modelprovider').onchange=filterModelChecks;
+const checkedModels=()=>[...$('modelchecks').querySelectorAll('[data-model-visible]:checked')].map(x=>x.dataset.modelVisible);
+function updateModelCount(){$('modelcount').textContent=Core.modelCountText(state.server,checkedModels())}
+$('modelchecks').addEventListener('change',updateModelCount);
+function renderAdvanced(){
+  $('listenport').value=state.server.advanced?.listen_port??8765;
+  $('provideradvanced').innerHTML=Core.advancedHTML(state.server.advanced);
+}
+function renderKey(){
+  const k=Core.keyView(state.server),w=$('warn');
+  $('keystate').textContent=k.state;
+  w.style.display=k.warn?'block':'none';if(k.warn)w.textContent=k.warn;
+}
+/** Show the selected model's settings. reset: a different model was chosen; draftMode: a reopened draft's video mode. */
+function applyModel(reset=false,draftMode){
+  const model=$('model').value;
+  const previous=reset?null:state.aspect;
+  const v=Core.panel(state.server,readForm(),state.refs,previous,{reset,draftMode});
+  const lsList=key=>{try{const x=JSON.parse(lsGet(key,'[]'));return Array.isArray(x)?x.filter(a=>typeof a==='string'):[]}catch{return[]}};
+  const saved=lsList('aspects:'+model);
+  if(reset)commit({aspectOrder:lsList('aspectorder:'+model)});
+  const offered=[...new DOMParser().parseFromString(v.aspectsHTML,'text/html').querySelectorAll('[data-a]')].map(x=>x.dataset.a);
+  const multi=reset?lsGet('multiaspect:'+model,'')==='1':state.multiAspect;
+  const primary=reset&&offered.includes(lsGet('aspect:'+model,''))?lsGet('aspect:'+model,''):v.aspect;
+  const selected=multi?(reset?saved:state.aspects).filter(a=>offered.includes(a)):[];
+  const aspects=selected.length?selected:[primary];
+  commit({aspect:aspects[0],aspects,multiAspect:multi});lsSet('model',v.model);
+  if(reset)renderPrompts();
+  const r=$('rmode');
+  for(const o of r.options)o.hidden=!!v.modes&&!v.modes[o.value];
+  if(v.modes)r.value=v.mode;
+  $('aspects').innerHTML=v.aspectsHTML;
+  orderChips();paintAspects();$('multiaspect').checked=multi;$('multiaspectbox').hidden=!!M().no_aspect;
+  $('aspectbox').style.display=M().no_aspect?'none':'';
+  $('promptlabel').textContent=M().prompt_optional?t('Prompt (optional)'):t('Prompt');
+  $('rmodebox').style.display=v.showModes?'':'none';
+  if(v.modeHint!==null)$('rmodehint').textContent=v.modeHint;
+  $('durbox').style.display=v.showDuration?'':'none';
+  if(v.duration){const d=$('dur');d.min=v.duration.min;d.max=v.duration.max;$('durlabel').textContent=v.duration.label;d.value=v.duration.value}
+  $('apiinputsbox').style.display=v.apiInputsHTML===null?'none':'';
+  $('apiinputs').innerHTML=v.apiInputsHTML??'';
+  $('resbox').style.display=v.resolutions.length?'':'none';
+  $('res').innerHTML=Core.resolutionOptionsHTML(M(),v.resolutions,state.aspect);$('res').value=v.resolution;
+  $('fmtbox').style.display=v.formats.length?'':'none';
+  $('fmt').innerHTML=v.formats.map(x=>`<option>${x}</option>`).join('');$('fmt').value=v.format;
+  $('negbox').style.display=v.showNegative?'':'none';
+  $('seedbox').style.display=v.showSeed?'':'none';
+  $('promptbox').style.display=v.showPrompt?'':'none';
+  $('prompt').placeholder=v.promptPlaceholder;
+  if(v.optionsHTML!==null)$('opts').innerHTML=v.optionsHTML;
+  for(const [key,shown] of Object.entries(v.optionShown))$('opt_'+key).parentElement.style.display=shown?'':'none';
+  const c=$('count');
+  if(v.count.options!==null)c.innerHTML=Array.from({length:v.count.options},(_,i)=>`<option>${i+1}</option>`).join('');
+  c.value=v.count.value;$('countlabel').textContent=v.count.label;$('hint').textContent=v.count.hint;
+  renderSlots();renderCheaper();renderDefaults();
+}
+/** Choose a model's settings afresh: its saved defaults where it has them, else its built-in ones. */
+function loadModel(){
+  const d=(state.server.model_defaults||{})[$('model').value];
+  if(M().needs_image)$('refbox').classList.remove('closed');
+  if(d?.duration!=null&&d.duration!=='')$('dur').value=d.duration;
+  applyModel(true,d?.ref_mode);
+  if(d)applyValues(d,true);
+}
+/** Put a reopened batch's or a model's saved defaults' values (the draft shape) into the panel. */
+function applyValues(d,preserveAspects=false){
+  const v=Core.draftValues(M(),d,[...$('aspects').children].map(x=>x.dataset.a),$('count').options.length);
+  if(v.aspectOrder){commit({aspectOrder:v.aspectOrder});orderChips()}
+  if(v.aspect){const aspects=preserveAspects&&state.multiAspect?state.aspects:[v.aspect];
+    commit({aspect:aspects[0],aspects});paintAspects();relabelRes()}
+  if(v.resolution)$('res').value=v.resolution;
+  if(v.format)$('fmt').value=v.format;
+  for(const o of v.options){const el=$('opt_'+o.key);if(el){if(o.bool)el.checked=o.value;else el.value=o.value}}
+  for(const el of $('apiinputs').querySelectorAll('[data-api-input]'))if(Object.hasOwn(v.apiInputs,el.dataset.apiInput))el.value=v.apiInputs[el.dataset.apiInput];
+  if(v.negative!==null)$('neg').value=v.negative;
+  $('seed').value=v.seed;
+  if(v.extraCount)$('count').add(new Option(v.extraCount));
+  $('count').value=v.count;
+  return v;
+}
+function renderDefaults(){$('cleardefaults').hidden=!(state.server.model_defaults||{})[$('model').value]}
+async function saveDefaults(values){
+  const model=$('model').value;
+  try{setServer({model_defaults:await api('/api/model-defaults',{model,values})});
+    if(values===null){$('count').value='1';loadModel()}else renderDefaults();
+    say('defaultsmsg',values===null?t('Built-in defaults restored.'):t('Saved.'));later('defaultsmsg',()=>$('defaultsmsg').textContent='',2500)}
+  catch(e){say('defaultsmsg',e.message,1)}
+}
+$('savedefaults').addEventListener('click',()=>saveDefaults(Core.defaultsFromForm(M(),readForm(),state.aspect,state.aspectOrder)));
+$('cleardefaults').addEventListener('click',()=>saveDefaults(null));
+/** The cheaper provider's version of the selected model, with a button that loads it in the picker. */
+function renderCheaper(){
+  const v=Core.cheaperView(state.server,$('model').value),box=$('cheaper');
+  box.hidden=!v;$('cheaperflag').hidden=!v;if(!v)return;
+  $('cheapertext').textContent=v.text;
+  const f=$('cheaperflag');f.textContent=v.flag;f.dataset.tooltip=v.title;f.dataset.model=v.model;f.dataset.needsKey=v.needsKey||'';
+  const b=$('cheaperswitch');b.textContent=v.button;b.dataset.tooltip=v.title;b.dataset.model=v.model;b.dataset.needsKey=v.needsKey||'';
+}
+/** Select a model, adding it to the picker for now when it isn't ticked to show there. */
+function selectModel(key){
+  const m=state.server.models[key];if(!m)return;
+  if(![...$('model').options].some(o=>o.value===key))$('model').add(new Option(m.label+' ('+Core.providerName(state.server,m)+')',key));
+  $('model').value=key;loadModel();refreshBalance(true);
+}
+/** Switch or the flag: load the cheaper version, or, when its provider has no key, open that provider's key field. */
+function takeCheaper(el){
+  if(!el.dataset.needsKey)return selectModel(el.dataset.model);
+  commit({keyThenSwitch:{provider:el.dataset.needsKey,model:el.dataset.model}});openProviderKey(el.dataset.needsKey);
+}
+$('cheaperswitch').addEventListener('click',e=>takeCheaper(e.currentTarget));
+$('cheaperflag').addEventListener('click',e=>takeCheaper(e.currentTarget));
+$('cheaperflag').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();takeCheaper(e.currentTarget)}});
+$('model').addEventListener('change',()=>{loadModel();refreshBalance(true)});
+$('rmode').addEventListener('change',()=>applyModel());
+$('dur').addEventListener('change',()=>{const m=M();if(Core.isV(m))$('dur').value=Core.clampDur(m,{mode:rmode(),n:Core.usedCount(state.refs)},$('dur').value);updateCost()});
+function paintAspects(){for(const c of $('aspects').children)c.classList.toggle('on',state.aspects.includes(c.dataset.a))}
+/** Put the chips in the user's order and make them draggable. */
+function orderChips(){
+  const box=$('aspects'),chips=Object.fromEntries([...box.children].map(c=>[c.dataset.a,c]));
+  for(const a of Core.orderAspects(Object.keys(chips),state.aspectOrder)){chips[a].draggable=true;box.append(chips[a])}
+}
+// a chip dragged onto another takes its place; the order is kept per model and saved with its defaults
+const ASPECT_DRAG='application/x-mondocraft-aspect';
+const movingAspect=e=>state.dragged?.kind==='aspect'&&e.dataTransfer.types.includes(ASPECT_DRAG);
+const shownAspects=()=>[...$('aspects').children].map(c=>c.dataset.a);
+$('aspects').addEventListener('dragstart',e=>{
+  const c=e.target.closest('.chip');if(!c)return;
+  commit({dragged:{kind:'aspect',aspect:c.dataset.a}});c.classList.add('moving');
+  e.dataTransfer.effectAllowed='move';e.dataTransfer.setData(ASPECT_DRAG,c.dataset.a);
+});
+$('aspects').addEventListener('dragend',e=>{e.target.closest('.chip')?.classList.remove('moving');if(state.dragged?.kind==='aspect')commit({dragged:null})});
+$('aspects').addEventListener('dragover',e=>{const c=e.target.closest('.chip');
+  if(c&&movingAspect(e)){e.preventDefault();e.dataTransfer.dropEffect='move';c.classList.add('over')}});
+$('aspects').addEventListener('dragleave',e=>{e.target.closest('.chip')?.classList.remove('over')});
+$('aspects').addEventListener('drop',e=>{
+  const c=e.target.closest('.chip');if(!c||!movingAspect(e))return;
+  e.preventDefault();c.classList.remove('over');
+  const shown=shownAspects(),from=shown.indexOf(state.dragged.aspect),to=shown.indexOf(c.dataset.a);commit({dragged:null});
+  if(from<0||from===to)return;
+  commit({aspectOrder:Core.movedAspectOrder(shown,state.aspectOrder,from,to)});
+  lsSet('aspectorder:'+$('model').value,JSON.stringify(state.aspectOrder));orderChips();
+});
+$('multiaspect').addEventListener('change',()=>{
+  const on=$('multiaspect').checked;commit({multiAspect:on,aspects:[state.aspect]});
+  lsSet('multiaspect:'+$('model').value,on?'1':'0');lsSet('aspects:'+$('model').value,JSON.stringify(state.aspects));paintAspects();updateCost();
+});
+$('aspects').addEventListener('click',e=>{
+  const c=e.target.closest('.chip');if(!c)return;
+  const a=c.dataset.a;let aspects;
+  if(!state.multiAspect)aspects=[a];
+  else if(state.aspects.includes(a))aspects=state.aspects.length>1?state.aspects.filter(x=>x!==a):state.aspects;
+  else aspects=[...state.aspects,a];
+  commit({aspect:aspects[0],aspects});lsSet('aspect:'+$('model').value,state.aspect);
+  lsSet('aspects:'+$('model').value,JSON.stringify(aspects));paintAspects();relabelRes();updateCost();
+});
+// resolutions shown as delivered sizes follow the chosen shape
+function relabelRes(){const res=$('res').value,list=[...$('res').options].map(o=>o.value);$('res').innerHTML=Core.resolutionOptionsHTML(M(),list,state.aspect);$('res').value=res}
+
+// ---- reference slots ----
+function renderSlots(){
+  const m=M(),refs=Core.fitSlots(state.refs,Core.maxRefs(m,rmode()));commit({refs});setTimeout(updateCost,0);
+  $('slots').innerHTML=Core.slotsHTML(m,rmode(),refs);
+  $('refcount').textContent=Core.refCountText(refs);$('refclear').disabled=!Core.usedCount(refs);
+  renderPromptTags();
+}
+// keep a slot's thumbnail in step with its URL box while typing/pasting (no re-render, so focus stays put)
+function syncDrop(i){
+  const d=$('slots').querySelector(`.drop[data-i="${i}"]`);if(!d)return;
+  const pv=Core.preview(state.refs[i]);
+  d.classList.toggle('has',!!pv);d.draggable=!!pv;
+  d.innerHTML=Core.slotPreviewHTML(M(),rmode(),i,pv);
+  $('refcount').textContent=Core.refCountText(state.refs);$('refclear').disabled=!Core.usedCount(state.refs);
+  renderPromptTags();
+}
+$('refbox').classList.toggle('closed',lsGet('refsopen','')!=='1');
+$('reftoggle').onclick=()=>lsSet('refsopen',$('refbox').classList.toggle('closed')?'':'1');
+// the trash can at the header's far right empties every slot at once; it does not open or close the section
+$('refclear').onclick=e=>{e.preventDefault();e.stopPropagation();commit({refs:state.refs.map(()=>({}))});renderSlots();applyModel()};
+function setRefFile(i,f){
+  if(!f||!Core.isImageFile(f))return;
+  const fr=new FileReader(); fr.onload=()=>{setRef(i,{data:fr.result,name:f.name});renderSlots();applyModel()}; fr.readAsDataURL(f);
+}
+const refsFull=()=>alert(t('All {n} reference slots of this model are full — clear one first.',{n:state.refs.length}));
+// put image files into free slots from `start` on; returns how many went in
+const placeFiles=(files,start)=>{const slots=Core.freeSlots(state.refs,start,files.length);slots.forEach((i,k)=>setRefFile(i,files[k]));return slots.length};
+function addRefFiles(files){
+  if(!Core.maxRefs(M(),rmode())){alert(t('This model does not take reference images.'));return 0}
+  const n=placeFiles(files,0);
+  if(!n)refsFull();else{if(n<files.length)alert(t('Only {n} of {total} images fit — the other reference slots are full.',{n,total:files.length}));flashRefs(n)}
+  return n}
+// brief confirmation on the header, so a paste/drop into a collapsed section is visible
+function flashRefs(n){const t=$('reftoggle');t.dataset.flash=Core.t('+{n} added',{n});t.classList.add('flash');later('flash',()=>t.classList.remove('flash'),1600)}
+const droppedUrl=e=>(e.dataTransfer.getData('text/uri-list')||e.dataTransfer.getData('text/plain')).trim();
+// a filled slot dragged onto another slot (its thumbnail or URL box) moves there; the slots between shift over
+const REF_DRAG='application/x-mondocraft-ref';
+const movingRef=e=>state.dragged?.kind==='ref'&&e.dataTransfer.types.includes(REF_DRAG);
+$('slots').addEventListener('dragstart',e=>{
+  const d=e.target.closest('.drop.has');if(!d)return;
+  commit({dragged:{kind:'ref',slot:+d.dataset.i}});d.parentElement.classList.add('moving');
+  e.dataTransfer.effectAllowed='move';e.dataTransfer.setData(REF_DRAG,d.dataset.i);
+});
+$('slots').addEventListener('dragend',e=>{e.target.closest('.slot')?.classList.remove('moving');if(state.dragged?.kind==='ref')commit({dragged:null})});
+function moveRef(from,to){
+  if(from===to)return;
+  const p=$('prompt'),text=Core.retagPrompt(p.value,state.refs.length,from,to);
+  if(text!==p.value){p.value=text;lsSet('prompt',text)}
+  commit({refs:Core.moveSlot(state.refs,from,to)});renderSlots();applyModel();
+}
+$('slots').addEventListener('dragover',e=>{
+  const d=movingRef(e)?e.target.closest('.slot')?.querySelector('.drop'):e.target.closest('.drop');
+  if(d){e.preventDefault();if(movingRef(e))e.dataTransfer.dropEffect='move';d.classList.add('over')}});
+$('slots').addEventListener('dragleave',e=>{e.target.closest('.slot')?.querySelector('.drop')?.classList.remove('over')});
+$('slots').addEventListener('drop',e=>{
+  if(movingRef(e)){const d=e.target.closest('.slot')?.querySelector('.drop');if(!d)return;
+    e.preventDefault();d.classList.remove('over');const from=state.dragged.slot;commit({dragged:null});moveRef(from,+d.dataset.i);return}
+  const d=e.target.closest('.drop');if(!d)return;e.preventDefault();d.classList.remove('over');
+  const slot=+d.dataset.i;
+  if(dropResult(e,slot))return;
+  const video=[...e.dataTransfer.files].find(Core.isVideoInputFile);
+  if(video){openFramePicker(video,slot);return}
+  const files=[...e.dataTransfer.files].filter(Core.isImageFile);
+  if(files.length){placeFiles(files,slot);return}
+  const u=droppedUrl(e);if(/^https?:/.test(u)){setRef(slot,{url:u});renderSlots()}});
+// collapsed: the header itself is a drop target that fills the next free slot(s)
+const refClosed=()=>$('refbox').classList.contains('closed');
+$('reftoggle').addEventListener('dragover',e=>{if(refClosed()){e.preventDefault();$('reftoggle').classList.add('over')}});
+$('reftoggle').addEventListener('dragleave',()=>$('reftoggle').classList.remove('over'));
+$('reftoggle').addEventListener('drop',e=>{if(!refClosed())return;e.preventDefault();$('reftoggle').classList.remove('over');
+  if(dropResult(e))return;
+  const video=[...e.dataTransfer.files].find(Core.isVideoInputFile);
+  if(video){openFramePicker(video);return}
+  const files=[...e.dataTransfer.files].filter(Core.isImageFile);
+  if(files.length){addRefFiles(files);return}
+  const u=droppedUrl(e);if(!/^https?:/.test(u))return;
+  const i=Core.firstFree(state.refs);if(i<0){refsFull();return}
+  setRef(i,{url:u});renderSlots();applyModel();flashRefs(1)});
+// Ctrl/Cmd+V an image (screenshot, copied image or file) anywhere → next free reference slot. Text pastes are left alone.
+document.addEventListener('paste',e=>{
+  const cd=e.clipboardData;if(!cd)return;
+  // in a text box, text wins: Excel/Word/Docs copy text *and* a picture of it, and you meant the text
+  const t=e.target;if(t&&(t.tagName==='TEXTAREA'||t.tagName==='INPUT'||t.isContentEditable)&&cd.getData('text/plain').trim())return;
+  const direct=[...cd.files].filter(Core.isImageFile);
+  const files=direct.length?direct:[...cd.items].filter(it=>it.kind==='file'&&it.type.startsWith('image/')).map(it=>it.getAsFile()).filter(Boolean);
+  if(!files.length)return;
+  e.preventDefault();addRefFiles(files)});
+$('slots').addEventListener('click',e=>{
+  const x=e.target.closest('[data-x]');if(x){setRef(+x.dataset.x,{});renderSlots();applyModel();return}
+  const d=e.target.closest('.drop');if(!d)return;
+  const inp=document.createElement('input');inp.type='file';inp.accept='image/*';inp.multiple=true;
+  inp.onchange=()=>placeFiles([...inp.files].filter(Core.isImageFile),+d.dataset.i);inp.click()});
+$('slots').addEventListener('input',e=>{const u=e.target.dataset.u;if(u!==undefined){setRef(+u,{...state.refs[+u],url:e.target.value});syncDrop(+u)}});
+$('slots').addEventListener('change',()=>applyModel());
+
+// ---- choosing a frame from a dropped video file ----
+// one-frame steps: the frame length comes from a hidden muted copy of the video played for a few frames;
+// start is the shown frame's presentation time, kept current by requestVideoFrameCallback
+const frameStep={dur:0,start:null};
+const hasFrameCallback='requestVideoFrameCallback' in HTMLVideoElement.prototype;
+if(hasFrameCallback){const v=$('framepickervideo'),watch=()=>v.requestVideoFrameCallback((now,m)=>{frameStep.start=m.mediaTime;watch()});watch()}
+async function probeFrameDuration(url){
+  if(!hasFrameCallback)return 0;
+  const v=document.createElement('video'),times=[];
+  v.muted=true;v.playsInline=true;v.preload='auto';v.style.cssText='position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;pointer-events:none';
+  document.body.append(v);
+  try{
+    v.src=url;
+    await new Promise((ok,fail)=>{v.addEventListener('loadeddata',ok,{once:true});v.addEventListener('error',fail,{once:true})});
+    const done=new Promise(ok=>{const cb=(now,m)=>{times.push(m.mediaTime);if(times.length<12)v.requestVideoFrameCallback(cb);else ok()};
+      v.requestVideoFrameCallback(cb);v.addEventListener('ended',ok,{once:true})});
+    await v.play();await Promise.race([done,new Promise(ok=>setTimeout(ok,3000))]);
+  }catch{}finally{v.pause();v.removeAttribute('src');v.load();v.remove()}
+  return Core.frameDuration(times);
+}
+function syncFrameStep(){const off=!state.framePicker||!frameStep.dur||$('framepickervideo').readyState<1;$('framepickerprev').disabled=off;$('framepickernext').disabled=off}
+function stepFrame(n){
+  const v=$('framepickervideo');if(!state.framePicker||!frameStep.dur||v.readyState<1)return;
+  v.pause();
+  const {dur,start}=frameStep,fresh=start!=null&&!v.seeking&&start<=v.currentTime+1e-3&&v.currentTime<start+dur;
+  $('framepickeruse').disabled=true;
+  v.currentTime=Core.frameStepTime(fresh?start:null,v.currentTime,dur,n,v.duration);
+  $('framepickerstamp').textContent=Core.frameTime(v.currentTime);
+}
+$('framepickerprev').addEventListener('click',()=>stepFrame(-1));
+$('framepickernext').addEventListener('click',()=>stepFrame(1));
+function closeFramePicker(){
+  const v=$('framepickervideo');v.pause();v.removeAttribute('src');v.load();
+  if(state.framePicker)URL.revokeObjectURL(state.framePicker.url);
+  frameSource=null;
+  commit({framePicker:null});$('framepicker').style.display='none';syncFrameStep();
+}
+function openFramePicker(file,slot=null){
+  if(state.framePicker)closeFramePicker();
+  if(Core.targetSlot(state.refs,slot)<0){refsFull();return}
+  const url=URL.createObjectURL(file);commit({framePicker:{url,slot}});
+  frameSource={url,src:fetch('/api/frame-source',{method:'POST',body:file}).then(r=>r.ok?r.json():Promise.reject()).then(j=>j.src)};
+  frameSource.src.catch(()=>{});
+  frameStep.dur=0;frameStep.start=null;syncFrameStep();
+  probeFrameDuration(url).then(d=>{if(state.framePicker?.url===url){frameStep.dur=d||1/30;syncFrameStep()}});
+  $('framepickername').textContent=file.name;$('framepickermsg').textContent='';
+  $('framepickertime').value=0;$('framepickertime').max=0;$('framepickerstamp').textContent='0:00';
+  $('framepickeruse').disabled=true;
+  $('framepickervideo').src=url;$('framepicker').style.display='flex';$('framepickercancel').focus();
+}
+$('framepickervideo').addEventListener('loadedmetadata',e=>{
+  const duration=e.target.duration;
+  if(Number.isFinite(duration))$('framepickertime').max=String(duration);
+});
+$('framepickervideo').addEventListener('loadeddata',()=>{$('framepickeruse').disabled=false;syncFrameStep()});
+$('framepickervideo').addEventListener('seeked',()=>{$('framepickeruse').disabled=false});
+$('framepickervideo').addEventListener('error',()=>{if(state.framePicker){$('framepickermsg').textContent=t('This browser could not preview the video. Try an MP4, MOV, or WebM file.');$('framepickeruse').disabled=true}});
+$('framepickervideo').addEventListener('timeupdate',e=>{
+  $('framepickertime').value=String(e.target.currentTime);
+  $('framepickerstamp').textContent=Core.frameTime(e.target.currentTime);
+});
+$('framepickertime').addEventListener('input',e=>{
+  const v=$('framepickervideo');v.pause();$('framepickeruse').disabled=true;
+  v.currentTime=+e.target.value;$('framepickerstamp').textContent=Core.frameTime(v.currentTime);
+});
+// the video dropped into the picker, uploaded once to the Mondocraft computer so ffmpeg can grab its frames
+let frameSource=null;
+// the frame on screen at `time` as a PNG File, grabbed by ffmpeg on the Mondocraft computer:
+// {p} names a result video, {src} an uploaded dropped one
+async function ffmpegFrame(q,time){
+  let r;
+  try{r=await fetch('/api/frame?'+new URLSearchParams({...q,t:String(time)}))}catch{setLink(false);throw new Error(t('The Mondocraft program is not running.'))}
+  setLink(true);
+  if(!r.ok){const j=await r.json().catch(()=>({}));if(r.status===401&&j.pair)showPairing(j.language);throw new Error(j.error||t('Could not capture that video frame.'))}
+  return new File([await r.blob()],`frame-${time.toFixed(2)}s.png`,{type:'image/png'});
+}
+const fileData=f=>new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(fr.result);fr.onerror=no;fr.readAsDataURL(f)});
+$('framepickeruse').addEventListener('click',async()=>{
+  const v=$('framepickervideo'),picker=state.framePicker,btn=$('framepickeruse');if(!picker||v.readyState<1)return;
+  if(Core.targetSlot(state.refs,picker.slot)<0){refsFull();closeFramePicker();return}
+  const time=v.currentTime;btn.disabled=true;
+  try{const src=await frameSource.src.catch(()=>{throw new Error(t('Could not capture that video frame.'))});
+    const f=await ffmpegFrame({src},time),data=await fileData(f);
+    if(state.framePicker!==picker)return;
+    const i=Core.targetSlot(state.refs,picker.slot);
+    if(i<0){refsFull();closeFramePicker();return}
+    setRef(i,{data,name:f.name});closeFramePicker();applyModel();if(picker.slot===null)flashRefs(1);
+  }catch(err){if(state.framePicker===picker)btn.disabled=false;alert(err.message)}
+});
+$('framepickercancel').addEventListener('click',closeFramePicker);
+$('framepicker').addEventListener('click',e=>{if(e.target===$('framepicker'))closeFramePicker()});
+
+// ---- discounts and new models ----
+function renderDisc(){$('disc').innerHTML=Core.discHTML(state.server);renderDiscTags();showDiscSync(state.server.discount_sync)}
+/** Update the discount tags in the model list in place, so unsaved checkbox changes stay. */
+function renderDiscTags(){for(const t of $('modelchecks').querySelectorAll('[data-disc-tag]')){const s=Core.discTag(state.server,t.dataset.discTag);t.textContent=s;t.hidden=!s}}
+function showDiscSync(sync){
+  if(!sync)return;cancel('discounts');
+  const v=Core.discSyncView(sync,sync.checked?new Date(sync.checked*1000).toLocaleString(Core.locale()):null,Core.fxOf(state.server));
+  say('discmsg',v.msg,v.bad);$('checkdisc').disabled=v.checking;
+  if(v.changesHTML!==null){$('discchangeslist').innerHTML=v.changesHTML;$('discchanges').style.display='flex'}
+  if(v.checking)later('discounts',refreshDiscounts,2000);
+}
+async function refreshDiscounts(){
+  try{const r=await api('/api/discounts');const changed=JSON.stringify(r.discounts)!==JSON.stringify(state.server.discounts);
+    setServer({discounts:r.discounts,discount_sync:r.discount_sync,money_bag:r.money_bag,cheaper:r.cheaper});renderCheaper();
+    if(changed){renderDisc();updateCost()}else showDiscSync(r.discount_sync)}
+  catch(e){say('discmsg',e.message,1)}
+}
+async function checkModelUpdatesStatus(){
+  try{
+    const st=await api('/api/model-updates');
+    $('modelupdatesmsg').textContent=Core.modelUpdatesMsg(st);
+    $('checkmodels').disabled=!!st.checking;
+    if(st.pending.length&&$('modelupdates').style.display!=='flex'){
+      commit({modelUpdates:st.pending});$('copymodelupdates').textContent=t('⎘ Copy list');
+      $('modelupdateslist').innerHTML=Core.modelUpdatesHTML(st.pending);
+      $('modelupdates').style.display='flex';
+    }
+    if(st.checking)later('modelUpdates',checkModelUpdatesStatus,3000);
+  }catch(e){$('modelupdatesmsg').textContent=e.message}
+}
+$('checkmodels').onclick=async()=>{try{await api('/api/model-updates/check',{});checkModelUpdatesStatus()}catch(e){$('modelupdatesmsg').textContent=e.message}};
+$('copymodelupdates').onclick=async()=>{$('copymodelupdates').textContent=await copyText(Core.modelUpdatesCopy(state.modelUpdates))?t('✓ Copied'):t('Copy failed')};
+$('dismissmodelupdates').onclick=async()=>{try{await api('/api/model-updates/dismiss',{});$('modelupdates').style.display='none'}catch(e){$('modelupdatesmsg').textContent=e.message}};
+
+// ---- balances ----
+function renderCredits(){  // credit providers other than the one in the balance line above
+  $('credit-balances').innerHTML=Core.creditsHTML(state.credits.rows,Core.providerName(state.server,M()||{}),Core.fxOf(state.server));
+}
+async function refreshCredits(force=false){
+  if(!force&&Date.now()-state.credits.at<60000)return;
+  const request=state.credits.request+1;patchIn('credits',{request,at:Date.now()});
+  try{
+    const rows=await api('/api/balance/credits');
+    if(request!==state.credits.request)return;
+    patchIn('credits',{rows});renderCredits();
+  }catch(e){if(request===state.credits.request)patchIn('credits',{at:0})}
+}
+async function refreshBalance(force=false){
+  refreshCredits(force);
+  const label=$('balance'),button=$('balance-refresh'),model=$('model').value,m=state.server.models[model]||{},provider=Core.balanceProvider(state.server,model);
+  renderCredits();   // the line above now names this model's provider: drop its row below right away
+  const keyState=Core.providerKeyState(state.server,m);
+  if(keyState!=='ready'){
+    patchIn('balance',{request:state.balance.request+1,at:0});button.disabled=true;label.dataset.tooltip='';
+    label.textContent=keyState==='locked'?t('{provider} balance: unlock the API key in Options.',{provider}):t('{provider} balance: paste the API key in Options.',{provider});return;
+  }
+  if(!model||(!force&&model===state.balance.model&&Date.now()-state.balance.at<60000))return;
+  const request=state.balance.request+1;patchIn('balance',{request,at:Date.now(),model});
+  const current=()=>request===state.balance.request&&$('model').value===model;
+  button.disabled=true;label.dataset.tooltip='';label.textContent=t('{provider} balance: checking…',{provider});
+  try{
+    const result=await api('/api/balance?model='+encodeURIComponent(model));
+    if(!current())return;
+    label.textContent=Core.balanceText(result,Core.fxOf(state.server));
+  }catch(e){
+    if(!current())return;
+    patchIn('balance',{at:0});label.textContent=t('{provider} balance unavailable.',{provider});label.dataset.tooltip=e.message;
+  }finally{if(request===state.balance.request)button.disabled=false}
+}
+$('balance-refresh').addEventListener('click',()=>refreshBalance(true));
+setInterval(()=>refreshBalance(),60000);
+setInterval(refreshDiscounts,60000);
+setInterval(checkModelUpdatesStatus,60000);  // the server checks the model list hourly; show what it finds
+
+// ---- price on the Generate button ----
+const showPrice=(text,title,disabled,msg='')=>{const btn=$('go');btn.textContent=text;btn.dataset.tooltip=title;btn.disabled=disabled;$('pricemsg').textContent=msg};
+function updateCost(){
+  const form=readForm(),m=state.server.models[form.model];if(!m)return;
+  const aspects=state.multiAspect&&!m.no_aspect?state.aspects:[state.aspect];
+  if(!m.remote_price){
+    patchIn('price',{request:state.price.request+1,pendingKey:null});cancel('price');
+    const p=Core.localPrice(state.server,form,state.refs,aspects.length);showPrice(p.text,p.title,state.price.generating);return;
+  }
+  const entries=aspects.map(aspect=>({aspect,request:Core.quoteRequest(state.server,form,state.refs,aspect)}));
+  const error=entries.find(e=>e.request.error)?.request.error;
+  if(error){cancel('price');patchIn('price',{request:state.price.request+1,pendingKey:null});showPrice(t('Check model inputs'),error,true,error);return}
+  const key=JSON.stringify(entries.map(e=>e.request.body));
+  const cached=entries.map(e=>state.price.cache[JSON.stringify(e.request.body)]);
+  const fresh=cached.every(c=>c&&Date.now()-c.at<60000);
+  if(fresh){if(state.price.pendingKey!==null){cancel('price');patchIn('price',{request:state.price.request+1,pendingKey:null})}
+    const b=Core.aspectQuoteButton(entries.map((e,i)=>({aspect:e.aspect,quote:cached[i].quote})),Core.priceFx(state.server,m));showPrice(b.text,b.title,state.price.generating);return}
+  if(state.price.pendingKey===key)return;
+  const request=state.price.request+1;cancel('price');patchIn('price',{request,pendingKey:key});
+  showPrice(t('Checking price…'),'',true);
+  later('price',async()=>{try{
+    const quotes=await Promise.all(entries.map((e,i)=>cached[i]&&Date.now()-cached[i].at<60000?cached[i].quote:api('/api/estimate',e.request.body)));
+    if(request!==state.price.request)return;
+    const next={...state.price.cache};entries.forEach((e,i)=>next[JSON.stringify(e.request.body)]={quote:quotes[i],at:Date.now()});
+    patchIn('price',{cache:next});
+    const b=Core.aspectQuoteButton(entries.map((e,i)=>({aspect:e.aspect,quote:quotes[i]})),Core.priceFx(state.server,m));showPrice(b.text,b.title,state.price.generating);
+  }catch(e){if(request===state.price.request)showPrice(t('Price unavailable'),e.message,true,e.message)}
+  finally{if(request===state.price.request)patchIn('price',{pendingKey:null})}},300);
+}
+document.addEventListener('input',updateCost);document.addEventListener('change',updateCost);
+
+// ---- saved prompts ----
+const kindNow=()=>Core.promptKind(M());
+const promptsNow=()=>Core.promptsOfKind(state.allPrompts,kindNow());
+let pvEdit=null,pvUndo=null,pvUnticked=new Set(),pvReplaced=null;   // Options → Saved prompts: the prompt being edited, the last one removed, the matches left out of Replace and the last Replace
+function setPrompts(list){commit({allPrompts:list||[]});renderPrompts();if(state.batches.length)render(state.batches);if($('promptviewer').open&&!pvEdit)renderPromptViewer()}
+const remixStyleNow=()=>Core.remixStyle(state.server,lsGet('remixstyle',''));
+function renderRemixStyles(){
+  const menu=$('remixstyle'),styles=Core.remixStyles(state.server),now=remixStyleNow();
+  menu.hidden=!styles.length;
+  menu.innerHTML=styles.map(s=>`<option value="${s.value}" data-tooltip="${Core.esc(s.title)}"${s.value===now?' selected':''}>${Core.esc(s.label)}</option>`).join('');
+}
+function renderPrompts(){
+  renderRemixStyles();
+  const kind=kindNow(),h=Core.promptsHeader(kind,promptsNow(),remixStyleNow());
+  if(state.lastDeleted&&state.lastDeleted.kind!==kind)commit({lastDeleted:null});
+  $('pbtn').textContent=h.button;
+  $('remixprompt').disabled=remixWarming||remixing||h.remixDisabled;$('remixprompt').dataset.tooltip=h.remixTitle;
+  // A reloaded list (a finished generation, a saved or deleted prompt) keeps a remix still in the box, and its Reject button.
+  if(!Core.remixShown(lastRemix,kind,$('prompt').value)){$('remixmsg').textContent='';showRejectRemix(null)}
+  renderPromptRows();
+}
+function renderPromptRows(){
+  const r=Core.promptRows(promptsNow(),$('psearch').value,state.lastDeleted,kindNow()),active=$('prows').querySelector('.prow.active')?.dataset.pid;
+  $('psearchcount').textContent=r.count;$('prows').innerHTML=r.html;
+  if(active)$('prows').querySelector(`[data-pid="${CSS.escape(active)}"]`)?.classList.add('active');   // a reloaded list keeps the row arrowed to
+}
+const deletePrompt=async id=>{const p=state.allPrompts.find(x=>x.id===id);if(p)commit({lastDeleted:Core.undoEntry(p)});setPrompts(await api('/api/prompts/delete',{id}))};
+const usePrompt=text=>{$('prompt').value=text;lsSet('prompt',text);renderPromptTags()};
+// @image N tags: marks on a layer behind the transparent prompt box, kept in step with its text, size and scroll
+function renderPromptTags(){
+  const t=$('prompt'),hl=$('prompthl');
+  const count=Array.from(t.value).length;
+  $('promptcount').textContent=tn(count,'{count} character','{count} characters',{count});
+  $('promptclear').disabled=!count;
+  hl.innerHTML=Core.promptBackdropHTML(t.value,state.refs);
+  // The box's scroll bar narrows its lines: the layer gets one of its own (unseen, behind the box's) whenever the box has
+  // one, so both wrap at the same width in every browser. Measuring it from clientWidth put the marks off in Firefox.
+  hl.style.overflowY=t.scrollHeight>t.clientHeight?'scroll':'hidden';
+  hl.scrollTop=t.scrollTop;
+  $('refbox').classList.toggle('untagged',Core.untaggedRefs(M(),rmode(),t.value,state.refs));
+}
+// Empties the box as an edit of its own, so Ctrl+Z brings the text back; the input event saves and redraws as typing does.
+$('promptclear').onclick=()=>{const t=$('prompt');t.focus();t.select();
+  if(!document.execCommand('delete')){t.value='';t.dispatchEvent(new Event('input'))}};
+$('prompt').addEventListener('scroll',()=>{$('prompthl').scrollTop=$('prompt').scrollTop});
+new ResizeObserver(renderPromptTags).observe($('prompt'));
+// The saved prompts search draws up the results: its words go into the title bar's search, and the row hovered or
+// arrowed to narrows the results to that prompt's batches. Picking a prompt or closing the list puts the results back.
+let promptSearchDrove=false;
+function peekPrompt(text){
+  if(text===state.peekPrompt)return;
+  commit({peekPrompt:text});render(state.batches);later('poll',poll,250);
+}
+function activePromptRow(i){
+  const rows=[...$('prows').querySelectorAll('[data-pid]')];
+  rows.forEach((r,k)=>r.classList.toggle('active',k===i));
+  if(rows[i])rows[i].scrollIntoView({block:'nearest'});
+  peekPrompt(rows[i]?promptsNow().find(x=>x.id===rows[i].dataset.pid)?.text||'':'');
+}
+function closePromptList(){
+  $('plist').style.display='none';
+  if(!$('psearch').value&&!promptSearchDrove&&!state.peekPrompt)return;
+  if($('psearch').value){$('psearch').value='';renderPromptRows()}
+  if(promptSearchDrove){promptSearchDrove=false;$('rsearchq').value='';if(document.activeElement!==$('rsearchq'))$('rsearch').classList.remove('open')}
+  commit({peekPrompt:''});render(state.batches);poll();
+}
+$('psearch').addEventListener('input',()=>{
+  renderPromptRows();const words=$('psearch').value;
+  if(!words&&!promptSearchDrove&&!state.peekPrompt)return;
+  if(words||promptSearchDrove){promptSearchDrove=!!words;$('rsearchq').value=words;$('rsearch').classList.toggle('open',!!words)}
+  commit({peekPrompt:''});render(state.batches);later('poll',poll,250);
+});
+$('psearch').addEventListener('keydown',e=>{
+  const rows=[...$('prows').querySelectorAll('[data-pid]')],cur=rows.findIndex(r=>r.classList.contains('active'));
+  if(e.key==='Enter'&&cur>=0){e.preventDefault();rows[cur].click();return}
+  const i=Core.promptRowStep(e.key,cur,rows.length);if(i===null)return;
+  e.preventDefault();activePromptRow(i);
+});
+$('prows').addEventListener('mouseover',e=>{const row=e.target.closest('[data-pid]');if(row)peekPrompt(promptsNow().find(x=>x.id===row.dataset.pid)?.text||'')});
+$('prows').addEventListener('mouseleave',()=>{const a=$('prows').querySelector('.prow.active');peekPrompt(a?promptsNow().find(x=>x.id===a.dataset.pid)?.text||'':'')});
+$('pbtn').addEventListener('click',e=>{e.stopPropagation();const list=$('plist');if(list.style.display==='block'){closePromptList();return}list.style.display='block';$('psearch').focus()});
+document.addEventListener('click',e=>{if(!e.target.closest('#pdd')&&$('plist').style.display==='block')closePromptList()});
+$('plist').addEventListener('click',async e=>{
+  e.stopPropagation();
+  try{
+    if(e.target.closest('[data-undo]')){const d=state.lastDeleted;commit({lastDeleted:null});setPrompts(await api('/api/prompts/add',{text:d.text,model:d.model,kind:d.kind}));return}
+    const del=e.target.closest('[data-del]');
+    if(del){await deletePrompt(del.dataset.del);return}
+    const row=e.target.closest('[data-pid]'),p=row&&promptsNow().find(x=>x.id===row.dataset.pid);
+    if(p){usePrompt(p.text);closePromptList();$('prompt').focus()}
+  }catch(err){alert(err.message)}
+});
+$('saveprompt').addEventListener('change',()=>lsSet('saveprompt',$('saveprompt').checked?'1':'0'));
+$('remixanchor').addEventListener('change',()=>lsSet('remixanchor',$('remixanchor').checked?'1':'0'));
+$('prompt').addEventListener('input',()=>{lsSet('prompt',$('prompt').value);renderPromptTags();
+  if(lastRemix&&$('prompt').value!==lastRemix.prompt)showRejectRemix(null)});
+// The last remix shown in the prompt box; Reject applies to it while the box still holds it unedited.
+// remixSource is the box text that remix was made from: Reject puts it back before remixing again.
+let lastRemix=null,remixSource='',remixing=false,remixWarming=true;
+function showRejectRemix(remix){lastRemix=remix;$('rejectremix').hidden=!remix}
+async function remixPrompt(){
+  const button=$('remixprompt'),kind=kindNow();
+  remixing=true;button.disabled=true;button.textContent=t('Remixing…');$('rejectremix').disabled=true;
+  // While the server's background warm-up still runs, the click waits for it: say so until it ends.
+  let pending=true;
+  (async()=>{
+    while(pending){
+      let warming=false;try{warming=(await api('/api/prompts/remix/warming')).warming}catch{}
+      if(!pending)return;
+      button.textContent=warming?t('Warming up…'):t('Remixing…');
+      if(!warming)return;
+      await new Promise(r=>setTimeout(r,500));
+    }
+  })();
+  try{
+    const source=$('prompt').value;
+    const draft=await api('/api/prompts/remix',{kind,style:remixStyleNow(),anchor:Core.remixAnchor($('remixanchor').checked,source)});
+    if(kindNow()!==kind)return;
+    usePrompt(draft.prompt);showRejectRemix({kind,prompt:draft.prompt});remixSource=source;
+    closePromptList();$('remixmsg').textContent=Core.remixMessage(draft.style,draft.anchored);
+    $('prompt').focus();
+  }catch(err){$('remixmsg').textContent=err.message;showRejectRemix(null)}
+  finally{pending=false;remixing=false;button.textContent=t('Remix prompt');button.disabled=remixWarming||Core.remixable(promptsNow()).length<2;$('rejectremix').disabled=false}
+}
+$('remixprompt').addEventListener('click',remixPrompt);
+// The server starts warming the remixer when Mondocraft launches: from page load until that ends, the button reads
+// Warming up… and stays disabled until the remixer is ready.
+async function watchRemixWarmup(){
+  const button=$('remixprompt');
+  for(;;){
+    let warming=false;try{warming=(await api('/api/prompts/remix/warming')).warming}catch{}
+    remixWarming=warming;
+    button.disabled=warming||remixing||Core.remixable(promptsNow()).length<2;
+    if(!remixing)button.textContent=warming?t('Warming up…'):t('Remix prompt');
+    if(!warming)return;
+    await new Promise(r=>setTimeout(r,500));
+  }
+}
+$('remixstyle').addEventListener('change',()=>{lsSet('remixstyle',$('remixstyle').value);renderPrompts()});
+$('rejectremix').addEventListener('click',async()=>{
+  const remix=lastRemix;if(!remix)return;
+  try{await api('/api/prompts/remix/reject',remix)}catch(err){$('remixmsg').textContent=err.message;return}
+  usePrompt(remixSource);showRejectRemix(null);remixPrompt();
+});
+
+$('go').addEventListener('click',async()=>{
+  const form=readForm(),aspects=state.multiAspect&&!M().no_aspect?state.aspects:[state.aspect];
+  const requests=aspects.map(aspect=>Core.generateRequest(state.server,form,state.refs,aspect));
+  const error=requests.find(g=>g.error)?.error;if(error){alert(error);return}
+  const snap=Core.refSnapshot(state.refs);
+  patchIn('price',{generating:true});$('go').disabled=true;
+  const results=await Promise.allSettled(requests.map((g,i)=>api('/api/generate',{...g.body,save_prompt:form.savePrompt&&i===0})));
+  const accepted=results.filter(r=>r.status==='fulfilled').map(r=>r.value);
+  if(Object.keys(snap).length&&accepted.length)commit({pendingFill:{...state.pendingFill,...Object.fromEntries(accepted.map(b=>[b.id,snap]))}});
+  if(form.savePrompt&&accepted.length)try{
+    if(results[0].status==='rejected')await api('/api/prompts/add',{text:form.prompt,model:form.model,t2i:!requests[0].body.refs.length});
+    setPrompts(await api('/api/prompts'));
+  }catch(e){alert(e.message)}
+  if(accepted.length){commit({resultsPage:0});refreshBalance(true);poll()}
+  const failed=results.filter(r=>r.status==='rejected');if(failed.length)alert(failed.map(r=>r.reason.message).join('\n'));
+  patchIn('price',{generating:false});updateCost();
+});
+
+// ---- results ----
+const EMPTY=()=>`<div class="empty">${Core.esc(t('Your images, videos and 3D models will appear here.'))}</div>`;
+function render(batches){
+  const v=Core.resultsView(batches,state.hiddenFailed);
+  commit({batches});
+  $('activegens').classList.toggle('running',v.active>0);$('activegens').textContent=t('{n} generating',{n:v.active});
+  $('clearfailed').hidden=v.failedCount===0;
+  $('clearfailed').textContent=t('Clear failed ({n})',{n:v.failedCount});
+  const out=$('out');
+  if(!v.visible.length){renderFilters([]);if(out.innerHTML!==EMPTY())out.innerHTML=EMPTY();return}
+  renderFilters(v.visible);
+  const shown=Core.filterBatches(Core.searchBatches(v.visible,$('rsearchq').value),filtersNow(),state.server.models);
+  // Only rebuild batches that changed, so a playing video is not restarted when another job updates.
+  [...out.children].forEach(e=>{if(!e.dataset.bid)e.remove()});
+  const old=new Map([...out.children].map(e=>[e.dataset.bid,e]));
+  const els=shown.map(b=>{
+    const saved=Core.savedPromptFor(state.server.models,state.allPrompts,b),key=JSON.stringify(b)+(saved?.id||'')+'|'+state.server.fave_mark,el=old.get(b.id);
+    if(el&&el.dataset.key===key)return el;
+    const t=document.createElement('template');t.innerHTML=Core.batchHTML(state.server.models,b,new Date(b.created*1000).toLocaleTimeString(Core.locale()),saved,state.server.fave_mark??' +++');
+    const n=t.content.firstElementChild;n.dataset.bid=b.id;n.dataset.key=key;if(el)el.replaceWith(n);return n});
+  els.forEach((el,i)=>{const at=out.children[i];if(at!==el)out.insertBefore(el,at||null)});
+  const keep=new Set(els);[...out.children].forEach(e=>{if(!keep.has(e))e.remove()});
+}
+// ---- results filters in the title bar: the funnel opens a panel; they last until the page reloads, like the search ----
+// The panel is rebuilt only while nothing in it has focus, so a poll never moves the user's place in it.
+// The sections start closed; the ones the user opens stay open, on this browser, until closed again.
+const rfOpened=()=>{try{const x=JSON.parse(lsGet('rfOpened','[]'));return Array.isArray(x)?x:[]}catch{return[]}};
+const filtersPanelHTML=visible=>Core.filtersHTML(Core.filterChoices(state.server,visible,state.server.history_models||[]),state.filters,rfOpened());
+function renderFilters(visible,force){
+  $('rfilterbtn').classList.toggle('on',Core.filtersActive(state.filters)>0);
+  const panel=$('rfilters');if(panel.hidden||!force&&panel.contains(document.activeElement))return;
+  const html=filtersPanelHTML(visible);
+  if(force||panel.dataset.html!==html){panel.innerHTML=html;panel.dataset.html=html}
+}
+// The filters and the search go to the server, which searches the whole history before keeping the newest results.
+const filtersNow=()=>Core.filtersWithPeek(state.filters,state.peekPrompt);
+const resultsQuery=()=>Core.batchQuery(filtersNow(),$('rsearchq').value,undefined,state.resultsPage);
+// The results come a page at a time (newest first), so the browser holds one page, not the whole history.
+// A new search, filter or generation goes back to the newest page.
+function goPage(n){if(n===state.resultsPage)return;commit({resultsPage:Math.max(0,n)});$('right').scrollTop=0;poll()}
+function renderPages(){const p=state.resultsPage,more=state.resultsOlder;
+  $('rpages').hidden=!p&&!more;$('rnewer').disabled=!p;$('rolder').disabled=!more;$('rpagenum').textContent=t('Page {n}',{n:p+1})}
+$('rnewer').addEventListener('click',()=>goPage(state.resultsPage-1));
+$('rolder').addEventListener('click',()=>goPage(state.resultsPage+1));
+const visibleBatches=()=>Core.resultsView(state.batches,state.hiddenFailed).visible;
+function readFilters(){
+  const p=$('rfilters'),vals=g=>[...p.querySelectorAll(`[data-rf="${g}"]:checked`)].map(x=>x.value);
+  const one=n=>p.querySelector(`[name=rf-${n}]:checked`)?.value||'';
+  return {models:vals('models'),type:one('type'),providers:vals('providers'),
+    date:p.querySelector('[data-rf=date]').value,from:p.querySelector('[data-rf=from]').value,to:p.querySelector('[data-rf=to]').value,
+    aspects:vals('aspects'),shape:one('shape'),resolutions:vals('resolutions'),refs:one('refs'),fave:one('fave'),prompt:vals('prompt')[0]||''};
+}
+function setFilters(f){
+  commit({filters:f,resultsPage:0});const p=$('rfilters'),r=p.querySelector('.rf-range'),c=p.querySelector('[data-rf-clear]');
+  if(r)r.hidden=f.date!=='range';if(c)c.disabled=!Core.filtersActive(f);
+  const lit=Core.filterSectionsSet(f);for(const d of p.querySelectorAll('details[data-rf-sec]'))d.querySelector('summary').classList.toggle('set',!!lit[d.dataset.rfSec]);
+  render(state.batches);poll();
+}
+function toggleFilters(open=$('rfilters').hidden){
+  $('rfilters').hidden=!open;$('rfilterbtn').setAttribute('aria-expanded',String(open));
+  if(open){renderFilters(visibleBatches(),true);focusFilters()}
+}
+// the first control in an open section, or the first heading when every section is closed
+function focusFilters(){const p=$('rfilters');(p.querySelector('details[open] :is(input,select)')||p.querySelector('summary'))?.focus()}
+$('rfilterbtn').addEventListener('click',()=>toggleFilters());
+$('rfilters').addEventListener('change',()=>setFilters(readFilters()));
+$('rfilters').addEventListener('click',e=>{if(e.target.closest('[data-rf-clear]')){setFilters(Core.NO_FILTERS);renderFilters(visibleBatches(),true);focusFilters()}});
+// 'toggle' does not bubble, so the panel listens in the capture phase
+$('rfilters').addEventListener('toggle',e=>{const d=e.target;if(!d.matches?.('details[data-rf-sec]'))return;
+  const k=d.dataset.rfSec,opened=rfOpened().filter(x=>x!==k);if(d.open)opened.push(k);lsSet('rfOpened',JSON.stringify(opened));
+  $('rfilters').dataset.html=filtersPanelHTML(visibleBatches())},true);
+$('rfilters').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();toggleFilters(false);$('rfilterbtn').focus()}});
+document.addEventListener('pointerdown',e=>{if(!$('rfilters').hidden&&!e.target.closest('#rfilters,#rfilterbtn'))toggleFilters(false)});
+// ---- results search in the title bar: a magnifier that opens into a text field; a filled-in search stays open ----
+function openResultsSearch(){$('rsearch').classList.add('open');$('rsearchq').focus();$('rsearchq').select()}
+function closeResultsSearch(){$('rsearchq').value='';commit({resultsPage:0});$('rsearch').classList.remove('open');render(state.batches);poll()}
+$('rsearchbtn').addEventListener('click',()=>{if($('rsearch').classList.contains('open')&&!$('rsearchq').value)closeResultsSearch();else openResultsSearch()});
+$('rsearchq').addEventListener('input',()=>{commit({resultsPage:0});render(state.batches);later('poll',poll,250)});
+$('rsearchq').addEventListener('blur',()=>{if(!$('rsearchq').value)$('rsearch').classList.remove('open')});
+$('rsearchq').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeResultsSearch();$('rsearchq').blur()}});
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||[...document.querySelectorAll('#modal,#lb,#modelupdates,#discchanges,#framepicker,#folderpicker,#pairing,dialog[open]')].some(m=>getComputedStyle(m).display!=='none'))return;
+  const inSearch=document.activeElement===$('rsearchq'),inText=!!e.target.closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])');
+  if(Core.searchHotKey(e,inSearch,inText)){e.preventDefault();openResultsSearch()}
+});
+$('clearfailed').addEventListener('click',()=>{
+  const hidden=[...new Set([...state.hiddenFailed,...Core.failedIds(state.batches)])];
+  commit({hiddenFailed:hidden});lsSet('hiddenFailed',JSON.stringify(hidden));
+  render(state.batches);
+});
+function placePromptPopover(wrap){
+  const pane=$('right').getBoundingClientRect(),rect=wrap.getBoundingClientRect(),pop=wrap.querySelector('.prompt-popover');
+  pop.style.width=`${Math.min(600,pane.width-32)}px`;   // set first: the height depends on it
+  if(wrap.classList.contains('model-wrap')){
+    pop.style.width='max-content';pop.style.maxWidth=`${Math.min(600,pane.width-32)}px`;
+    const width=pop.getBoundingClientRect().width;
+    const left=Math.max(pane.left+16,Math.min(rect.left,pane.right-16-width));
+    Object.assign(pop.style,Core.promptPopoverPlace(pane,rect,pop.scrollHeight,innerHeight),
+      {width:'max-content',right:'auto',left:`${left-rect.left}px`});
+  }else Object.assign(pop.style,Core.promptPopoverPlace(pane,rect,pop.scrollHeight,innerHeight));
+}
+// Same prompt: a click on a batch's prompt shows every batch made from that prompt; a second click shows them all again
+function toggleSamePrompt(p){
+  const b=state.batches.find(x=>x.id===p.closest('[data-bid]')?.dataset.bid);if(!b)return;
+  const same=Core.promptKey(state.filters.prompt)===Core.promptKey(b.prompt);
+  setFilters({...state.filters,prompt:same?'':b.prompt});if(!$('rfilters').hidden)renderFilters(visibleBatches(),true);
+}
+$('out').addEventListener('keydown',e=>{const p=e.target.closest?.('.bh .p');if(p&&e.key==='Enter'){e.preventDefault();toggleSamePrompt(p)}});
+$('out').addEventListener('mouseover',e=>{const wrap=e.target.closest('.prompt-wrap,.model-wrap');if(wrap)placePromptPopover(wrap)});
+$('out').addEventListener('focusin',e=>{const wrap=e.target.closest('.prompt-wrap,.model-wrap');if(wrap)placePromptPopover(wrap)});
+// ⤓ Export .txt: a click names the .txt after the batch's first output; dropped on one of the batch's results, after that result
+async function exportInfo(ex,file){
+  try{const r=await api('/api/export-info',file?{batch:ex.dataset.export,file}:{batch:ex.dataset.export});
+    ex.textContent=t('✓ Saved');ex.dataset.tooltip=t('Saved {path}',{path:r.path});restoreLabel(ex,t('⤓ Export .txt'),1500)}catch(err){alert(err.message)}}
+const tileFile=tile=>{const m=tile?.querySelector('img[data-full],video[data-result],[data-model-result]');return m?decodeURIComponent(m.dataset.full||m.dataset.result||m.dataset.modelResult):null};
+const exportTarget=e=>{if(state.dragged?.kind!=='export')return null;const tile=e.target.closest('.tile');
+  const file=Core.exportDropFile(state.batches,state.dragged.batch,tileFile(tile));return file?{tile,file}:null};
+const clearExportOver=()=>document.querySelectorAll('#out .tile.over').forEach(x=>x.classList.remove('over'));
+$('out').addEventListener('dragover',e=>{const x=exportTarget(e);if(!x)return;
+  e.preventDefault();e.dataTransfer.dropEffect='copy';if(!x.tile.classList.contains('over')){clearExportOver();x.tile.classList.add('over')}});
+$('out').addEventListener('dragleave',e=>{const tile=e.target.closest('.tile.over');if(tile&&!tile.contains(e.relatedTarget))tile.classList.remove('over')});
+$('out').addEventListener('drop',e=>{const x=exportTarget(e);if(!x)return;
+  e.preventDefault();clearExportOver();const id=state.dragged.batch;commit({dragged:null});
+  const ex=document.querySelector(`#out [data-export="${CSS.escape(id)}"]`);if(ex)exportInfo(ex,x.file)});
+$('out').addEventListener('keydown',e=>{const ex=e.target.closest?.('[data-export]');if(ex&&(e.key==='Enter'||e.key===' ')){e.preventDefault();exportInfo(ex)}});
+$('out').addEventListener('dragstart',e=>{
+  const ex=e.target.closest?.('[data-export]');
+  if(ex){commit({dragged:{kind:'export',batch:ex.dataset.export}});e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/x-mondocraft-export',ex.dataset.export);return}
+  const media=e.target.closest('img[data-full],video[data-result],[data-model-result]');if(!media)return;
+  const file=decodeURIComponent(media.dataset.full||media.dataset.result||media.dataset.modelResult),kind=media.dataset.modelResult?'3d':media.tagName==='VIDEO'?'video':'image';
+  commit({dragged:{kind,file,time:kind==='video'?media.currentTime:0}});
+  e.dataTransfer.effectAllowed='copy';e.dataTransfer.setData('application/x-mondocraft-result','1');
+  // Chromium hands a drop outside the browser over as this file; Firefox does that itself from the image URL
+  const name=file.split(/[\\/]/).pop(),mime=kind==='video'?'video/'+(/\.webm$/i.test(name)?'webm':/\.mov$/i.test(name)?'quicktime':'mp4'):kind==='3d'?'application/octet-stream':'image/'+(/\.jpe?g$/i.test(name)?'jpeg':/\.webp$/i.test(name)?'webp':'png');
+  try{e.dataTransfer.setData('DownloadURL',`${mime}:${name}:${new URL(Core.fileURL(file),location.href).href}`)}catch{}
+});
+$('out').addEventListener('dragend',()=>{clearExportOver();commit({dragged:null})});
+// a result dragged from the results pane onto a slot (or the collapsed header: slot null)
+function dropResult(e,slot=null){
+  const result=state.dragged;
+  if(!result||!e.dataTransfer.types.includes('application/x-mondocraft-result'))return false;
+  if(result.kind==='3d')return false;
+  if(result.kind==='image'){useAsRef(result.file,slot);return true}
+  if(Core.targetSlot(state.refs,slot)<0){refsFull();return true}
+  (async()=>{try{const f=await ffmpegFrame({p:result.file},result.time),data=await fileData(f);
+    const i=Core.targetSlot(state.refs,slot);   // the slots may have changed while waiting
+    if(i<0){refsFull();return}
+    setRef(i,{data,name:f.name});applyModel();if(slot===null)flashRefs(1);
+  }catch(err){alert(err.message)}})();
+  return true;
+}
+$('apiinputs').addEventListener('dragover',e=>{const el=e.target.closest('[data-video-refs]');
+  if(el&&state.dragged?.kind==='video'){e.preventDefault();el.classList.add('over')}});
+$('apiinputs').addEventListener('dragleave',e=>{e.target.closest('[data-video-refs]')?.classList.remove('over')});
+$('apiinputs').addEventListener('drop',async e=>{
+  const el=e.target.closest('[data-video-refs]');if(!el||state.dragged?.kind!=='video')return;
+  e.preventDefault();el.classList.remove('over');const file=state.dragged.file;
+  try{const {url}=await api('/api/refurl?kind=video&p='+encodeURIComponent(file));
+    const r=Core.addVideoUrl({single:!!el.dataset.single,value:el.value,maxItems:el.dataset.maxItems},Core.droppedVideo(M(),url,file));
+    if(r.error)throw Error(r.error);
+    el.value=r.value;updateCost();
+  }catch(err){alert(err.message)}
+});
+$('apiinputs').addEventListener('click',e=>{
+  if(!e.target.closest('[data-pick-model]'))return;
+  const input=document.createElement('input');input.type='file';input.accept='.glb,.gltf,.fbx,.obj,.stl';
+  input.onchange=()=>{if(input.files[0])chooseModelFile(input.files[0])};input.click();
+});
+async function chooseModelFile(file){
+  const box=$('apiinputs').querySelector('[data-model-source]');if(!box)return;
+  try{const response=await fetch('/api/model-source',{method:'POST',headers:{'X-File-Name':encodeURIComponent(file.name)},body:file});
+    const result=await response.json();if(!response.ok)throw Error(result.error);
+    if(box.isConnected){box.value=result.file;updateCost()}
+  }catch(err){alert(err.message)}
+}
+$('apiinputs').addEventListener('dragover',e=>{if(e.target.closest('[data-model-source]')&&(state.dragged?.kind==='3d'||e.dataTransfer.types.includes('Files')))e.preventDefault()});
+$('apiinputs').addEventListener('drop',e=>{
+  const box=e.target.closest('[data-model-source]');if(!box)return;e.preventDefault();
+  if(state.dragged?.kind==='3d'){box.value=state.dragged.file;updateCost()}
+  else if(e.dataTransfer.files[0])chooseModelFile(e.dataTransfer.files[0]);
+});
+let pollRequest;
+async function poll(){
+  cancel('poll');
+  pollRequest?.abort();
+  const request=pollRequest=new AbortController(), timeout=setTimeout(()=>request.abort(),8000);
+  const query=resultsQuery();
+  try{const b=await api('/api/batches'+query,undefined,request.signal);
+    if(pollRequest!==request)return;
+    if(query!==resultsQuery()){poll();return}   // the filters, the search or the page changed while it was asked
+    if(!b.length&&state.resultsPage>0){goPage(state.resultsPage-1);return}   // the history shrank below this page
+    const finished=Core.settled(state.batches,b);
+    commit({resultsOlder:b.older});renderPages();
+    render(b);
+    const f=Core.fillUploads(state.refs,state.pendingFill,b);
+    commit({refs:f.refs,pendingFill:f.pendingFill});if(f.changed)renderSlots();
+    if(finished){const prompts=await api('/api/prompts',undefined,request.signal);if(pollRequest!==request)return;setPrompts(prompts);refreshBalance(true)}
+    later('poll',poll,Core.busy(b)?1200:4000)}catch{if(pollRequest===request){if(request.signal.aborted)setLink(false);later('poll',poll,document.body.classList.contains('offline')?2000:5000)}}
+  finally{clearTimeout(timeout)}
+}
+// A long-lived network tab must reconnect when it comes back into use.
+window.addEventListener('focus',()=>poll());
+window.addEventListener('pageshow',event=>{if(event.persisted)poll()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
+// the arrival countdown on running tiles ticks here, so the batch is not rebuilt every second
+setInterval(()=>{const now=Date.now()/1000;for(const e of $('out').querySelectorAll('.eta[data-due]'))e.textContent=Core.countdownText(+e.dataset.due-now)},1000);
+// put a button's label back after a confirmation
+const restoreLabel=(btn,text,ms)=>setTimeout(()=>{if(btn.isConnected)btn.textContent=text},ms);
+$('out').addEventListener('click',async e=>{
+  const model=e.target.closest('[data-model-result]');if(model){open3dResult(decodeURIComponent(model.dataset.modelResult));return}
+  const img=e.target.closest('img[data-full]');if(img){
+    // Keep the thumbnail available for the second click before the viewer covers it.
+    clearTimeout(viewer.openAt);
+    if(e.detail>1){openViewer(img);viewerFullScreen()}
+    else viewer.openAt=setTimeout(()=>openViewer(img),300);
+    return}
+  const sp=e.target.closest('.bh .p');if(sp){toggleSamePrompt(sp);return}
+  const ur=e.target.closest('[data-useref]');if(ur){useAsRef(decodeURIComponent(ur.dataset.useref));return}
+  const cp=e.target.closest('[data-copy]');if(cp){copyPrompt(cp);return}
+  const fr=e.target.closest('[data-frame]');if(fr){grabFrame(fr);return}
+  const dr=e.target.closest('[data-draft]');if(dr){reopen(dr.dataset.draft);return}
+  const fv=e.target.closest('[data-fave]');if(fv){toggleFave(fv);return}
+  const ex=e.target.closest('[data-export]');if(ex){exportInfo(ex);return}
+  const us=e.target.closest('[data-unsave]');if(us){try{await deletePrompt(us.dataset.unsave)}catch(err){alert(err.message)}return}
+  const r=e.target.closest('[data-retry]');if(r){try{await api('/api/retry',{job:r.dataset.retry});poll()}catch(err){alert(err.message)}}
+});
+// ☆ on an image: renames it with " +++" before the extension (★), or back; slots holding the old path follow it
+async function toggleFave(btn){
+  const file=decodeURIComponent(btn.dataset.fave);btn.disabled=true;
+  try{const {path}=await api('/api/fave',{file,on:btn.getAttribute('aria-pressed')!=='true'});
+    if(state.refs.some(r=>r?.file===file)){commit({refs:state.refs.map(r=>r?.file===file?{...r,file:path}:r)});renderSlots()}
+    poll()}catch(err){btn.disabled=false;alert(err.message)}
+}
+async function copyText(text){
+  try{await navigator.clipboard.writeText(text);return true}catch{
+    const t=document.createElement('textarea');t.value=text;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();
+    let ok=false;try{ok=document.execCommand('copy')}catch{}t.remove();return ok}
+}
+async function copyPrompt(btn){
+  const b=state.batches.find(x=>x.id===btn.dataset.copy);if(!b)return;
+  btn.textContent=await copyText(b.prompt)?t('✓ Copied'):t('Copy failed');
+  restoreLabel(btn,t('⎘ Copy'),1200);
+}
+// the video frame on screen → a PNG in the next free reference slot
+async function grabFrame(btn){
+  const v=btn.closest('.tile').querySelector('video');if(!v)return;
+  try{const f=await ffmpegFrame({p:decodeURIComponent(v.dataset.result)},v.currentTime);
+    if(addRefFiles([f])){btn.textContent=t('✓ Added');restoreLabel(btn,t('⧉ Frame'),1200)}
+  }catch(err){alert(err.message)}
+}
+async function useAsRef(file,slot=null){
+  const full=()=>alert(t('All {n} reference slots are full — clear one first.',{n:Core.maxRefs(M(),rmode())}));
+  if(Core.targetSlot(state.refs,slot)<0){full();return}
+  // Use the provider URL while it is alive; older outputs use their local file on Generate.
+  const url=await api('/api/refurl?p='+encodeURIComponent(file)).then(r=>r.url,()=>null);
+  const i=Core.targetSlot(state.refs,slot);   // the slots may have changed while waiting
+  if(i<0){full();return}
+  setRef(i,url?{url}:{file});applyModel();if(slot===null)flashRefs(1);
+}
+async function reopen(bid){
+  try{
+    const d=await api('/api/draft?batch='+encodeURIComponent(bid)),model=state.server.models[d.model];
+    if(!model){alert(t('That model is no longer available.'));return}
+    commit({refs:Core.draftRefs(d.refs)});
+    if(d.duration)$('dur').value=d.duration;
+    if(![...$('model').options].some(o=>o.value===d.model))$('model').add(new Option(model.label,d.model));
+    $('model').value=d.model;applyModel(true,d.ref_mode);
+    const v=applyValues(d);
+    usePrompt(v.prompt);
+    updateCost();$('prompt').focus();
+  }catch(e){alert(e.message)}
+}
+// ---- Stereo Bench 3D viewer ----
+// A separate document isolates Stereo Bench's renderer and editing controls. Load once,
+// keep edits when returning to the app, and suspend rendering while the dialog is closed.
+const set3dActive=()=>{$('viewer3d').querySelector('iframe')?.contentWindow?.postMessage({type:'mondocraft:viewer3d-active',active:$('viewer3d').open},location.origin)};
+let viewer3dReady=false,viewer3dFile='',viewer3dSerial=0;
+const modelResults=()=>[...$('out').querySelectorAll('[data-model-result]')].map(el=>decodeURIComponent(el.dataset.modelResult));
+function sync3dNav(){
+  const all=modelResults(),i=all.indexOf(viewer3dFile);$('nav3d').hidden=i<0;
+  $('name3d').textContent=viewer3dFile.split(/[\\/]/).pop();$('prev3d').disabled=i<=0;$('next3d').disabled=i<0||i>=all.length-1;
+}
+async function send3dResult(){
+  if(!viewer3dReady||!viewer3dFile)return;
+  const file=viewer3dFile,serial=++viewer3dSerial;
+  const job=state.batches.flatMap(b=>b.jobs).find(j=>j.files.includes(file));
+  const paths=[file,...(job?.files||[]).filter(p=>p!==file&&!Core.isModelFile(p))];
+  try{const files=await Promise.all(paths.map(async p=>{const response=await fetch('/file?p='+encodeURIComponent(p));
+      if(!response.ok)throw Error(t('That file is no longer available.'));
+      return new File([await response.blob()],p.split(/[\\/]/).pop());}));
+    if(serial===viewer3dSerial)$('viewer3d').querySelector('iframe').contentWindow.postMessage({type:'mondocraft:viewer3d-result',file,files},location.origin);
+  }catch(err){if(serial===viewer3dSerial)alert(err.message)}
+}
+function open3dResult(file){viewer3dFile=file;open3dViewer();sync3dNav();send3dResult()}
+function step3dResult(dir){const all=modelResults(),i=all.indexOf(viewer3dFile);if(i>=0)open3dResult(all[Core.viewerIndex(i,all.length,dir)])}
+$('prev3d').onclick=()=>step3dResult(-1);$('next3d').onclick=()=>step3dResult(1);
+document.addEventListener('keydown',e=>{if(!$('viewer3d').open||!viewer3dFile||e.target.closest('input,textarea,select'))return;
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();step3dResult(e.key==='ArrowLeft'?-1:1)}});
+function open3dViewer(){
+  const dialog=$('viewer3d');if(dialog.open)return;
+  if(!dialog.querySelector('iframe')){
+    const frame=document.createElement('iframe');frame.title=t('3D viewer');
+    frame.src='/viewer3d.html';frame.allow='fullscreen';frame.allowFullscreen=true;
+    frame.addEventListener('load',set3dActive);dialog.appendChild(frame);
+  }
+  dialog.showModal();set3dActive();
+}
+function close3dViewer(){if($('viewer3d').open)$('viewer3d').close()}
+$('open3d').onclick=()=>{open3dViewer();sync3dNav()};
+$('close3d').onclick=close3dViewer;
+$('viewer3d').addEventListener('close',()=>{set3dActive();$('open3d').focus()});
+addEventListener('message',e=>{
+  if(e.origin!==location.origin||e.source!==$('viewer3d').querySelector('iframe')?.contentWindow)return;
+  if(e.data?.type==='mondocraft:close-3d-viewer')close3dViewer();
+  if(e.data?.type==='mondocraft:viewer3d-ready'){viewer3dReady=true;send3dResult()}
+  if(e.data?.type==='mondocraft:viewer3d-step')step3dResult(e.data.dir);
+});
+
+// ---- result viewer ----
+// Shows one result (images and videos in the order of the results pane); arrows and the wheel step,
+// + and - zoom an image, dragging moves a zoomed one, Esc or a click closes. It opens in the bordered
+// view; its Full screen button, or a double click on the image, switches to the whole monitor. In full screen a single
+// click on the image toggles 100% (one image pixel per screen pixel) and a double click goes back to the bordered view.
+// Zoom and position stay as they are when stepping to the next result, so the same part of each image can be compared.
+const viewer={file:'',zoom:1,pan:{x:0,y:0},wheel:0,wheelAt:0,drag:null};
+const viewerOpen=()=>$('lb').style.display==='flex';
+const viewerResults=()=>[...$('out').querySelectorAll('img[data-full],video[data-result]')];
+const resultFile=el=>el.dataset.full||el.dataset.result;
+function viewerShow(el){
+  const file=resultFile(el),isVid=el.tagName==='VIDEO',img=$('lbimg'),vid=$('lbvid');
+  viewer.file=file;
+  img.hidden=isVid;vid.hidden=!isVid;
+  if(isVid){img.removeAttribute('src');img.dataset.file='';if(vid.dataset.file!==file){vid.dataset.file=file;vid.src='/file?p='+file}}
+  else{vid.pause();vid.removeAttribute('src');vid.dataset.file='';vid.load();if(img.dataset.file!==file){img.dataset.file=file;img.src='/file?p='+file}}
+  viewerApply();
+}
+// full screen: the picture fits inside the screen, scaled to touch its edges (screen pixels per image pixel)
+const viewerFit=img=>Math.min(innerWidth/img.naturalWidth,innerHeight/img.naturalHeight);
+function viewerApply(){
+  const img=$('lbimg'),lb=$('lb'),isImg=!img.hidden;
+  // a new image still loading reports the previous one's size: the position is kept as it is until it has loaded
+  if(isImg&&img.complete&&img.naturalWidth){   // full screen: the fitted picture; bordered: the image itself
+    const k=viewerFit(img),
+      size=lb.classList.contains('full')?{w:img.naturalWidth*k,h:img.naturalHeight*k}:{w:img.offsetWidth,h:img.offsetHeight};
+    viewer.pan=Core.viewerPan(viewer.pan,size,viewer.zoom,{w:innerWidth,h:innerHeight})}
+  const z=isImg?viewer.zoom:1,pan=isImg?viewer.pan:{x:0,y:0};
+  img.style.setProperty('--z',z);img.style.setProperty('--x',pan.x+'px');img.style.setProperty('--y',pan.y+'px');
+  lb.classList.toggle('zoomed',z>1);
+}
+function openViewer(el){clearTimeout(viewer.openAt);clearTimeout(viewer.closeAt);viewer.origin={file:resultFile(el),top:(el.closest('.tile')||el).getBoundingClientRect().top};viewer.zoom=1;viewer.pan={x:0,y:0};viewer.before=null;viewer.wheel=0;$('lb').classList.remove('full');$('lb').style.display='flex';viewerShow(el)}
+// Full screen takes the whole monitor through the browser's own full-screen mode, edge to edge
+function viewerFullScreen(){const lb=$('lb');if(!lb.requestFullscreen)return;
+  lb.classList.add('full');lb.requestFullscreen().then(viewerApply,()=>{lb.classList.remove('full');viewerApply()})}
+// A double click in full screen goes back to the bordered view with the same result, fitted again
+function viewerBordered(){viewer.leaving=true;viewer.zoom=1;viewer.pan={x:0,y:0};viewer.before=null;
+  document.exitFullscreen().catch(()=>{viewer.leaving=false})}
+// 100%: one image pixel per screen pixel, measured from the fitted size; the next toggle restores the view before it
+function viewerActualSize(){const img=$('lbimg');if(img.hidden||!img.naturalWidth)return;
+  if(viewer.before){viewer.zoom=viewer.before.zoom;viewer.pan=viewer.before.pan;viewer.before=null}
+  else{viewer.before={zoom:viewer.zoom,pan:{...viewer.pan}};const z=1/viewerFit(img),k=z/viewer.zoom;
+    viewer.zoom=z;viewer.pan={x:viewer.pan.x*k,y:viewer.pan.y*k}}
+  viewerApply()}
+// Leaving the viewer, the results pane scrolls from where the first result was clicked to the last one viewed,
+// which takes the clicked one's place on screen. Out of full screen first, so the pane has its own size again.
+function viewerReturn(){const o=viewer.origin;viewer.origin=null;if(!o||o.file===viewer.file)return;
+  const file=viewer.file,go=()=>{const el=viewerResults().find(x=>resultFile(x)===file);if(!el)return;
+    const pane=$('right'),view=pane.getBoundingClientRect(),r=(el.closest('.tile')||el).getBoundingClientRect(),
+      band=$('result-actions').getBoundingClientRect().bottom;
+    pane.scrollTop=Core.viewerReturnScroll(pane.scrollTop,o.top,r.top,r.height,band,view.bottom-band)};
+  if(document.fullscreenElement)document.addEventListener('fullscreenchange',()=>requestAnimationFrame(go),{once:true});else go()}
+function closeViewer(){clearTimeout(viewer.openAt);clearTimeout(viewer.closeAt);if(viewerOpen())viewerReturn();if(document.fullscreenElement===$('lb'))document.exitFullscreen().catch(()=>{});$('lb').style.display='none';$('lb').classList.remove('zoomed','panning','full');const v=$('lbvid');v.pause();v.removeAttribute('src');v.dataset.file='';v.load();$('lbimg').dataset.file=''}
+function viewerStep(dir){
+  const all=viewerResults(),i=all.findIndex(el=>resultFile(el)===viewer.file);
+  if(!all.length){closeViewer();return}
+  const next=all[i<0?0:Core.viewerIndex(i,all.length,dir)];
+  if(resultFile(next)!==viewer.file)viewerShow(next);
+}
+function viewerZoomBy(dir){
+  if($('lbimg').hidden)return;
+  const z=Core.viewerZoom(viewer.zoom,dir),k=z/viewer.zoom;
+  viewer.zoom=z;viewer.pan={x:viewer.pan.x*k,y:viewer.pan.y*k};viewerApply();
+}
+$('lbimg').addEventListener('load',viewerApply);
+// Esc leaves full screen in the browser itself before the page sees the key: that closes the viewer too.
+// A double click leaves it on purpose (viewer.leaving) and keeps the result open in the bordered view.
+document.addEventListener('fullscreenchange',()=>{const leaving=viewer.leaving;viewer.leaving=false;
+  if(!document.fullscreenElement&&viewerOpen()){if(leaving){$('lb').classList.remove('full');viewerApply()}else closeViewer()}
+  else if(viewerOpen())viewerApply()});
+addEventListener('resize',()=>{if(viewerOpen())viewerApply()});
+$('lb').addEventListener('wheel',e=>{
+  e.preventDefault();
+  const now=performance.now();if(now-viewer.wheelAt>250)viewer.wheel=0;viewer.wheelAt=now;
+  const w=Core.viewerWheel(viewer.wheel,e.deltaY,e.deltaMode);viewer.wheel=w.acc;if(w.step)viewerStep(w.step);
+},{passive:false});
+$('lb').addEventListener('pointerdown',e=>{
+  if(e.button!==0)return;
+  viewer.drag={x:e.clientX,y:e.clientY,pan:{...viewer.pan},moved:false,img:e.target===$('lbimg'),on:e.target===$('lbimg')&&viewer.zoom>1};
+  if(viewer.drag.on){$('lb').setPointerCapture(e.pointerId);$('lb').classList.add('panning')}
+});
+$('lb').addEventListener('pointermove',e=>{
+  const d=viewer.drag;if(!d)return;
+  const dx=e.clientX-d.x,dy=e.clientY-d.y;if(Math.abs(dx)+Math.abs(dy)>4)d.moved=true;
+  if(d.on){viewer.pan={x:d.pan.x+dx,y:d.pan.y+dy};viewerApply()}
+});
+$('lb').addEventListener('pointerup',()=>$('lb').classList.remove('panning'));
+// a click closes; a drag that moved the image, and clicks on the video and its controls, do not.
+// A double click on the image switches between the bordered view and full screen, so a single click there acts a
+// moment later: it closes the bordered view, and in full screen it toggles 100%.
+$('lb').addEventListener('click',e=>{const d=viewer.drag;viewer.drag=null;if(d?.moved||e.target===$('lbvid'))return;
+  if(e.target===$('lbfull')){viewerFullScreen();return}
+  // a zoomed image captures the pointer, so its click lands on #lb: the pointerdown tells
+  if(e.target===$('lbimg')||d?.img){clearTimeout(viewer.closeAt);const full=document.fullscreenElement===$('lb');
+    if(e.detail>1){if(full)viewerBordered();else if(!$('lb').classList.contains('full'))viewerFullScreen();return}
+    viewer.closeAt=setTimeout(full?viewerActualSize:closeViewer,300);return}
+  closeViewer()});
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Enter'||!document.fullscreenElement||e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+  if(e.target.isContentEditable||e.target.closest('input,textarea,select,button,a[href],summary,[role="button"],[role="textbox"]'))return;
+  e.preventDefault();document.exitFullscreen().catch(()=>{});
+});
+document.addEventListener('keydown',e=>{
+  if(!viewerOpen()||e.ctrlKey||e.metaKey||e.altKey)return;
+  const step={ArrowLeft:-1,ArrowRight:1}[e.key],zoom={'+':1,'=':1,'-':-1}[e.key];
+  if(step){e.preventDefault();e.stopPropagation();viewerStep(step)}
+  else if(zoom){e.preventDefault();viewerZoomBy(zoom)}
+},true);
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&($('backuppass').open||$('promptviewer').open||$('prompttransfer').open||$('wsimport').open))return;if(e.key==='Escape'&&folderPickerAt){folderPickerDone();return}if(e.key==='Escape'){if($('plist').style.display==='block')closePromptList();if(viewerOpen())closeViewer();$('modal').style.display='none';if(state.framePicker)closeFramePicker()}
+  // , and . step one frame in the frame picker, as in common video players
+  else if(state.framePicker&&(e.key===','||e.key==='.')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();stepFrame(e.key===','?-1:1)}});
+
+// ---- options ----
+function openOptions(){refreshNetwork(true);$('addpromptkind').value=kindNow();$('modal').style.display='flex'}
+$('gear').onclick=openOptions;
+$('close').onclick=()=>{$('modal').style.display='none'};
+$('modal').addEventListener('click',e=>{if(e.target===$('modal'))$('modal').style.display='none'});
+function renderConnections(){$('api_rows').innerHTML=Core.connectionsHTML(state.server.api_connections||[])}
+function renderProviderKeys(){$('providerkeys').innerHTML=Core.providerKeysHTML(state.server.providers||[])}
+/** Reveal a control even when its Options section has been collapsed. */
+function revealOption(el){
+  for(let parent=el.parentElement;parent;parent=parent.parentElement)if(parent.matches('details.options-section'))parent.open=true;
+  el.scrollIntoView({block:'center'});
+}
+/** Open Options at one provider's key field. */
+function openProviderKey(name){
+  openOptions();
+  const field=$('providerkeys').querySelector(`[data-provider-key="${name}"]`);if(!field)return;
+  revealOption(field);field.focus();
+}
+async function refreshProviders(){try{setServer({providers:await api('/api/providers')});renderProviderKeys();renderKey();renderCheaper()}catch(e){}}
+/** A key was saved or removed: drop cached prices and balances, and show the new key states. */
+function keysChanged(){
+  renderKey();renderProviderKeys();renderConnections();renderCheaper();
+  cancel('price');patchIn('price',{cache:{},pendingKey:null,request:state.price.request+1});updateCost();
+  refreshBalance(true);refreshDiscounts();
+}
+$('providerkeys').addEventListener('click',async e=>{
+  const save=e.target.closest('[data-provider-save]'),remove=e.target.closest('[data-provider-remove]');
+  if(!save&&!remove)return;
+  try{
+    if(save){
+      const name=save.dataset.providerSave,field=$('providerkeys').querySelector(`[data-provider-key="${name}"]`);
+      const r=await api('/api/providers/key',{provider:name,key:field.value});
+      const current=$('model').value;
+      setServer({providers:r.providers,key:r.key,remembered:r.remembered,api_connections:r.api_connections,visible_models:r.visible_models});
+      renderModelPicker(current);renderModelChecks();renderDisc();
+      // The selected model's provider has no key: select the first model of the provider just set up.
+      const shown=Core.pickerVisible(state.server),firstNew=shown.find(k=>state.server.models[k]?.provider===name);
+      // Add key on a cheaper version: load that version now that its provider has a key.
+      const pending=state.keyThenSwitch;commit({keyThenSwitch:null});
+      if(pending?.provider===name&&state.server.models[pending.model])selectModel(pending.model);
+      else if(Core.providerKeyState(state.server,state.server.models[$('model').value]||{})!=='ready'&&firstNew)selectModel(firstNew);
+      else if($('model').value!==current)loadModel();
+      keysChanged();const t=Core.providerSavedText(r,Core.fxOf(state.server));say('providerkeymsg',t.text,t.bad);
+    }else{
+      const r=await api('/api/providers/remove',{provider:remove.dataset.providerRemove});
+      setServer({providers:r.providers,key:r.key,remembered:r.remembered,api_connections:r.api_connections});
+      keysChanged();say('providerkeymsg',t('Key removed.'));
+    }
+  }catch(err){say('providerkeymsg',err.message,1)}
+});
+$('providerkeys').addEventListener('keydown',e=>{const f=e.target.closest('[data-provider-key]');
+  if(f&&e.key==='Enter'){e.preventDefault();$('providerkeys').querySelector(`[data-provider-save="${f.dataset.providerKey}"]`).click()}});
+$('api_add').onclick=async()=>{try{
+  setServer({api_connections:await api('/api/connections/add',{name:$('api_name').value,base_url:$('api_url').value,key:$('api_key').value})});
+  $('api_name').value='';$('api_url').value='';$('api_key').value='';renderConnections();refreshProviders();refreshCredits(true);say('api_msg',t('Saved.'));
+}catch(e){say('api_msg',e.message,1)}};
+$('api_rows').addEventListener('click',async e=>{const b=e.target.closest('[data-api-remove]');if(!b)return;
+  try{setServer({api_connections:await api('/api/connections/delete',{id:b.dataset.apiRemove})});renderConnections();refreshProviders();refreshCredits(true);say('api_msg',t('Removed.'))}catch(err){say('api_msg',err.message,1)}
+});
+// The model menu saves as soon as a box changes. Saves run one at a time, each with the boxes as they are then.
+let modelSave=Promise.resolve();
+function saveModels(){modelSave=modelSave.then(async()=>{const shown=checkedModels();
+  if(!shown.length){say('modelsmsg',t('Check at least one model to save the menu.'),1);return}
+  try{const r=await api('/api/options',{visible_models:shown});
+    const current=$('model').value;setServer({visible_models:r.visible_models});renderModelPicker(current);
+    if($('model').value!==current)loadModel();
+    updateModelCount();renderDisc();refreshDiscounts();say('modelsmsg',t('Saved.'))
+  }catch(e){say('modelsmsg',e.message,1)}});return modelSave}
+$('modelchecks').addEventListener('change',saveModels);
+/** Check or uncheck every box the provider filter shows (Clear all passes all=true to reach hidden boxes too). */
+function setModelChecks(on,all){for(const box of $('modelchecks').querySelectorAll(all?'[data-model-visible]':'label.chk:not([hidden]) [data-model-visible]'))box.checked=on;updateModelCount()}
+$('selectallmodels').onclick=()=>{if(confirm(t('Check every model in this list?'))){setModelChecks(true);saveModels()}};
+$('clearallmodels').onclick=()=>{if(confirm(t('Uncheck every model?'))){setModelChecks(false,true);saveModels()}};
+$('saveadvanced').onclick=async()=>{try{
+  const entries=[...$('provideradvanced').querySelectorAll('[data-provider-option]')].map(el=>({provider:el.dataset.provider,option:el.dataset.providerOption,type:el.dataset.type,value:el.value,checked:el.checked}));
+  const r=await api('/api/options',{advanced:Core.advancedValues($('listenport').value,entries)});setServer({advanced:r.advanced});
+  const opened=[...$('provideradvanced').querySelectorAll('details[open]')].map(x=>x.querySelector('summary').textContent);
+  renderAdvanced();for(const panel of $('provideradvanced').querySelectorAll('details'))panel.open=opened.includes(panel.querySelector('summary').textContent);
+  renderCheaper();updateCost();refreshCredits(true);say('advancedmsg',t('Saved. Price display changes show now; other changes take effect when you restart the app.'));
+}catch(e){say('advancedmsg',e.message,1)}};
+$('dismissdiscchanges').onclick=async()=>{try{await api('/api/discounts/dismiss',{});setServer({discount_sync:{...(state.server.discount_sync||{}),changes:[]}});$('discchanges').style.display='none'}catch(e){say('discmsg',e.message,1)}};
+$('checkdisc').onclick=async()=>{try{showDiscSync(await api('/api/discounts/check',{}))}catch(e){say('discmsg',e.message,1)}};
+$('addprompt').onclick=async()=>{try{
+  const p=Core.newPrompt(state.allPrompts,$('addprompttext').value,$('addpromptkind').value);
+  if(p.error)throw new Error(p.error);
+  setPrompts(await api('/api/prompts/add',{text:p.text,kind:p.kind,model:kindNow()===p.kind?$('model').value:''}));
+  $('addprompttext').value='';say('addpromptmsg',p.kind==='video'?t('Added to the video prompt catalog.'):t('Added to the image prompt catalog.'));
+}catch(e){say('addpromptmsg',e.message,1)}};
+// ---- Options → Saved prompts: scroll through every saved prompt; edit one in place or remove it ----
+// An edit changes only the text, as written: the server keeps the prompt's other keys. While a prompt is being edited,
+// list reloads (a finished generation) wait, so the text box and its caret stay put.
+let pvMatched=[];   // the prompts the search shows that Replace can change (the one being edited is left out)
+const pvTicked=()=>pvMatched.filter(id=>!pvUnticked.has(id));
+/** The Replace bar under the search: shown while the search matches; its button reads how many prompts it will change. */
+function renderReplaceBar(){
+  const n=Core.promptReplaceIds(Core.promptsOfKind(state.allPrompts,$('pvkind').value),$('pvsearch').value,$('pvreplace').value,pvTicked()).length;
+  $('pvreplacebar').hidden=!pvMatched.length;$('pvdoreplace').textContent=Core.replaceButtonText(n);$('pvdoreplace').disabled=!n;
+  $('pvtickall').disabled=pvTicked().length===pvMatched.length;$('pvclearall').disabled=!pvTicked().length;
+}
+function renderPromptViewer(){
+  const kind=$('pvkind').value,r=Core.promptViewerRows(Core.promptsOfKind(state.allPrompts,kind),$('pvsearch').value,kind,pvEdit?.id,pvEdit?.draft,pvUndo,[...pvUnticked],pvReplaced);
+  $('pvcount').textContent=r.count;$('pvlist').innerHTML=r.html;pvMatched=r.matched;renderReplaceBar();
+  const box=$('pvlist').querySelector('.pvedit');if(box)fitPromptEdit(box);
+}
+const fitPromptEdit=box=>{box.style.height='auto';box.style.height=Math.min(box.scrollHeight+2,window.innerHeight*.5)+'px'};
+function editPromptDone(){pvEdit=null;renderPromptViewer()}
+async function savePromptEdit(){
+  const box=$('pvlist').querySelector('.pvedit');if(!pvEdit||!box)return;
+  try{const list=await api('/api/prompts/edit',{id:pvEdit.id,text:box.value});pvEdit=null;$('pvmsg').textContent='';setPrompts(list);renderPromptViewer()}
+  catch(e){say('pvmsg',e.message,1)}
+}
+$('openpromptviewer').onclick=()=>{$('pvkind').value=kindNow();$('pvsearch').value='';$('pvreplace').value='';pvEdit=null;pvUndo=null;pvUnticked=new Set();pvReplaced=null;$('pvmsg').textContent='';
+  renderPromptViewer();$('promptviewer').showModal();$('pvlist').scrollTop=0;$('pvsearch').focus()};
+$('pvclose').onclick=()=>$('promptviewer').close();
+// Native dialog backdrop clicks target the dialog itself; padding clicks do too, so check its bounds.
+const outsidePromptViewer=e=>{const r=$('promptviewer').getBoundingClientRect();return e.target===$('promptviewer')&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};
+let pvBackdropPressed=false;
+$('promptviewer').addEventListener('pointerdown',e=>{pvBackdropPressed=outsidePromptViewer(e)});
+$('promptviewer').addEventListener('click',e=>{if(pvBackdropPressed&&outsidePromptViewer(e))$('promptviewer').close();pvBackdropPressed=false});
+$('promptviewer').addEventListener('close',()=>{pvBackdropPressed=false;pvEdit=null;$('pvlist').innerHTML=''});
+// Replace: the search text, matched literally in the ticked prompts of the shown kind, in one server write. A new search
+// or kind ticks every match again; Undo puts back the texts of the last Replace.
+$('pvreplace').oninput=renderReplaceBar;
+$('pvtickall').onclick=()=>{pvUnticked=new Set();$('pvlist').querySelectorAll('.pvpick').forEach(c=>c.checked=true);renderReplaceBar()};
+$('pvclearall').onclick=()=>{pvUnticked=new Set(pvMatched);$('pvlist').querySelectorAll('.pvpick').forEach(c=>c.checked=false);renderReplaceBar()};
+$('pvdoreplace').onclick=async()=>{const kind=$('pvkind').value;
+  try{const res=await api('/api/prompts/replace',{kind,find:$('pvsearch').value,replace:$('pvreplace').value,ids:pvTicked()});
+    pvReplaced=res.changed.length?{kind,changed:res.changed}:pvReplaced;$('pvmsg').textContent='';setPrompts(res.prompts);renderPromptViewer()}
+  catch(e){say('pvmsg',e.message,1)}};
+$('pvkind').addEventListener('change',()=>{pvUnticked=new Set()});$('pvsearch').addEventListener('input',()=>{pvUnticked=new Set()});
+$('pvkind').onchange=$('pvsearch').oninput=()=>{if(pvEdit)pvEdit.draft=$('pvlist').querySelector('.pvedit')?.value??pvEdit.draft;renderPromptViewer()};
+$('pvlist').addEventListener('input',e=>{if(e.target.classList.contains('pvedit')){pvEdit.draft=e.target.value;fitPromptEdit(e.target)}});
+$('pvlist').addEventListener('change',e=>{const id=e.target.dataset.pvpick;if(!id)return;if(e.target.checked)pvUnticked.delete(id);else pvUnticked.add(id);renderReplaceBar()});
+$('pvlist').addEventListener('keydown',e=>{if(!e.target.classList.contains('pvedit'))return;
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();editPromptDone();$('pvlist').querySelector(`[data-pvedit="${CSS.escape(e.target.closest('[data-vid]').dataset.vid)}"]`)?.focus()}
+  else if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();savePromptEdit()}});
+$('pvlist').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+  try{
+    if(b.dataset.pvedit){const p=state.allPrompts.find(x=>x.id===b.dataset.pvedit);if(!p)return;
+      pvEdit={id:p.id,draft:p.text};$('pvmsg').textContent='';renderPromptViewer();const box=$('pvlist').querySelector('.pvedit');box.focus();box.setSelectionRange(box.value.length,box.value.length);return}
+    if(b.dataset.pvcancel){$('pvmsg').textContent='';editPromptDone();return}
+    if(b.dataset.pvsave){await savePromptEdit();return}
+    if(b.dataset.pvdel){const p=state.allPrompts.find(x=>x.id===b.dataset.pvdel);pvUndo=Core.undoEntry(p);if(pvEdit?.id===b.dataset.pvdel)pvEdit=null;
+      setPrompts(await api('/api/prompts/delete',{id:b.dataset.pvdel}));renderPromptViewer();return}
+    if(b.dataset.pvundoreplace){const d=pvReplaced;pvReplaced=null;$('pvmsg').textContent='';setPrompts(await api('/api/prompts/replace/undo',{changed:d.changed}));renderPromptViewer();return}
+    if(b.dataset.pvundo){const d=pvUndo;pvUndo=null;setPrompts(await api('/api/prompts/add',{text:d.text,model:d.model,kind:d.kind}));renderPromptViewer()}
+  }catch(err){say('pvmsg',err.message,1)}});
+$('favemark').onchange=async()=>{try{const r=await api('/api/options',{fave_mark:$('favemark').value});setServer({fave_mark:r.fave_mark});$('favemark').value=r.fave_mark;render(state.batches);say('favemarkmsg',t('Saved.'))}catch(e){say('favemarkmsg',e.message,1)}};
+$('dir').onchange=async()=>{try{const r=await api('/api/options',{download_dir:$('dir').value});$('dir').value=r.download_dir;
+  setServer({workspaces:{...state.server.workspaces,download_dir:r.download_dir}});renderWorkspaces();say('dirmsg',t('Saved.'))}catch(e){say('dirmsg',e.message,1)}};
+// ---- Workspaces: each has its own saved prompts, remixes, results and save location ----
+// Switching reloads the page, so every list shows the new workspace, and reopens Options at the control used.
+const reopenOptionsAt=id=>{try{sessionStorage.setItem('reopen-options',id)}catch{}location.reload()};
+function renderWorkspaces(){const v=Core.workspaceView(state.server.workspaces);if(!v)return;
+  $('openprompttransfer').disabled=v.options.length<2;
+  $('workspace').replaceChildren(...v.options.map(x=>new Option(x.name,x.id,false,x.selected)));
+  $('workspacename').value=v.name;$('removeworkspace').hidden=v.main;$('workspaceextra').hidden=v.main;
+  $('workspacefolder').value=v.folder;$('workspacesave').value=v.saveDir;$('workspacesave').placeholder=v.saveDefault;
+  const wt=$('workspacetheme');wt.replaceChildren(wt.options[0],...[...$('theme').options].map(o=>new Option(o.text,o.value)));wt.value=v.theme}
+// A workspace's colour theme applies when this browser first shows the page in that workspace after another one.
+function applyWorkspaceTheme(){const ws=state.server.workspaces,last=lsGet('theme-workspace','');
+  const theme=Core.workspaceThemeOnSwitch(ws,last);if(theme)window.MondocraftTheme.set(theme);if(ws?.active)lsSet('theme-workspace',ws.active)}
+const updateWorkspace=async(patch,reload)=>{try{const r=await api('/api/workspaces/update',{id:Core.workspaceView(state.server.workspaces).id,...patch});
+  if(reload)return reopenOptionsAt(reload);setServer({workspaces:r});renderWorkspaces();say('workspacemsg',t('Saved.'))
+}catch(e){renderWorkspaces();say('workspacemsg',e.message,1)}};
+$('workspace').onchange=async()=>{try{await api('/api/workspaces/select',{id:$('workspace').value});reopenOptionsAt('workspace')}catch(e){renderWorkspaces();say('workspacemsg',e.message,1)}};
+$('newworkspace').onclick=async()=>{try{await api('/api/workspaces/new',{});reopenOptionsAt('workspacename')}catch(e){say('workspacemsg',e.message,1)}};
+$('removeworkspace').onclick=async()=>{try{await api('/api/workspaces/remove',{id:Core.workspaceView(state.server.workspaces).id});reopenOptionsAt('workspace')}catch(e){say('workspacemsg',e.message,1)}};
+$('workspacename').onchange=()=>updateWorkspace({name:$('workspacename').value});
+$('workspacefolder').onchange=()=>updateWorkspace({folder:$('workspacefolder').value},'workspacefolder');
+$('workspacesave').onchange=()=>updateWorkspace({save_dir:$('workspacesave').value});
+$('exportworkspace').onclick=async()=>{say('workspacemsg','');$('exportworkspace').disabled=true;
+  try{const r=await api('/api/workspaces/export',{id:Core.workspaceView(state.server.workspaces).id,downloads:$('exportdownloads').checked});say('workspacemsg',t('Saved to {path}.',{path:r.path}))}
+  catch(e){say('workspacemsg',e.message,1)}finally{$('exportworkspace').disabled=false}};
+// Import: the system's file dialog picks the zip, then a small dialog sets the mode and folder. The server checks the
+// whole zip before writing anything; a new workspace becomes the active one, so the page reloads into it. Replace puts
+// the zip's files in place of the chosen workspace's; when that is the open one, its saved prompts and results reload
+// in place.
+const outsideWsImport=e=>{const r=$('wsimport').getBoundingClientRect();return e.target===$('wsimport')&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};
+let wsImportPressed=false;
+$('importworkspace').onclick=()=>{$('importworkspacefile').value='';$('importworkspacefile').click()};
+$('importworkspacefile').onchange=()=>{const f=$('importworkspacefile').files[0];if(!f)return;
+  $('wsimportfile').textContent=f.name;$('wsimportmode').value='new';$('wsimportfolder').value='';say('wsimportmsg','');
+  const v=Core.workspaceView(state.server.workspaces);
+  $('wsimporttarget').replaceChildren(...(v?v.options:[]).map(x=>new Option(x.name,x.id,false,x.selected)));wsImportMode();
+  $('wsimportok').disabled=false;$('wsimport').showModal();$('wsimportok').focus()};
+const wsImportMode=()=>{const replace=$('wsimportmode').value!=='new';$('wsimporttargetrow').hidden=!replace;$('wsimportfolderrow').hidden=replace};
+$('wsimportmode').onchange=wsImportMode;
+$('browsewsimportfolder').onclick=()=>browseFolder('wsimportfolder','browsewsimportfolder','wsimportmsg',t('Choose a prompt folder'));
+$('wsimportcancel').onclick=()=>$('wsimport').close();
+$('wsimport').addEventListener('pointerdown',e=>{wsImportPressed=outsideWsImport(e)});
+$('wsimport').addEventListener('click',e=>{if(wsImportPressed&&outsideWsImport(e))$('wsimport').close();wsImportPressed=false});
+$('wsimport').addEventListener('cancel',e=>{if(getComputedStyle($('folderpicker')).display!=='none'){e.preventDefault();folderPickerDone()}});
+$('wsimport').addEventListener('close',()=>{wsImportPressed=false;$('importworkspace').focus()});
+$('wsimportform').onsubmit=async e=>{e.preventDefault();const file=$('importworkspacefile').files[0];if(!file)return;
+  say('wsimportmsg','');$('wsimportok').disabled=true;let r,j;
+  const mode=$('wsimportmode').value,target=$('wsimporttarget').value;
+  const downloads=$('exportdownloads').checked?'1':'0',q=new URLSearchParams(mode==='new'?{mode,folder:$('wsimportfolder').value.trim(),downloads}:{mode,target,downloads});
+  try{r=await fetch('/api/workspaces/import?'+q,{method:'POST',body:file})}
+  catch{setLink(false);$('wsimportok').disabled=false;return say('wsimportmsg',t('The Mondocraft program is not running.'),1)}
+  setLink(true);j=await r.json().catch(()=>({}));$('wsimportok').disabled=false;
+  if(r.status===401&&j.pair){$('wsimport').close();return showPairing(j.language)}
+  if(!r.ok)return say('wsimportmsg',j.error||String(r.status),1);
+  if(mode==='update'){setServer({workspaces:j});renderWorkspaces();const d=j.imported;
+    say('wsimportmsg',t('Updated {name}.',{name:d.name})+' '+tn(d.added,'Added {n} prompt.','Added {n} prompts.')+' '+tn(d.skipped,'Skipped {n} prompt already saved in the destination.','Skipped {n} prompts already saved in the destination.'));
+    if(target===j.active&&(d.added||d.outputs)){try{setPrompts(await api('/api/prompts'))}catch(e){say('wsimportmsg',e.message,1)}poll()}return}
+  if(mode!=='new'){$('wsimport').close();setServer({workspaces:j});renderWorkspaces();say('workspacemsg',t('Replaced {name}.',{name:j.imported.name}));
+    if(target===j.active){try{setPrompts(await api('/api/prompts'))}catch(e){say('workspacemsg',e.message,1)}poll()}return}
+  try{sessionStorage.setItem('workspace-imported',JSON.stringify(j.imported))}catch{}
+  reopenOptionsAt('workspace')};
+$('workspacetheme').onchange=()=>{const theme=$('workspacetheme').value;if(theme)window.MondocraftTheme.set(theme);updateWorkspace({theme})};
+// ---- Options → Transfer prompts: selection is local; only a click on Copy or Move writes either catalog. ----
+let ptCatalog=[],ptSelected=new Set(),ptMatched=[],ptLoad=0,ptBusy=false,ptLoading=false;
+function renderPromptTransfer(){const focus=document.activeElement?.dataset.transferKey,r=Core.transferPromptRows(ptCatalog,$('ptsearch').value,[...ptSelected]);
+  const idle=!ptBusy&&!ptLoading,label=Core.transferActionText(ptSelected.size);
+  ptMatched=r.keys;$('ptlist').innerHTML=r.html;$('ptcount').textContent=r.count;
+  $('ptall').checked=r.all==='all';$('ptall').indeterminate=r.all==='some';$('ptall').disabled=!idle||!ptMatched.length;
+  $('ptcopy').textContent=label.copy;$('ptmove').textContent=label.move;
+  $('ptcopy').disabled=$('ptmove').disabled=!idle||!ptSelected.size||!$('ptdestination').value||$('ptsource').value===$('ptdestination').value;
+  for(const id of ['ptsource','ptdestination','ptsearch'])$(id).disabled=!idle;
+  $('ptlist').querySelectorAll('input').forEach(c=>{c.disabled=!idle;if(c.dataset.transferKey===focus)c.focus({preventScroll:true})})}
+function renderTransferDestination(){const v=Core.workspaceView(state.server.workspaces),old=$('ptdestination').value;
+  const options=v.options.filter(w=>w.id!==$('ptsource').value);
+  $('ptdestination').replaceChildren(...options.map(w=>new Option(w.name,w.id)));
+  if(options.some(w=>w.id===old))$('ptdestination').value=old}
+async function loadTransferCatalog(){const seq=++ptLoad;ptCatalog=[];ptSelected.clear();ptLoading=true;say('ptmsg','');renderPromptTransfer();
+  try{const list=await api('/api/workspaces/prompts?id='+encodeURIComponent($('ptsource').value));if(seq===ptLoad)ptCatalog=list;return true}
+  catch(e){if(seq===ptLoad)say('ptmsg',e.message,1);return false}finally{if(seq===ptLoad){ptLoading=false;renderPromptTransfer()}}}
+$('openprompttransfer').onclick=()=>{if(ptBusy)return;const v=Core.workspaceView(state.server.workspaces);
+  $('ptsource').replaceChildren(...v.options.map(w=>new Option(w.name,w.id,false,w.selected)));
+  renderTransferDestination();$('ptsearch').value='';$('prompttransfer').showModal();loadTransferCatalog()};
+$('ptsource').onchange=()=>{renderTransferDestination();loadTransferCatalog()};
+$('ptdestination').onchange=$('ptsearch').oninput=renderPromptTransfer;
+// A new selection starts the next transfer, so the last one's result line goes.
+const ptPicked=()=>{say('ptmsg','');renderPromptTransfer()};
+// The select-all checkbox covers the shown rows; selections hidden by the search stay as they are.
+$('ptall').onchange=()=>{const on=$('ptall').checked;ptMatched.forEach(k=>on?ptSelected.add(k):ptSelected.delete(k));ptPicked()};
+$('ptlist').onchange=e=>{const k=e.target.dataset.transferKey;if(k){if(e.target.checked)ptSelected.add(k);else ptSelected.delete(k);ptPicked()}};
+async function transferPrompts(mode){if(ptBusy||!ptSelected.size)return;
+  const body={source:$('ptsource').value,destination:$('ptdestination').value,mode,keys:[...ptSelected]};
+  ptBusy=true;say('ptmsg','');renderPromptTransfer();
+  let notice='',failed=false;
+  try{const r=await api('/api/workspaces/transfer',body);
+    const done=r.mode==='move'?tn(r.transferred,'Moved {n} prompt.','Moved {n} prompts.'):tn(r.transferred,'Copied {n} prompt.','Copied {n} prompts.');
+    notice=done+(r.skipped?' '+tn(r.skipped,'Skipped {n} prompt already saved in the destination.','Skipped {n} prompts already saved in the destination.'):'');
+  }catch(e){notice=e.message;failed=true}
+  // Refresh after failures too: a move whose source write failed still copied into the destination.
+  try{setPrompts(await api('/api/prompts'))}catch(e){notice+=' '+e.message;failed=true}
+  const loaded=await loadTransferCatalog();if(!loaded){notice+=' '+$('ptmsg').textContent;failed=true}
+  say('ptmsg',notice,failed);ptBusy=false;renderPromptTransfer();
+  // The action buttons are disabled with the selection cleared; keep keyboard focus inside the dialog.
+  if(!$('prompttransfer').contains(document.activeElement)||document.activeElement.disabled)$('ptclose').focus({preventScroll:true})}
+$('ptcopy').onclick=()=>transferPrompts('copy');
+$('ptmove').onclick=()=>transferPrompts('move');
+$('ptclose').onclick=()=>$('prompttransfer').close();
+const outsidePromptTransfer=e=>{const r=$('prompttransfer').getBoundingClientRect();return e.target===$('prompttransfer')&&(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)};
+let ptBackdropPressed=false;
+$('prompttransfer').addEventListener('pointerdown',e=>{ptBackdropPressed=outsidePromptTransfer(e)});
+$('prompttransfer').addEventListener('click',e=>{if(ptBackdropPressed&&outsidePromptTransfer(e))$('prompttransfer').close();ptBackdropPressed=false});
+$('prompttransfer').addEventListener('close',()=>{ptBackdropPressed=false;++ptLoad;ptLoading=false;if(!ptBusy){ptCatalog=[];ptSelected.clear();$('ptlist').innerHTML=''}});
+// ---- Backup and restore: one zip of the user's own files, optionally protected with a password (AES-256) ----
+// Restore sends the zip the browser's file dialog picked; the server checks all of it before changing any file.
+let backupMode='';
+const backupPassCheck=()=>{const p=$('backuppassword').value;$('backuppassok').disabled=!p||(backupMode==='backup'&&p!==$('backuppassword2').value)};
+function openBackupPass(mode,note){backupMode=mode;const b=mode==='backup';
+  $('backuppasstitle').textContent=b?t('Back up'):t('Restore');
+  $('backuppasstext').textContent=b?t('Protect the zip with a password, or save it without one.'):t('Enter the password of this backup.');
+  $('backuppassword').value=$('backuppassword2').value='';$('backuppassword2').hidden=$('backupnopass').hidden=!b;
+  $('backuppassword').autocomplete=b?'new-password':'current-password';
+  $('backuppassok').textContent=b?t('Save with password'):t('Restore');
+  say('backuppassmsg',note||'',1);backupPassCheck();$('backuppass').showModal();$('backuppassword').focus()}
+$('backuppassword').oninput=$('backuppassword2').oninput=backupPassCheck;
+$('backuppasscancel').onclick=()=>$('backuppass').close();
+$('backuppass').addEventListener('close',()=>{$('backuppassword').value=$('backuppassword2').value='';$(backupMode==='backup'?'makebackup':'restorebackup').focus()});
+$('backuppassform').onsubmit=()=>{const pw=$('backuppassword').value;if(backupMode==='backup')makeBackup(pw);else restoreBackup(pw)};
+$('backupnopass').onclick=()=>{$('backuppass').close();makeBackup('')};
+$('makebackup').onclick=()=>openBackupPass('backup');
+async function makeBackup(password){say('backupmsg','');$('makebackup').disabled=true;
+  try{const r=await api('/api/backup',password?{password}:{});say('backupmsg',t('Saved to {path}.',{path:r.path}))}
+  catch(e){say('backupmsg',e.message,1)}finally{$('makebackup').disabled=false}}
+$('restorebackup').onclick=()=>{$('restorefile').value='';$('restorefile').click()};
+$('restorefile').onchange=()=>{const f=$('restorefile').files[0];
+  if(f&&confirm(t('Restore {name}? Your current settings and saved prompts will be overwritten.',{name:f.name})))restoreBackup('')};
+async function restoreBackup(password){const file=$('restorefile').files[0];if(!file)return;say('backupmsg','');$('restorebackup').disabled=true;
+  let r,j;
+  try{r=await fetch('/api/backup/restore',{method:'POST',body:file,headers:password?{'X-Backup-Password':encodeURIComponent(password)}:{}})}
+  catch{setLink(false);$('restorebackup').disabled=false;return say('backupmsg',t('The Mondocraft program is not running.'),1)}
+  setLink(true);j=await r.json().catch(()=>({}));$('restorebackup').disabled=false;
+  if(r.status===401&&j.pair)return showPairing(j.language);
+  if(j.password)return openBackupPass('restore',j.password==='wrong'?t('Wrong password.'):'');
+  if(!r.ok)return say('backupmsg',j.error||String(r.status),1);
+  try{sessionStorage.setItem('backup-restored',JSON.stringify(j))}catch{}
+  reopenOptionsAt('restorebackup')}
+// ---- Browse: the server opens the system's folder dialog, since the browser cannot hand the page a folder path ----
+// On another device the dialog would open on the Mondocraft computer, so the page lists that computer's folders instead.
+const isLocal=()=>state.server.client?.local!==false;
+let folderPickerAt=null,folderTarget=null;
+async function showFolders(path){
+  try{const r=await api('/api/folders?path='+encodeURIComponent(path));folderPickerAt=r;
+    $('folderpickerpath').textContent=r.path;$('folderpickerup').disabled=!r.parent;$('folderpickermsg').textContent=r.folders.length?'':t('No folders inside.');
+    const list=$('folderpickerlist');list.replaceChildren(...r.folders.map(f=>{const li=document.createElement('li'),b=document.createElement('button');
+      b.type='button';b.textContent=f.name;b.onclick=()=>showFolders(f.path);li.append(b);return li}));list.scrollTop=0;
+  }catch(e){$('folderpickermsg').textContent=e.message}
+}
+function closeFolderPicker(){$('folderpicker').style.display='none';folderPickerAt=null}
+const folderPickerDone=()=>{closeFolderPicker();$(folderTarget?.button||'browsedir').focus()};
+$('folderpickerup').onclick=()=>{if(folderPickerAt&&folderPickerAt.parent)showFolders(folderPickerAt.parent)};
+$('folderpickercancel').onclick=folderPickerDone;
+$('folderpickeruse').onclick=()=>{if(!folderPickerAt)return;const f=folderTarget;$(f.input).value=folderPickerAt.path;folderPickerDone();$(f.input).onchange?.()};
+/** Browse for the folder in the `input` text box: the system's dialog here, the folder list on another device. */
+async function browseFolder(input,button,msg,title){const b=$(button);folderTarget={input,button};
+  if(!isLocal()){const host=$(input).closest('dialog[open]')||document.body;if($('folderpicker').parentElement!==host)host.append($('folderpicker'));
+    await showFolders($(input).value||$('dir').value);$('folderpickertitle').textContent=title;
+    if(folderPickerAt){$('folderpicker').style.display='flex';$('folderpickeruse').focus()}else say(msg,$('folderpickermsg').textContent,1);return}
+  b.disabled=true;
+  try{const r=await api('/api/browse-folder',{path:$(input).value||$('dir').value,title});
+    if(r.path){$(input).value=r.path;await $(input).onchange?.()}}
+  catch(e){say(msg,e.message,1)}finally{b.disabled=false}}
+$('browsedir').onclick=()=>browseFolder('dir','browsedir','dirmsg',t('Choose a download folder'));
+$('browseworkspacefolder').onclick=()=>browseFolder('workspacefolder','browseworkspacefolder','workspacemsg',t('Choose a prompt folder'));
+$('browseworkspacesave').onclick=()=>browseFolder('workspacesave','browseworkspacesave','workspacemsg',t('Choose a save location'));
+function renderPromptEncryption(){const e=state.server.prompt_encryption||{};$('encryptprompts').checked=!!e.on;
+  if(e.error)say('encryptpromptsmsg',e.error,1)}
+$('encryptprompts').onchange=async()=>{const on=$('encryptprompts').checked;try{
+  const r=await api('/api/options',{encrypt_prompts:on});setServer({prompt_encryption:r.prompt_encryption});renderPromptEncryption();
+  if(!r.prompt_encryption.error)say('encryptpromptsmsg',r.prompt_encryption.on?t('Prompt files are encrypted.'):t('Prompt files are plain text.'))
+}catch(e){$('encryptprompts').checked=!on;say('encryptpromptsmsg',e.message,1)}};
+function renderLanguage(){$('language').innerHTML=Core.languageOptionsHTML(state.server.language)}
+// A new language reloads the page, which reopens Options at this menu.
+$('language').onchange=async()=>{try{await api('/api/options',{language:$('language').value});
+  try{sessionStorage.setItem('reopen-options','1')}catch{}location.reload()
+}catch(e){renderLanguage();say('languagemsg',e.message,1)}};
+function renderCurrency(){$('currency').innerHTML=Core.currencyOptionsHTML(state.server.currency);$('currency').dataset.tooltip=Core.currencyNote(state.server)}
+$('currency').onchange=async()=>{const code=$('currency').value;try{
+  const r=await api('/api/options',{currency:code});setServer({currency:{...r.currency,system:systemCurrency}});renderCurrency();
+  renderCheaper();renderCredits();updateCost();refreshBalance(true);say('currencymsg',t('Saved.'))
+}catch(e){renderCurrency();say('currencymsg',e.message,1)}};
+$('maxgenerations').onchange=async()=>{try{const n=Core.maxGenerations($('maxgenerations').value);
+  if(n.error)throw new Error(n.error);
+  const r=await api('/api/options',{max_generations:n.value});setServer({max_generations:r.max_generations});$('maxgenerations').value=r.max_generations;applyModel();say('maxgenerationsmsg',t('Saved.'))}catch(e){say('maxgenerationsmsg',e.message,1)}};
+const keyCall=(path,body)=>async()=>{try{const r=await api(path,body());setServer({key:r.key,remembered:r.remembered});renderKey();refreshProviders();
+  cancel('price');patchIn('price',{cache:{},pendingKey:null,request:state.price.request+1});updateCost();
+  refreshBalance(true);refreshDiscounts();
+  $('apikey').value='';$('pass').value='';say('keymsg',t('Done.'))}catch(e){say('keymsg',e.message,1)}};
+$('keysave').onclick=keyCall('/api/key/save',()=>({key:$('apikey').value,passphrase:$('pass').value,remember:$('remember').checked}));
+$('keyunlock').onclick=keyCall('/api/key/unlock',()=>({passphrase:$('pass').value,remember:$('remember').checked}));
+$('keyunremember').onclick=keyCall('/api/key/unremember',()=>({}));
+$('keyforget').onclick=keyCall('/api/key/forget',()=>({}));
+// ---- developer mode (Options → Developer mode) ----
+const pageErrors=[],loggedErrors=new Set();   // the latest page errors (for Copy debug info); errors already logged
+function renderDevMode(){const on=!!state.server.dev_mode;$('devmode').checked=on;$('devrow').hidden=!on;if(!on){closeDevNote();setPromptsHidden(false)}}
+/** Developer mode's lower-left button hides the prompt text on the page for a screenshot, and shows it again. */
+function setPromptsHidden(on){document.body.classList.toggle('hideprompts',on);const b=$('hideprompts');b.setAttribute('aria-pressed',String(on));b.textContent=on?t('Show prompts'):t('Hide prompts')}
+$('hideprompts').onclick=()=>setPromptsHidden(!document.body.classList.contains('hideprompts'));
+$('devmode').onchange=async()=>{try{const r=await api('/api/options',{dev_mode:$('devmode').checked});setServer({dev_mode:r.dev_mode});renderDevMode();say('devmsg',t('Saved.'))}
+  catch(e){$('devmode').checked=!!state.server.dev_mode;say('devmsg',e.message,1)}};
+/** The dialogs and menus open over the main panel, by name. */
+function openNow(){
+  return [['modal','Options'],['plist','Saved prompts list'],['modelupdates','New models dialog'],['discchanges','Price changes dialog'],['framepicker','Frame picker'],
+    ['folderpicker','Folder picker'],['backuppass','Backup password dialog'],['wsimport','Workspace import dialog'],['promptviewer','Saved prompts viewer'],['prompttransfer','Prompt transfer dialog'],['viewer3d','3D viewer'],['lb','Image viewer'],['pairing','Pairing dialog']].filter(([id])=>getComputedStyle($(id)).display!=='none').map(([,n])=>n).join(', ')}
+/** What a note says about the clicked element. Elements that show prompts (Core.DEV_PRIVATE) give no text. */
+function devTarget(el){
+  const priv=!!el.closest(Core.DEV_PRIVATE)||!!el.querySelector(Core.DEV_PRIVATE),chain=[],ids=[],data=new Set();
+  for(let x=el;x&&x!==document.documentElement;x=x.parentElement){
+    const sib=x.parentElement?[...x.parentElement.children].filter(c=>c.tagName===x.tagName):[x];
+    chain.push({tag:x.tagName,id:x.id,nth:sib.indexOf(x)+1,of:sib.length});
+    if(x.id)ids.push(x.id);
+    if(chain.length<=4)for(const a of x.getAttributeNames())if(a.startsWith('data-'))data.add(a.slice(5));
+  }
+  let handler='';
+  for(let x=el;x&&!handler;x=x.parentElement)for(const on of ['onclick','onchange','oninput','onsubmit','onkeydown','onpointerdown'])
+    if(typeof x[on]==='function'){handler=`${x.id?'#'+x.id:x.tagName.toLowerCase()}.${on} = ${String(x[on]).slice(0,120)}`;break}
+  const forLabel=el.id?document.querySelector(`label[for="${CSS.escape(el.id)}"]`):null;
+  const label=priv?'':String(el.getAttribute('aria-label')||forLabel?.textContent||el.closest('label')?.textContent||el.innerText||el.getAttribute('data-tooltip')||el.getAttribute('placeholder')||'').replace(/\s+/g,' ').trim().slice(0,80);
+  return {tag:el.tagName,id:el.id,classes:[...el.classList],label,path:Core.devCssPath(chain),ids,data:[...data],handler};
+}
+let devNoteAt=null;   // {target, page} while the note box is open
+function openDevNote(el,x,y){
+  devNoteAt={target:devTarget(el),page:Core.devPage(state.server,readForm(),openNow())};
+  // A native modal puts every note above the current dialog and keeps its fields focusable.
+  const b=$('devnote');cancel('devnote');b.hidden=false;if(!b.open)b.showModal();$('devnotetext').value='';$('devnotemsg').textContent='';
+  $('devnotetarget').textContent=devNoteAt.target.path+(devNoteAt.target.label?' · '+devNoteAt.target.label:'');
+  b.style.left=Math.max(8,Math.min(x,innerWidth-b.offsetWidth-8))+'px';b.style.top=Math.max(8,Math.min(y+12,innerHeight-b.offsetHeight-8))+'px';
+  $('devnotetext').focus();
+}
+function closeDevNote(){cancel('devnote');$('devnote').close();$('devnote').hidden=true;devNoteAt=null}
+// Ctrl+Shift+Alt+click opens the note box; the click goes to the box, not to the control under it.
+const devChord=e=>!!state.server.dev_mode&&e.ctrlKey&&e.shiftKey&&e.altKey;
+for(const type of ['pointerdown','mousedown','pointerup','mouseup','click','dblclick','auxclick'])
+  window.addEventListener(type,e=>{if(!devChord(e)||e.target.closest?.('#devnote'))return;e.preventDefault();e.stopPropagation();
+    if(type==='click')openDevNote(e.target,e.clientX,e.clientY)},true);
+window.addEventListener('keydown',e=>{if($('devnote').hidden)return;
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeDevNote()}
+  else if(e.key==='Enter'&&!e.shiftKey&&e.target===$('devnotetext')){e.preventDefault();$('devnoteform').requestSubmit()}},true);
+$('devnote').addEventListener('cancel',e=>{e.preventDefault();closeDevNote()});
+$('devnoteform').onsubmit=async e=>{e.preventDefault();if(!devNoteAt)return;
+  try{await api('/api/dev/note',{note:$('devnotetext').value,...devNoteAt});say('devnotemsg',t('✓ Added'));later('devnote',closeDevNote,700)}
+  catch(err){say('devnotemsg',err.message,1)}};
+$('devnotecancel').onclick=closeDevNote;
+/** Keep a page error for Copy debug info and, in developer mode, write it to the program's log once. */
+function pageError(message,source,line,column,stack){
+  const text=String(message)+(source?` at ${source}:${line}:${column}`:'');
+  pageErrors.push(text);if(pageErrors.length>5)pageErrors.shift();
+  if(!state.server.dev_mode||loggedErrors.has(text)||loggedErrors.size>=50)return;loggedErrors.add(text);
+  fetch('/api/dev/error',{method:'POST',body:JSON.stringify({message:String(message),source,line,column,stack})}).catch(()=>{});
+}
+window.addEventListener('error',e=>pageError(e.message,e.filename,e.lineno,e.colno,e.error?.stack||''));
+window.addEventListener('unhandledrejection',e=>{const r=e.reason;pageError('Unhandled rejection: '+(r?.message||String(r)),'','','',r?.stack||'')});
+$('copydebug').onclick=async e=>{const b=e.currentTarget;
+  const text=Core.debugInfoText(state.server,readForm(),{version:$('version').textContent.replace(/^\s*Mondocraft\s*/,'').trim(),userAgent:navigator.userAgent,
+    viewport:`${innerWidth}×${innerHeight} at ${devicePixelRatio}x`,offline:document.body.classList.contains('offline'),local:!!state.server.client?.local,
+    open:openNow(),currency:Core.chosenCurrency(state.server.currency),refs:state.refs,aspects:state.aspects,errors:pageErrors});
+  b.textContent=await copyText(text)?t('✓ Copied'):t('Copy failed');restoreLabel(b,t('⎘ Copy debug info'),1200)};
+// ---- Options → Network access (this computer only) ----
+function renderNetwork(net){
+  const v=Core.networkView(net);
+  $('lanaccess').checked=v.on;
+  $('lanwindows').hidden=!v.windows;if(v.windows){$('lanwindowstext').textContent=v.windows.text;$('lanwindowsbtn').hidden=!v.windows.button}
+  $('lanpair').hidden=!v.ready;
+  if(v.ready){$('lanqr').innerHTML=net.qr;$('lanurl').textContent=net.url;$('lancode').textContent=net.code}
+  $('landevices').innerHTML=Core.devicesHTML(v.devices);
+  if(v.note)say('lanmsg',v.note,1);else if($('lanmsg').style.color!=='var(--ok)')$('lanmsg').textContent='';
+}
+// While Options is open with Network access on, the code and device list follow pairings made on other devices.
+async function refreshNetwork(refresh){
+  if(!isLocal())return;
+  try{const net=await api('/api/network'+(refresh?'?refresh=1':''));renderNetwork(net);
+    if(net.on&&$('modal').style.display==='flex')later('network',()=>refreshNetwork(false),3000)}catch{}
+}
+const networkCall=(path,body,busy)=>async()=>{if(busy)busy.disabled=true;try{renderNetwork(await api(path,body()))}catch(e){say('lanmsg',e.message,1)}finally{if(busy)busy.disabled=false}};
+$('lanaccess').onchange=async()=>{const on=$('lanaccess').checked;$('lanaccess').disabled=true;
+  try{const net=await api('/api/network',{on});renderNetwork(net);say('lanmsg',on?t('Network access is on.'):t('Network access is off.'));if(on)later('network',()=>refreshNetwork(false),3000)}
+  catch(e){$('lanaccess').checked=!on;say('lanmsg',e.message,1)}finally{$('lanaccess').disabled=false}};
+$('lannewcode').onclick=networkCall('/api/network/code',()=>({}));
+$('lanwindowsbtn').onclick=networkCall('/api/network/windows',()=>({}),$('lanwindowsbtn'));
+$('landevices').addEventListener('click',e=>{const id=e.target.closest('[data-remove-device]')?.dataset.removeDevice;if(id)networkCall('/api/network/remove',()=>({id}))()});
+// ---- pairing: another device enters the code once; its cookie keeps it paired ----
+let pairingShown=false;
+async function showPairing(language){
+  if(pairingShown)return;pairingShown=true;
+  try{await applyLanguage(language||{choice:'auto',choices:[]})}catch{}
+  document.body.style.visibility='';
+  $('pairing').style.display='flex';$('paircode').focus();
+}
+$('pairform').onsubmit=async e=>{e.preventDefault();$('pairbtn').disabled=true;
+  try{const r=await fetch('/api/pair',{method:'POST',body:JSON.stringify({code:$('paircode').value})});
+    if(r.ok)return location.reload();
+    $('paircode').value='';say('pairmsg',t('That code does not match. Enter the code shown now in Options on the Mondocraft computer.'),1)}
+  catch{say('pairmsg',t('The Mondocraft program is not running.'),1)}finally{$('pairbtn').disabled=false}};
+// The QR code opens /?pair=CODE: pair at once, then take the code out of the address.
+async function start(){
+  const code=new URLSearchParams(location.search).get('pair');let wrong=false;
+  if(code!==null){history.replaceState(null,'',location.pathname);
+    try{wrong=!(await fetch('/api/pair',{method:'POST',body:JSON.stringify({code})})).ok}catch{}}
+  try{await init()}catch(e){if(pairingShown&&wrong)say('pairmsg',t('That code does not match. Enter the code shown now in Options on the Mondocraft computer.'),1);throw e}
+}
+start().catch(()=>{document.body.style.visibility=''});
+</script>
+</body>
+</html>

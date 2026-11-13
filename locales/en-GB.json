@@ -1,0 +1,14 @@
+{
+ "_meta": {
+  "name": "English (UK)",
+  "english": "English (UK)"
+ },
+ "Add prompt to catalog": "Add prompt to catalogue",
+ "Add to catalog": "Add to catalogue",
+ "Added to the image prompt catalog.": "Added to the image prompt catalogue.",
+ "Added to the video prompt catalog.": "Added to the video prompt catalogue.",
+ "Adds the prompt to the image or video prompt catalog without generating.": "Adds the prompt to the image or video prompt catalogue without generating.",
+ "Output color space": "Output colour space",
+ "Prompt catalog": "Prompt catalogue",
+ "These models were added to your providers' API catalogs. Ask your agent to add any you want in Mondocraft.": "These models were added to your providers' API catalogues. Ask your agent to add any you want in Mondocraft."
+}

@@ -1,0 +1,170 @@
+"""Offline checks: python -m unittest discover -s tests -p test_windows_package.py."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import unittest
+from unittest.mock import Mock, patch
+
+import windows_runtime as launcher
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('build_windows', ROOT / 'tools/build_windows.py')
+builder = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(builder)
+
+
+class LauncherTests(unittest.TestCase):
+    def test_port_precedence_and_bounds_without_writes(self):
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(os.environ, {}, clear=True):
+            root = Path(temporary)
+            self.assertEqual(launcher.configured_port(root), 8765)
+            config = root / 'config.json'
+            config.write_text('{"listen_port": 9123}')
+            before = config.stat().st_mtime_ns
+            self.assertEqual(launcher.configured_port(root), 9123)
+            with patch.dict(os.environ, {'PORT': '9234'}):
+                self.assertEqual(launcher.configured_port(root), 9234)
+                self.assertEqual(launcher.configured_port(root, 9345), 9345)
+            self.assertEqual(config.stat().st_mtime_ns, before)
+            for bad in (0, 65536, 'broken'):
+                with self.assertRaises(ValueError):
+                    launcher.port_number(bad)
+
+    def test_existing_instance_opens_browser_without_starting_server(self):
+        lock, server = Mock(existing=True), Mock()
+        with patch.object(launcher, 'ready', return_value=True), patch.object(launcher.webbrowser, 'open') as opened:
+            self.assertEqual(launcher.launch(Path('app'), 8765, server, lambda root: lock), 0)
+        server.assert_not_called()
+        opened.assert_called_once_with('http://127.0.0.1:8765')
+        lock.close.assert_called_once()
+
+    def test_unrelated_listener_is_never_used_or_killed(self):
+        lock, server = Mock(existing=False), Mock()
+        with patch.object(launcher, 'ready', return_value=False), patch.object(launcher, 'occupied', return_value=True), patch.object(launcher.webbrowser, 'open') as opened:
+            with self.assertRaisesRegex(RuntimeError, 'another program'):
+                launcher.launch(Path('app'), 8765, server, lambda root: lock)
+        server.assert_not_called()
+        opened.assert_not_called()
+        lock.close.assert_called_once()
+
+    def test_new_instance_starts_once_and_opens_after_readiness(self):
+        lock = Mock(existing=False)
+        started = threading.Event()
+        browser_open = threading.Event()
+        def server(port):
+            self.assertEqual(port, 9123)
+            started.set()
+            self.assertTrue(browser_open.wait(3))
+        def open_browser(url):
+            self.assertTrue(started.is_set())
+            self.assertEqual(url, 'http://127.0.0.1:9123')
+            browser_open.set()
+        with patch.object(launcher, 'ready', side_effect=lambda port: started.is_set()), patch.object(launcher, 'occupied', return_value=False), patch.object(launcher.webbrowser, 'open', side_effect=open_browser):
+            self.assertEqual(launcher.launch(Path('app'), 9123, server, lambda root: lock), 0)
+        lock.close.assert_called_once()
+
+    def test_concurrent_start_waits_instead_of_starting_twice(self):
+        lock, server = Mock(existing=True), Mock()
+        with patch.object(launcher, 'ready', return_value=False), patch.object(launcher, 'wait_and_open', return_value=True):
+            self.assertEqual(launcher.launch(Path('app'), 8765, server, lambda root: lock), 0)
+        server.assert_not_called()
+        lock.close.assert_called_once()
+
+    def test_failed_start_releases_mutex(self):
+        lock = Mock(existing=False)
+        with patch.object(launcher, 'ready', return_value=False), patch.object(launcher, 'occupied', return_value=False):
+            with self.assertRaisesRegex(RuntimeError, 'failed'):
+                launcher.launch(Path('app'), 8765, Mock(side_effect=RuntimeError('failed')), lambda root: lock)
+        lock.close.assert_called_once()
+
+    def test_readiness_requires_mondocraft_json_and_no_proxy(self):
+        response = Mock(status=200, headers={'Server': 'mondocraft Python/3.10'})
+        response.read.return_value = b'[]'
+        response.__enter__ = Mock(return_value=response)
+        response.__exit__ = Mock(return_value=False)
+        opener = Mock()
+        opener.open.return_value = response
+        with patch.object(launcher.urllib.request, 'build_opener', return_value=opener) as factory:
+            self.assertTrue(launcher.ready(8765))
+            self.assertEqual(factory.call_args.args[0].proxies, {})
+            response.headers['Server'] = 'another-app'
+            self.assertFalse(launcher.ready(8765))
+            response.headers['Server'] = 'mondocraft Python/3.10'
+            response.read.return_value = b'<html>Error</html>'
+            self.assertFalse(launcher.ready(8765))
+
+
+class PackageTests(unittest.TestCase):
+    def payload(self, folder):
+        for name in builder.RUNTIME_DATA:
+            target = folder / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text('fixture')
+        (folder / 'locales').mkdir()
+        for index in range(56):
+            (folder / 'locales' / f'{index}.json').write_text('{}')
+
+    def test_payload_manifest_and_private_file_refusal(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            self.payload(folder)
+            manifest = builder.audit_payload(folder)
+            self.assertEqual(manifest['VERSION'], builder.sha256(folder / 'VERSION'))
+            (folder / 'config.json').write_text('{}')
+            with self.assertRaisesRegex(ValueError, 'Private'):
+                builder.audit_payload(folder)
+
+    def test_missing_viewer_and_language_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            self.payload(folder)
+            (folder / 'locales/0.json').unlink()
+            with self.assertRaisesRegex(ValueError, 'language'):
+                builder.audit_payload(folder)
+            (folder / 'viewer3d.html').unlink()
+            with self.assertRaisesRegex(ValueError, 'viewer3d'):
+                builder.audit_payload(folder)
+
+    def test_capacity_checks_stay_unreachable_and_folder_choice_remains(self):
+        source = (ROOT / 'packaging/windows/Mondocraft.iss').read_text()
+        active = '\n'.join(line for line in source.splitlines() if not line.lstrip().startswith((';', '{')))
+        self.assertIn('DisableDirPage=yes', active)
+        self.assertNotIn('[Components]', active)
+        self.assertIn('CreateInputDirPage(', active)
+        self.assertIn('WizardForm.DirEdit.Text := Folder', active)
+        for forbidden in ('GetSpaceOnDisk(', 'GetSpaceOnDisk64(', 'GetLogicalDrives(', 'GetDiskFreeSpace'):
+            self.assertNotIn(forbidden, active)
+        self.assertIn('MB_YESNO or MB_DEFBUTTON2', active)
+        self.assertIn('if not UninstallSilent then', active)
+        self.assertIn('not DeleteWork', active)
+        self.assertIn("CompareText(FindRec.Name, 'prompts.key')", active)
+
+    def test_icons_have_distinct_multi_size_images(self):
+        import struct
+        icons = []
+        for name in ('app.ico', 'installer.ico'):
+            data = (ROOT / 'packaging/windows' / name).read_bytes()
+            reserved, kind, count = struct.unpack_from('<HHH', data)
+            self.assertEqual((reserved, kind), (0, 1))
+            self.assertEqual(count, 6)
+            icons.append(data)
+        self.assertNotEqual(*icons)
+
+    def test_goose_artwork_is_used_on_wizard_pages_as_well_as_file_icon(self):
+        import struct
+        source = (ROOT / 'packaging/windows/Mondocraft.iss').read_text()
+        self.assertIn('SetupIconFile=installer.ico', source)
+        self.assertIn('WizardImageFile=wizard.bmp,wizard-2x.bmp', source)
+        self.assertIn('WizardSmallImageFile=wizard-small.bmp,wizard-small-2x.bmp', source)
+        for name, dimensions in (('wizard.bmp', (164, 314)), ('wizard-2x.bmp', (328, 628)),
+                                 ('wizard-small.bmp', (58, 58)), ('wizard-small-2x.bmp', (116, 116))):
+            data = (ROOT / 'packaging/windows' / name).read_bytes()
+            self.assertEqual(data[:2], b'BM')
+            self.assertEqual(struct.unpack_from('<ii', data, 18), dimensions)
+
+
+if __name__ == '__main__':
+    unittest.main()
