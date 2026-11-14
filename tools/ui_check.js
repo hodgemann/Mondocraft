@@ -3,6 +3,7 @@
 
 Usage (from the project root):
     node tools/ui_check.js                 # model/mode checks
+    node tools/ui_check.js --https        # real synthetic TLS/pairing/recovery (isolated copy only)
     node tools/ui_check.js --offline       # also stop and restart the server to check the offline dimming
     node tools/ui_check.js --only-viewer   # just the result viewer and full-screen Enter checks
     node tools/ui_check.js --only-transfer # just the workspace prompt transfer dialog
@@ -25,6 +26,7 @@ Prints JSON per model/mode and exits 1 on page errors or failed checks.
 
 The pass/fail rules are pure functions (the *Failures functions); the browser, server and files are handled in main().
 */
+// --only-api-urls checks Options custom API validation and mock saves alone.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -53,8 +55,8 @@ const CASES = [
 const optionValue = (args, flag) => args.includes(flag) ? args[args.indexOf(flag) + 1] : null;
 const parseArgs = (args, env) => {
   const port = +(env.PORT || 8799);
-  return { port, url: `http://127.0.0.1:${port}/`, offline: args.includes('--offline'), onlyModels: args.includes('--only-models'), onlyViewer: args.includes('--only-viewer'), onlyTransfer: args.includes('--only-transfer'), only3d: args.includes('--only-3d'), extended3d: args.includes('--3d-extended'),
-    onlyWorkspaceImport: args.includes('--only-workspace-import'), onlyThemes: args.includes('--only-themes'), shotDir: optionValue(args, '--shot'), dumpFile: optionValue(args, '--dump') };
+  return { https: args.includes('--https'), port, url: `http://127.0.0.1:${port}/`, offline: args.includes('--offline'), onlyModels: args.includes('--only-models'), onlyViewer: args.includes('--only-viewer'), onlyTransfer: args.includes('--only-transfer'), only3d: args.includes('--only-3d'), extended3d: args.includes('--3d-extended'),
+    onlyWorkspaceImport: args.includes('--only-workspace-import'), onlyThemes: args.includes('--only-themes'), onlyApiUrls: args.includes('--only-api-urls'), shotDir: optionValue(args, '--shot'), dumpFile: optionValue(args, '--dump') };
 };
 const caseFailures = report => Object.entries(report).flatMap(([key, r]) =>
   typeof r === 'string' ? [`${key}: ${r}`] : r.modes && r.mode && !r.modes.includes(r.mode) ? [`${key}: mode not offered`] : []);
@@ -813,6 +815,84 @@ async function reportOptionsSections(page, shotDir) {
   return failures;
 }
 
+// Exercise real save-time URL validation through the Options controls, using
+// synthetic credentials and an unrecognized localhost endpoint (no provider calls).
+async function reportApiUrls(page) {
+  const failures = await page.evaluate(async () => {
+    const $ = id => document.getElementById(id), failures = [];
+    const original = (await api('/api/state')).advanced;
+    let added;
+    try {
+      openOptions();
+      $('options-providers').open = true;
+      $('api_name').value = 'URL guard fixture';
+      $('api_key').value = 'placeholder-key';
+      $('api_url').value = 'https://[::ffff:169.254.169.254]';
+      await $('api_add').onclick();
+      if (!$('api_msg').textContent.includes('link-local')) failures.push('API URL: connection refusal was not displayed');
+      if ((await api('/api/state')).api_connections.some(x => x.name === 'URL guard fixture'))
+        failures.push('API URL: refused connection was saved');
+      $('api_url').value = 'http://localhost:9/fixture/';
+      await $('api_add').onclick();
+      added = (await api('/api/state')).api_connections.find(x => x.name === 'URL guard fixture');
+      if (added?.base_url !== 'http://localhost:9/fixture' || $('api_url').value || $('api_key').value)
+        failures.push('API URL: mock connection did not save and clear its fields');
+      const field = () => document.querySelector('[data-provider="wavespeed"][data-provider-option="base_url"]');
+      $('advanced').open = true;
+      field().value = 'https://169.254.169.254';
+      await $('saveadvanced').onclick();
+      if (!$('advancedmsg').textContent.includes('link-local')) failures.push('API URL: advanced refusal was not displayed');
+      if ((await api('/api/state')).advanced.providers.wavespeed.values.base_url !== original.providers.wavespeed.values.base_url)
+        failures.push('API URL: refused advanced address changed settings');
+      field().value = 'http://localhost:9/fixture/';
+      await $('saveadvanced').onclick();
+      if ((await api('/api/state')).advanced.providers.wavespeed.values.base_url !== 'http://localhost:9/fixture')
+        failures.push('API URL: advanced mock address did not save');
+    } finally {
+      if (added) await api('/api/connections/delete', {id: added.id});
+      const providers = Object.fromEntries(Object.entries(original.providers).map(([name, spec]) => [name, spec.values]));
+      await api('/api/options', {advanced: {listen_port: original.listen_port, providers}});
+      setServer(await api('/api/state'));
+      renderAdvanced(); renderConnections();
+      $('api_name').value = ''; $('api_url').value = ''; $('api_key').value = '';
+      $('api_msg').textContent = ''; $('advancedmsg').textContent = '';
+      $('close').click();
+    }
+    return failures;
+  });
+  const strings = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales/de.json'), 'utf8'));
+  const keys = [
+    'API addresses cannot use link-local or ambiguous numeric hosts.',
+    'Invalid outbound HTTP address.',
+    'Outbound HTTP cannot connect to cloud metadata addresses.',
+    'Outbound HTTP cannot connect to link-local, unspecified, multicast or broadcast addresses.',
+    'Outbound HTTP destination has no addresses.',
+    'Invalid outbound HTTP address family.',
+    'Outbound HTTPS redirects cannot downgrade to HTTP.',
+    'Authenticated or body-bearing HTTP requests cannot redirect to another origin.'
+  ];
+  let message;
+  const routeError = route => route.fulfill({status: 400, contentType: 'application/json', body: JSON.stringify({error: message})});
+  await page.route('**/api/options', routeError);
+  try {
+    await page.evaluate(strings => { Core.setLanguage('de', strings); openOptions(); }, strings);
+    for (const key of keys) {
+      for (const prefix of ['', 'Network error reaching https://example.invalid:8443/path?q=1: ']) {
+        message = prefix + key;
+        const actual = await page.evaluate(async () => {
+          await document.getElementById('saveadvanced').onclick();
+          return document.getElementById('advancedmsg').textContent;
+        });
+        if (actual !== prefix + strings[key]) failures.push(`API URL: untranslated refusal ${message}: ${actual}`);
+      }
+    }
+  } finally {
+    await page.unroute('**/api/options', routeError);
+    await page.evaluate(() => { Core.setLanguage('en-US'); document.getElementById('advancedmsg').textContent = ''; document.getElementById('close').click(); });
+  }
+  return failures;
+}
+
 // Options → Download folder → Browse: the page asks the server for the system's folder dialog with the field's folder,
 // fills the field with the answer and saves it. The answer is faked here, so no dialog opens and config.json is left alone.
 function browseFailures(b) {
@@ -992,16 +1072,17 @@ function backupFailures(b) {
   if (b.restoreTitle !== 'Restore' || b.restoreRepeatShown || b.restoreNoPassShown) f.push('Backup: the restore password dialog shows backup controls');
   if (b.restoreHeader !== 'pw%C3%A92') f.push(`Backup: restore sent the password header ${b.restoreHeader}`);
   if (b.wrongMsg !== 'Wrong password.') f.push(`Backup: a wrong password reads ${b.wrongMsg}`);
+  for (const e of b.archiveErrors || []) if (e.actual !== e.expected) f.push(`Backup: untranslated archive error ${e.message}: ${e.actual}`);
   if (b.buttonHeight !== b.browseHeight) f.push(`Backup: the buttons are ${b.buttonHeight}px high, Browse ${b.browseHeight}px`);
   return f;
 }
 async function reportBackup(page) {
-  const posts = [], headers = [];
+  const posts = [], headers = []; let archiveError = null;
   await page.route('**/api/backup', route => { posts.push(JSON.parse(route.request().postData()));
     route.fulfill({ contentType: 'application/json', body: JSON.stringify({ path: '/picked/mondocraft-backup.zip' }) }); });
   await page.route('**/api/backup/restore', route => { const h = route.request().headers()['x-backup-password'];
     headers.push(h); route.fulfill({ status: 400, contentType: 'application/json',
-      body: JSON.stringify({ error: 'x', password: h ? 'wrong' : 'needed' }) }); });
+      body: JSON.stringify(archiveError ? {error: archiveError} : { error: 'x', password: h ? 'wrong' : 'needed' }) }); });
   const $ = (id, js) => page.evaluate(([id, js]) => { const el = document.getElementById(id); return new Function('el', 'return ' + js)(el); }, [id, js]);
   await page.evaluate(() => document.getElementById('gear').click());
   await page.click('#makebackup');
@@ -1029,6 +1110,23 @@ async function reportBackup(page) {
   r.restoreHeader = headers[1]; r.wrongMsg = await $('backuppassmsg', 'el.textContent');
   await page.click('#backuppasscancel');
   r.buttonHeight = await $('makebackup', 'el.offsetHeight'); r.browseHeight = await $('browsedir', 'el.offsetHeight');
+  const strings = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales/de.json'), 'utf8'));
+  r.archiveErrors = [];
+  await page.evaluate(strings => Core.setLanguage('de', strings), strings);
+  try {
+    for (const message of ['Another archive restore or import is running. Try again when it finishes.',
+      'The archive could not be staged: Disk full: /picked/archive.zip.',
+      'Invalid JSON.', 'Incomplete JSON.', 'Invalid JSON value.', 'Invalid JSON number.',
+      'Invalid JSON object key.', 'Extra JSON data.']) {
+      archiveError = message;
+      await page.evaluate(() => restoreBackup(''));
+      const expected = message.startsWith('The archive could not be staged: ')
+        ? strings['The archive could not be staged: {error}.'].replace('{error}', 'Disk full: /picked/archive.zip') : strings[message];
+      const actual = await page.textContent('#backupmsg');
+      r.archiveErrors.push({ message, expected, actual });
+    }
+  } finally { await page.evaluate(() => Core.setLanguage('en-US')); }
+
   await page.evaluate(() => { document.getElementById('backupmsg').textContent = ''; document.getElementById('close').click(); });
   await page.unroute('**/api/backup'); await page.unroute('**/api/backup/restore');
   return r;
@@ -1108,6 +1206,30 @@ async function reportWorkspaceImport(cfg, browser) {
     await page.click('#wsimportok');
     await page.waitForFunction(() => document.getElementById('wsimportmsg').textContent);
     r.error = await page.textContent('#wsimportmsg'); r.openAfterError = await page.evaluate(() => document.getElementById('wsimport').open);
+    // Exercise the upload response path in a translated locale, without importing anything.
+    let archiveError;
+    const errorRoute = route => route.fulfill({ status: 400, json: { error: archiveError } });
+    const strings = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales/de.json'), 'utf8'));
+    await page.route('**/api/workspaces/import?*', errorRoute);
+    await page.evaluate(strings => Core.setLanguage('de', strings), strings);
+    r.archiveErrors = [];
+    try {
+      for (const message of ['Another archive restore or import is running. Try again when it finishes.',
+        'The archive could not be staged: Disk full: /picked/archive.zip.',
+        'Invalid JSON.', 'Incomplete JSON.', 'Invalid JSON value.', 'Invalid JSON number.',
+        'Invalid JSON object key.', 'Extra JSON data.']) {
+        archiveError = message;
+        const expected = message.startsWith('The archive could not be staged: ')
+          ? strings['The archive could not be staged: {error}.'].replace('{error}', 'Disk full: /picked/archive.zip') : strings[message];
+        await page.click('#wsimportok');
+        await page.waitForFunction(expected => document.getElementById('wsimportmsg').textContent === expected, expected);
+        r.archiveErrors.push(await page.textContent('#wsimportmsg'));
+      }
+    } finally {
+      await page.unroute('**/api/workspaces/import?*', errorRoute);
+      await page.evaluate(() => Core.setLanguage('en-US'));
+    }
+
     const box = await page.locator('#wsimport').boundingBox(), inside = { x: box.x + 3, y: box.y + 3 }, outside = { x: box.x - 10, y: box.y + 3 };
     await page.mouse.click(inside.x, inside.y); r.paddingKeeps = await page.evaluate(() => document.getElementById('wsimport').open);
     await page.mouse.move(inside.x, inside.y); await page.mouse.down(); await page.mouse.move(outside.x, outside.y); await page.mouse.up();
@@ -1480,13 +1602,14 @@ async function runPromptScroll(cfg, chromium, executablePath) {
 // and config.json are left alone: (1) this computer sees the address, QR code, code and paired devices, inside the
 // screen; (2) under WSL the Windows step shows first; (3) a paired device has no Network access section and Browse lists
 // folders in the page; (4) an unpaired device gets the pairing dialog and sends the code.
-const fakeNet = over => ({ on: true, url: 'http://192.168.1.5:8765', code: '123456', error: '', windows: null,
+const fakeNet = over => ({ certificate: {fingerprint: Array(32).fill('AB').join(':'), download:'/api/network/certificate'}, on: true, url: 'https://192.168.1.5:9443', code: '123456', error: '', windows: null,
   qr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 29 29"><rect width="29" height="29" fill="#fff"/><path d="M4,4h7v7h-7z"/></svg>',
   devices: [{ id: 'd1', name: 'iPhone · Safari', paired: 1767225600 }], ...over });
 function networkFailures(n) {
   const f = [];
   if (!n.ready.shown) f.push('Network access: the section is hidden on this computer');
-  if (!n.ready.pair || n.ready.url !== 'http://192.168.1.5:8765' || n.ready.code !== '123456') f.push(`Network access: address and code not shown (${JSON.stringify(n.ready)})`);
+  if (!n.ready.pair || n.ready.url !== 'https://192.168.1.5:9443' || n.ready.code !== '123456') f.push(`Network access: address and code not shown (${JSON.stringify(n.ready)})`);
+  if (!n.ready.certificate) f.push('Network access: public fingerprint missing');
   if (n.ready.devices !== 1) f.push('Network access: the paired device is not listed');
   if (n.ready.overflow) f.push(`Network access: Options is wider than a phone screen (${n.ready.overflow}px)`);
   if (!n.ready.qrInside) f.push('Network access: the QR code does not fit the phone screen');
@@ -1509,6 +1632,7 @@ async function runNetwork(cfg, browser) {
     const $ = id => document.getElementById(id), shown = el => !!el && !el.hidden && el.getClientRects().length > 0;
     const box = document.querySelector('#modal .box'), qr = $('lanqr').getBoundingClientRect();
     return { shown: shown($('network')), pair: shown($('lanpair')), url: $('lanurl').textContent, code: $('lancode').textContent,
+      certificate: shown($('lancertificate')) && $('lanfingerprint').textContent === Array(32).fill('AB').join(':'),
       devices: $('landevices').querySelectorAll('[data-remove-device]').length, step: shown($('lanwindows')), button: shown($('lanwindowsbtn')),
       overflow: Math.max(0, box.scrollWidth - box.clientWidth, document.documentElement.scrollWidth - innerWidth),
       qrInside: qr.width > 100 && qr.left >= 0 && qr.right <= innerWidth };
@@ -1521,7 +1645,66 @@ async function runNetwork(cfg, browser) {
   net = fakeNet({ url: '', windows: { mode: 'nat', address: '192.168.1.5', forward: false, stale: false, firewall: false, public: false } });
   await page.evaluate(() => refreshNetwork(false)); await page.waitForTimeout(300);
   const windows = await look();
+  // Hold a mocked setup request open: the translated running label survives polling,
+  // keeps the button dimensions, and restores the original label after either outcome.
+  for (const failed of [false, true]) {
+    let finish;
+    await page.route('**/api/network/windows', async route => {
+      await new Promise(resolve => { finish = resolve; });
+      await route.fulfill({status:failed?400:200, contentType:'application/json',
+        body:JSON.stringify(failed?{error:'Synthetic setup failure'}:net)});
+    });
+    const before = await page.locator('#lanwindowsbtn').boundingBox();
+    const label = await page.locator('#lanwindowsbtn').textContent();
+    await page.click('#lanwindowsbtn');
+    await page.waitForFunction(()=>document.getElementById('lanwindowsbtn').disabled);
+    await page.evaluate(()=>refreshNetwork(false));
+    const during = await page.locator('#lanwindowsbtn').boundingBox();
+    if (!(await page.locator('#lanwindowsbtn').isDisabled()) ||
+        await page.locator('#lanwindowsbtn').textContent() !== await page.evaluate(()=>t('running')) ||
+        Math.abs(before.width-during.width) > 0.1 || Math.abs(before.height-during.height) > 0.1)
+      errors.push('Windows setup lost its progress label or changed button dimensions');
+    finish();
+    await page.waitForFunction(()=>!document.getElementById('lanwindowsbtn').disabled);
+    if (await page.locator('#lanwindowsbtn').textContent() !== label) errors.push('Windows setup did not restore its label');
+    if (failed && !(await page.locator('#lanmsg').textContent()).includes('Synthetic setup failure'))
+      errors.push('Windows setup hid its failure');
+    await page.unroute('**/api/network/windows');
+  }
   if (cfg.shotDir) await page.locator('#network').screenshot({ path: path.join(cfg.shotDir, 'network-windows.png') });
+  net = fakeNet({url:'', error:'Network access could not start: synthetic bind failure'});
+  await page.evaluate(async()=>{ document.getElementById('lanaccess').checked=true; await document.getElementById('lanaccess').onchange(); });
+  if (!(await page.locator('#lanmsg').textContent()).includes('synthetic bind failure')) errors.push('Network access toggle hid its TLS failure');
+  // Localized listener failures and setup API failures use the real rendering/catch paths.
+  for (const code of ['de', 'ar', 'sw']) {
+    const strings = JSON.parse(fs.readFileSync(path.join(ROOT, 'locales', code + '.json'), 'utf8'));
+    await page.evaluate(({code, strings}) => Core.setLanguage(code, strings), {code, strings});
+    const reason = 'Invalid TLS identity. Reset certificate on the Mondocraft computer.';
+    net = fakeNet({url:'', error:'Network access could not start: ' + reason});
+    await page.evaluate(() => refreshNetwork(false));
+    if (await page.locator('#lanmsg').textContent() !== strings['Network access could not start: {error}'].replace('{error}', strings[reason]))
+      errors.push(`${code}: HTTPS listener diagnostic was not translated`);
+    const detail = 'OS detail: {address}:9443 <unavailable>';
+    net = fakeNet({url:'', error:'Network access could not start: ' + detail});
+    await page.evaluate(() => refreshNetwork(false));
+    if (await page.locator('#lanmsg').textContent() !== strings['Network access could not start: {error}'].replace('{error}', detail))
+      errors.push(`${code}: HTTPS listener diagnostic lost OS detail`);
+    net = fakeNet({url:'', windows:{mode:'native', firewall:false}});
+    await page.evaluate(() => refreshNetwork(false));
+    const setupReason = 'Set up Windows requires Windows or WSL.';
+    const setupError = route => route.fulfill({status:400, contentType:'application/json', body:JSON.stringify({error:setupReason})});
+    await page.route('**/api/network/windows', setupError);
+    try {
+      await page.click('#lanwindowsbtn');
+      await page.waitForFunction(() => !document.getElementById('lanwindowsbtn').disabled);
+      if (await page.locator('#lanmsg').textContent() !== strings[setupReason])
+        errors.push(`${code}: Windows setup API diagnostic was not translated`);
+    } finally { await page.unroute('**/api/network/windows', setupError); }
+  }
+  await page.evaluate(() => Core.setLanguage('en-US'));
+  net = fakeNet({on:false,url:''});
+  await page.evaluate(()=>refreshNetwork(false));
+  if (!(await look()).certificate) errors.push('Network access hid its certificate while off');
   // (3) a paired device
   await page.route('**/api/state', async route => { const r = await route.fetch(), j = await r.json();
     route.fulfill({ response: r, body: JSON.stringify({ ...j, client: { local: false } }) }); });
@@ -3030,7 +3213,7 @@ async function run(cfg, browser) {
   console.log('Several aspect ratios:', JSON.stringify(multiAspect));
   const framePicker = await reportFramePicker(page);
   console.log('Frame picker:', JSON.stringify(framePicker));
-  const optionsSections = [...seedream55, ...await reportOptionsSections(page, cfg.shotDir)];
+  const optionsSections = [...seedream55, ...await reportOptionsSections(page, cfg.shotDir), ...await reportApiUrls(page)];
   console.log("Options sections:", JSON.stringify(optionsSections));
   const browse = await reportBrowse(page);
   const workspaces = await reportWorkspaces(page);
@@ -3118,8 +3301,96 @@ async function reportFavicon(browser, cfg) {
   } finally { await page.close(); }
 }
 
+/** Real TLS uses only the synthetic CA SPKI; all ordinary certificate checks remain
+ * enabled outside that exact test CA. Python separately verifies trust/IP/protocol. */
+async function runHttps(cfg, env, chromium) {
+  const assert = require('node:assert/strict'), {execFileSync} = require('child_process');
+  const python = require('./python_runtime').findPython(ROOT), tlsPort = cfg.port + 1;
+  if (await isUp(cfg.url)) throw new Error('Fixture local port already occupied.');
+  const prepared = JSON.parse(execFileSync(python.file, [...python.args, 'tools/https_fixture.py', 'prepare', String(tlsPort)], {cwd:ROOT, encoding:'utf8'}));
+  let child;
+  const start = () => {
+    child = spawn(python.file, [...python.args, 'tools/https_fixture.py', 'serve', String(cfg.port)],
+      {cwd:ROOT, stdio:['pipe','pipe','pipe'], env:{...process.env, MONDOCRAFT_NO_CHECK:'1'}});
+    child.stderr.on('data', b => process.stderr.write(b));
+    return child;
+  };
+  const stop = async () => { const current = child; if (!current || current.exitCode !== null) return;
+    await new Promise(resolve => { current.once('exit', resolve); current.kill('SIGINT'); }); };
+  process.on('exit', () => child?.kill());
+  start();
+  const browser = await chromium.launch({executablePath:findChrome(env), args:[`--ignore-certificate-errors-spki-list=${prepared.spki}`]});
+  const context = await browser.newContext(), failures = [];
+  await quietAnnouncements(context);
+  try {
+    await waitUp(cfg.url, true);
+    const local = route => fetch(cfg.url + route);
+    const net = async () => (await local('api/network')).json();
+    for (let i=0; i<100 && !(await net()).url; i++) await new Promise(r=>setTimeout(r,100));
+    assert.ok((await net()).url.startsWith('https://'));
+    const cert = await local('api/network/certificate');
+    assert.equal(cert.status,200); const publicCert = await cert.text();
+    assert.ok(publicCert.includes('BEGIN CERTIFICATE')); assert.ok(!publicCert.includes('PRIVATE KEY'));
+    const page = await context.newPage(), mixed = [];
+    page.on('request', r => {if(r.url().startsWith('http://')) mixed.push(r.url());});
+    page.on('pageerror', e => failures.push(String(e)));
+    const tlsUrl = `https://127.0.0.1:${tlsPort}/`;
+    await page.goto(tlsUrl);
+    await page.locator('#pairing').waitFor({state:'visible'});
+    assert.equal(await page.evaluate(async()=> (await fetch('/api/network/certificate')).status),401);
+    await page.fill('#paircode',(await net()).code);
+    await Promise.all([page.waitForNavigation({waitUntil:'load'}), page.click('#pairbtn')]);
+    await page.waitForFunction(()=>state.server.models && Object.keys(state.server.models).length);
+    const cookie = (await context.cookies()).find(c=>c.name==='__Host-mondocraft_device');
+    assert.ok(cookie && cookie.secure && cookie.httpOnly && cookie.sameSite==='Strict' && cookie.path==='/');
+    for (const route of ['certificate','', 'certificate/reset']) {
+      const status = await page.evaluate(async route => (await fetch('/api/network'+(route?'/'+route:''),
+        route.endsWith('reset')?{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}:{})).status, route);
+      assert.equal(status,403);
+    }
+    await page.fill('#prompt','A neutral blue triangle on a white table');
+    await page.selectOption('#model','gpt2');
+    await page.selectOption('#count','3');
+    await page.selectOption('#res','2k');
+    const small = await report3dViewer(page); assert.deepEqual(viewer3dFailures(small),[]);
+    const frame = page.frames().find(f=>f!==page.mainFrame());
+    const retained = async () => {
+      assert.equal(await page.locator('#prompt').inputValue(),'A neutral blue triangle on a white table');
+      assert.equal(await page.locator('#model').inputValue(),'gpt2');
+      assert.equal(await page.locator('#count').inputValue(),'3');
+      assert.equal(await page.locator('#res').inputValue(),'2k');
+      assert.equal(await frame.locator('#rMesh').textContent(),'1');
+      assert.equal(await frame.locator('#mtXv').textContent(),'0.75');
+    };
+    const recovered = async () => {
+      await page.waitForFunction(()=>!document.body.classList.contains('offline'),null,{timeout:30000});
+      assert.equal(await page.evaluate(async()=> (await fetch('/api/state')).status),200);
+      await retained();
+    };
+    await stop();
+    await page.waitForFunction(()=>document.body.classList.contains('offline'),null,{timeout:30000});
+    start(); await waitUp(cfg.url,true); await recovered();
+    const toggle = async on => fetch(cfg.url+'api/network',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on})});
+    await toggle(false);
+    await page.waitForFunction(()=>document.body.classList.contains('offline'),null,{timeout:30000});
+    await toggle(true); await recovered();
+    const renewal = new Promise((resolve,reject)=>{ let data=''; const timer=setTimeout(()=>reject(new Error('Renewal timed out')),15000);
+      const read=b=>{data+=b; if(data.includes('"renewed"')) {child.stdout.off('data',read); clearTimeout(timer); resolve(data);}};
+      child.stdout.on('data',read); });
+    child.stdin.write('renew\n'); assert.ok((await renewal).includes('"renewed": true'));
+    await recovered();
+    const devices=(await net()).devices; assert.equal(devices.length,1);
+    await fetch(cfg.url+'api/network/remove',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:devices[0].id})});
+    assert.equal(await page.evaluate(async()=> (await fetch('/api/state')).status),401);
+    assert.deepEqual(mixed,[]);
+    console.log('Real HTTPS: pairing, cookie flags, local-only gates, restart, toggle, renewal, prompt/settings/viewer retention, revocation, mixed-content check passed.');
+    return failures;
+  } finally {await context.close(); await browser.close(); await stop();}
+}
+
 async function main(cfg, env) {
   const { chromium } = require(findPlaywrightCore(env));
+  if (cfg.https) return runHttps(cfg, env, chromium);
   if (await isUp(cfg.url)) throw new Error(`Port ${cfg.port} is already in use: set PORT.`);
   const server = startServer(cfg.port);
   await waitUp(cfg.url, true);
@@ -3140,12 +3411,17 @@ async function main(cfg, env) {
       console.log('Colour themes:', JSON.stringify(failures));
       return failures;
     }
-    if (cfg.onlyModels || cfg.onlyViewer || cfg.onlyTransfer || cfg.only3d || cfg.extended3d) {
+    if (cfg.onlyModels || cfg.onlyViewer || cfg.onlyTransfer || cfg.only3d || cfg.extended3d || cfg.onlyApiUrls) {
       const page = await browser.newPage({ viewport: { width: 1400, height: 900 } }), errors = [];
       await quietAnnouncements(page); page.on('pageerror', e => { errors.push(String(e)); console.error('Page error:', String(e)); });
       page.on('console', m => { if (m.type() === 'error') console.error('Browser error:', m.text()); });
       await page.goto(cfg.url); await page.waitForFunction(() => state.server.models && Object.keys(state.server.models).length);
       await page.addScriptTag({content:[selectInPage,fillSlotUrl,clearSlots].map(String).join('\n')});
+      if (cfg.onlyApiUrls) {
+        const failures = await reportApiUrls(page);
+        console.log('Custom API URL saves:', JSON.stringify(failures));
+        return [...failures, ...errors];
+      }
       if (cfg.onlyModels) {
         const report = await page.evaluate(reportCases, CASES), picker = await page.evaluate(reportPicker);
         const seedream = await reportSeedream55(page);

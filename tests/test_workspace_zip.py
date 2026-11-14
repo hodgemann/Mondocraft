@@ -38,6 +38,7 @@ class WorkspaceExportTests(unittest.TestCase):
         for name in ("PROMPTS", "HISTORY", "REMIX_REJECTIONS", "PROMPT_REJECTIONS", "ACTIVE_WORKSPACE"):
             self.addCleanup(setattr, server, name, getattr(server, name))
         server.use_workspace()
+        (self.app / "secrets" / "tls-identity.pem").write_bytes(b"synthetic-TLS-signing-key")
         (self.app / "secrets" / "wavespeed.enc").write_bytes(b"MGL1-secret-key-bytes")
         self.wid = server.new_workspace("Shared set")["active"]
         server.update_workspace(self.wid, {"theme": server.theme_choices()[0]})
@@ -83,6 +84,8 @@ class WorkspaceExportTests(unittest.TestCase):
         _, _, files = self.export(True)
         blob = b"".join(files.values())
         self.assertNotIn(b"MGL1-secret-key-bytes", blob)
+        self.assertNotIn(b"synthetic-TLS-signing-key", blob)
+        self.assertFalse(any("tls-" in name for name in files))
         self.assertNotIn(str(self.app).encode(), blob)
         self.assertFalse(any(n.startswith(("secrets/", "/", "..")) or n == "config.json" for n in files))
         self.assertNotIn(b"download_dir", blob)
@@ -131,7 +134,7 @@ class WorkspaceExportTests(unittest.TestCase):
             server.export_workspace("gone")
 
     def test_http_route(self):
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        srv = server.local_server(("127.0.0.1", 0), server.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
@@ -292,6 +295,81 @@ class WorkspaceImportTests(_TwoComputers):
         self.assertEqual(sorted(p for p in self.b.rglob("*")), before)
         self.assertEqual(server.load_config(), cfg)
 
+    def test_expansion_error_changes_nothing(self):
+        import backup
+        before = {str(p): p.read_bytes() for p in self.b.rglob("*") if p.is_file()}
+        cfg = server.load_config()
+        damaged = bytearray(self.zips[False])
+        damaged[damaged.index(b'PK\x01\x02') + 16] ^= 1
+        with self.assertRaises(ValueError):
+            server.import_workspace(bytes(damaged))
+        self.assertEqual(server.load_config(), cfg)
+        self.assertEqual({str(p): p.read_bytes() for p in self.b.rglob("*") if p.is_file()}, before)
+
+    def test_encrypted_update_streams_added_prompts_and_rejections(self):
+        import backup
+        server.set_prompt_encryption(True)
+        state = server.import_workspace(self.zips[False])
+        target = state['active']
+        files = backup.read_zip(self.zips[False])
+        prompts = json.loads(files['prompts.json'])
+        prompts.append(dict(id='neutral-added', text='a bright dark garden, no text', kind='image', model='gpt2',
+                            harvest={'origin': 'neutral fixture'}))
+        files['prompts.json'] = json.dumps(prompts).encode()
+        files['remix_rejections.json'] = json.dumps([{'text': 'a second neutral rejection'}]).encode()
+        updated = server.import_workspace(backup.write_zip(files), 'update', target=target)
+        self.assertEqual(updated['imported']['added'], 1)
+        self.assertEqual(updated['imported']['skipped'], 2)
+        ws, paths = self.imported(updated)
+        for name in ('prompts', 'remix_rejections'):
+            self.assertTrue(paths[name].read_bytes().startswith(server.PROMPT_MAGIC))
+        self.assertEqual(json.loads(server.read_prompt_file(paths['prompts']))[-1]['harvest'], {'origin': 'neutral fixture'})
+        self.assertEqual(len(json.loads(server.read_prompt_file(paths['remix_rejections']))), 2)
+
+    def test_large_encrypted_catalog_all_import_modes_have_bounded_working_memory(self):
+        import backup
+        import tracemalloc
+        server.set_prompt_encryption(True)
+        count = 12000
+        entries = [dict(id=str(i), text=f'neutral item {i}: ' + 'a quiet busy harbor, no text. ' * 54,
+                        kind='image', model='gpt2', harvest={'origin': 'neutral fixture'}) for i in range(count)]
+        files = backup.read_zip(self.zips[False])
+        files['prompts.json'] = json.dumps(entries).encode()
+        self.assertGreater(len(files['prompts.json']), 16 << 20)
+        archive = backup.write_zip(files)
+        del entries, files
+        target = None
+        for mode in ('new', 'replace', 'update'):
+            tracemalloc.start()
+            try:
+                state = server.import_workspace(archive, mode, target=target)
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+            self.assertLess(peak, 12 << 20, mode)
+            if mode == 'new':
+                target = state['active']
+            if mode == 'update':
+                self.assertEqual(state['imported']['added'], 0)
+                self.assertEqual(state['imported']['skipped'], count)
+            else:
+                self.assertEqual(state['imported']['prompts'], count)
+        ws, paths = self.imported(state)
+        self.assertTrue(paths['prompts'].read_bytes().startswith(server.PROMPT_MAGIC))
+        # Verify interoperability and unknown-key preservation after the measured operation.
+        actual = json.loads(server.read_prompt_file(paths['prompts']))
+        self.assertEqual(len(actual), count)
+        self.assertEqual(actual[-1]['harvest'], {'origin': 'neutral fixture'})
+
+    def test_import_accepts_catalog_above_16_mib(self):
+        import backup
+        files = backup.read_zip(self.zips[False])
+        files['prompts.json'] = b' ' * (17 << 20) + files['prompts.json']
+        state = server.import_workspace(backup.write_zip(files))
+        ws, paths = self.imported(state)
+        self.assertEqual(state['imported']['prompts'], 2)
+        self.assertEqual(paths['prompts'].read_bytes(), files['prompts.json'])
+
     def test_whole_zip_checked_before_any_change(self):
         manifest = json.dumps({"app": "Mondocraft", "kind": "workspace", "format": 1, "workspace": {"name": "X"}})
         self.bad({"prompts.json": "[]"}, "not a Mondocraft workspace zip")
@@ -311,7 +389,7 @@ class WorkspaceImportTests(_TwoComputers):
             server.import_workspace(self.zips[False], "merge")
 
     def test_http_route(self):
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        srv = server.local_server(("127.0.0.1", 0), server.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
@@ -418,7 +496,7 @@ class WorkspaceReplaceTests(_WithTeam):
         real = server._write_private
 
         def fail_on_history(path, data):
-            if path.name == "history.jsonl" and b"harbor" in data:
+            if path.name == "history.jsonl" and b"harbor" in (data.read_bytes() if isinstance(data, Path) else data):
                 raise OSError("disk full")
             return real(path, data)
         with patch.object(server, "_write_private", fail_on_history), self.assertRaises(OSError):
@@ -435,7 +513,7 @@ class WorkspaceReplaceTests(_WithTeam):
         self.assertEqual(json.loads(server.read_prompt_file(paths["prompts"]))[0]["text"], "a quiet busy harbor, no text")
 
     def test_http_route(self):
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        srv = server.local_server(("127.0.0.1", 0), server.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
@@ -557,7 +635,7 @@ class WorkspaceUpdateTests(_WithTeam):
         real = server._write_private
 
         def fail_on_history(path, data):
-            if path.name == "history.jsonl" and b"harbor" in data:
+            if path.name == "history.jsonl" and b"harbor" in (data.read_bytes() if isinstance(data, Path) else data):
                 raise OSError("disk full")
             return real(path, data)
         with patch.object(server, "_write_private", fail_on_history), self.assertRaises(OSError):

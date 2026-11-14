@@ -123,6 +123,12 @@ def self_check(root):
     import prompt_remix
     import server
     from cryptography.fernet import Fernet
+    assert server.RESOURCES == root
+    if getattr(sys, 'frozen', False):
+        assert server.APP == Path(sys.executable).resolve().parent
+        assert server.CONFIG == server.APP / 'config.json'
+        assert server.PROMPTS == server.APP / 'prompts.json'
+        assert server.APP != root
     cipher = Fernet(Fernet.generate_key())
     assert cipher.decrypt(cipher.encrypt(b'package check')) == b'package check'
     assert len(server.PROVIDERS) == 3
@@ -135,7 +141,7 @@ def self_check(root):
         subprocess.run([str(root / 'bin' / (name + '.exe')), '-version'], check=True, capture_output=True)
     for name in ('index.html', 'ui_core.js', 'themes.js', 'themes.css', 'tooltips.js',
                  'viewer3d.html', 'favicon.ico', 'VERSION', 'providers/video_catalog.json',
-                 'providers/meshy_catalog.json', 'locales/de.json'):
+                 'providers/meshy_catalog.json', 'locales/de.json', 'docs/setup.md'):
         assert (root / name).is_file(), name
     print(json.dumps({'version': server.app_version(), 'providers': sorted(server.PROVIDERS),
                       'remix_styles': prompt_nlp.styles(), 'spawn': True, 'video_frame_tools': True}))
@@ -149,11 +155,11 @@ def main(argv=None):
     parser.add_argument('--self-check', action='store_true', help='Inspect packaged runtime without starting the app')
     args = parser.parse_args(argv)
     root = Path(sys.executable).resolve().parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
-    os.environ['PATH'] = str(root / 'bin') + os.pathsep + os.environ.get('PATH', '')
+    os.environ['PATH'] = str(Path(getattr(sys, '_MEIPASS', root)) / 'bin') + os.pathsep + os.environ.get('PATH', '')
     os.chdir(root)
     try:
         if args.self_check:
-            return self_check(root)
+            return self_check(Path(getattr(sys, '_MEIPASS', root)))
         if args.mcp:
             import mcp_server
             lock = InstanceLock(root)

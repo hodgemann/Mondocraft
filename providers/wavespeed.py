@@ -31,7 +31,7 @@ NSFW_GROUP = "Spicy"  # WaveSpeed's name for its models that allow NSFW output (
 ADVANCED_OPTIONS = {
     "startup_check_enabled": dict(type="bool", label="Check WaveSpeed models when the app starts", default=True,
                                   help="Reads public model pages and compares the API model list with the last successful check."),
-    "base_url": dict(type="url", label="API address", default=BASE,
+    "base_url": dict(type="url", label="API address", default=BASE, api_destination=True,
                      help="Where generation and price requests are sent."),
     "site_url": dict(type="url", label="Model pages address", default=SITE,
                      help="Used by the optional startup check."),

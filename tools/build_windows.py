@@ -27,7 +27,7 @@ ASSETS = {
     'innosetup-6.4.3.exe': 'https://github.com/jrsoftware/issrc/releases/download/is-6_4_3/innosetup-6.4.3.exe',
 }
 RUNTIME_DATA = ('index.html', 'ui_core.js', 'tooltips.js', 'themes.js', 'themes.css',
-                'viewer3d.html', 'favicon.ico', 'VERSION', 'LICENSE',
+                'viewer3d.html', 'favicon.ico', 'VERSION', 'LICENSE', 'docs/setup.md',
                 'providers/video_catalog.json', 'providers/meshy_catalog.json')
 PRIVATE_NAMES = {'config.json', 'history.jsonl', 'prompts.json', 'remix_rejections.json',
                  'prompt_rejections.json', 'model_updates.json', 'refurls.json',
@@ -125,14 +125,17 @@ def third_party():
 def audit_payload(folder):
     """Inspect only built runtime files; never open private source catalogs."""
     folder = Path(folder)
+    resources = folder / 'runtime'
+    if not (folder / 'Mondocraft.exe').is_file():
+        raise ValueError('Missing launcher.')
     for name in RUNTIME_DATA:
-        if not (folder / name).is_file():
+        if not (resources / name).is_file():
             raise ValueError('Missing runtime data: ' + name)
     for file in folder.rglob('*'):
         relative = file.relative_to(folder)
         if file.is_symlink() or file.name in PRIVATE_NAMES or relative.parts[0] in ('secrets', 'downloads', 'workspaces', 'dev', '.git'):
             raise ValueError('Private or unsafe payload path: ' + relative.as_posix())
-    if len(list((folder / 'locales').glob('*.json'))) != 56:
+    if len(list((resources / 'locales').glob('*.json'))) != 56:
         raise ValueError('Incomplete language data.')
     manifest = {p.relative_to(folder).as_posix(): sha256(p) for p in sorted(folder.rglob('*'))
                 if p.is_file() and p.name != 'payload-manifest.json'}

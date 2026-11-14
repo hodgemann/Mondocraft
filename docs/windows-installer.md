@@ -37,6 +37,11 @@ saved prompts. Silent uninstall also keeps them. The prompt encryption key
 Choosing Yes deletes `downloads`, `prompts.json` and `workspaces` inside the
 installation folder, and the prompt key. Files in external folders are kept.
 
+Bundled dependencies and page assets live in `runtime`; the executable and saved work
+stay in the installation home. Version 1.124.10 removes unchanged runtime files
+from the flat 1.123.1 layout on upgrade. Modified files and unknown files are kept;
+old runtime directories are removed only when empty.
+
 Install a later version into the same folder to update. Setup retains files
 created by the app. Never add personal files to the packaged runtime.
 
@@ -85,6 +90,12 @@ Run focused source checks in an isolated copy prepared with
 ```sh
 python -m unittest discover -s tests -p test_windows_package.py
 ```
+
+Run `tools/check_windows_cleanup.py --iscc PATH/ISCC.exe` with the Windows build
+Python to exercise the production upgrade-cleanup procedure in a disposable
+folder. It verifies unchanged-file and empty-directory removal, and preservation
+of modified files, unknown files and saved prompts, without changing the real
+installation or registering an uninstaller.
 
 Regenerate the icons from the approved artwork, without altering the original:
 

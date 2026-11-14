@@ -333,7 +333,7 @@ class WorkspaceTests(unittest.TestCase):
 
     def test_transfer_http_routes(self):
         wid, src, dst = self.transfer_catalogs()
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        srv = server.local_server(("127.0.0.1", 0), server.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)

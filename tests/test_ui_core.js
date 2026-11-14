@@ -720,7 +720,8 @@ test('advanced provider help uses escaped popup text without inline explanations
 test('options panel helpers', () => {
   assert.deepEqual(C.advancedValues('8000', [{provider: 'bfl', option: 'rate', type: 'number', value: ''},
     {provider: 'bfl', option: 'on', type: 'bool', checked: true}, {provider: 'ws', option: 'url', type: 'url', value: 'https://x'}]),
-    {listen_port: 8000, providers: {bfl: {rate: null, on: true}, ws: {url: 'https://x'}}});
+    {listen_port: 8000, lan_https_port: 9443, providers: {bfl: {rate: null, on: true}, ws: {url: 'https://x'}}});
+  assert.equal(C.advancedValues('8000', [], '9555').lan_https_port, 9555);
   assert.deepEqual(C.maxGenerations('3'), {value: 3});
   assert.ok(C.maxGenerations('2.5').error);
   assert.equal(C.keyView({key: 'ready', remembered: true}).warn, null);
@@ -955,7 +956,7 @@ test('frameStepTime lands in the middle of the frame n steps away, within the vi
 });
 
 test('networkView shows the Windows step WSL still needs, then the address and code', () => {
-  const net = over => ({on: true, url: 'http://192.168.1.5:8765', code: '123456', qr: '<svg/>', error: '', devices: [], windows: null, ...over});
+  const net = over => ({on: true, url: 'https://192.168.1.5:9443', code: '123456', qr: '<svg/>', error: '', devices: [], windows: null, ...over});
   assert.deepEqual(C.networkView({on: false}), {on: false, windows: null, ready: false, note: '', devices: []});
   assert.equal(C.networkView(net()).ready, true);
   const nat = over => ({mode: 'nat', address: '192.168.1.5', forward: false, stale: false, firewall: false, public: false, ...over});
@@ -1429,4 +1430,127 @@ test('long-lived polling times out stalled requests and reconnects on foreground
 test('result tile URLs end in the file name so a drag out of the browser keeps it', () => {
   assert.equal(C.fileURL('/out/a b/Cat #1.png'), '/file/Cat%20%231.png?p=%2Fout%2Fa%20b%2FCat%20%231.png');
   assert.equal(C.fileURL('C:\\out\\x.mp4'), '/file/x.mp4?p=C%3A%5Cout%5Cx.mp4');
+});
+
+
+test('archive diagnostics translate exact messages and preserve detailed staging errors', () => {
+  const keys = [
+    'Another archive restore or import is running. Try again when it finishes.',
+    'Invalid JSON.', 'Incomplete JSON.', 'Invalid JSON value.', 'Invalid JSON number.',
+    'Invalid JSON object key.', 'Extra JSON data.'
+  ];
+  const fs = require('node:fs'), path = require('node:path');
+  const dir = path.join(__dirname, '../locales');
+  try {
+    for (const file of fs.readdirSync(dir).filter(f => f.endsWith('.json') && f !== 'en-GB.json')) {
+      const strings = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+      C.setLanguage(file.slice(0, -5), strings);
+      for (const key of keys) {
+        assert.ok(strings[key], `${file}: ${key}`);
+        assert.equal(C.archiveError(key), strings[key]);
+      }
+      const key = 'The archive could not be staged: {error}.';
+      const detail = 'Disk full: /path/{name}.zip\nOS detail.';
+      assert.ok(strings[key], `${file}: ${key}`);
+      assert.equal(C.archiveError(`The archive could not be staged: ${detail}.`), strings[key].replace('{error}', detail));
+      assert.equal(C.archiveError('OS error: access denied.'), 'OS error: access denied.');
+      assert.equal(C.archiveError(undefined), undefined);
+    }
+    C.setLanguage('en-US');
+    for (const key of keys) assert.equal(C.archiveError(key), key);
+  } finally { C.setLanguage('en-US'); }
+});
+
+
+test('outbound refusals translate in every language while retaining network destinations', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const keys = [
+    'API addresses cannot use link-local or ambiguous numeric hosts.',
+    'Invalid outbound HTTP address.',
+    'Outbound HTTP cannot connect to cloud metadata addresses.',
+    'Outbound HTTP cannot connect to link-local, unspecified, multicast or broadcast addresses.',
+    'Outbound HTTP destination has no addresses.',
+    'Invalid outbound HTTP address family.',
+    'Outbound HTTPS redirects cannot downgrade to HTTP.',
+    'Authenticated or body-bearing HTTP requests cannot redirect to another origin.'
+  ];
+  const prefix = 'Network error reaching https://example.invalid:8443/path?q={value}&x=1: ';
+  try {
+    for (const file of fs.readdirSync(path.join(__dirname, '../locales')).filter(f => f.endsWith('.json'))) {
+      const strings = JSON.parse(fs.readFileSync(path.join(__dirname, '../locales', file), 'utf8'));
+      C.setLanguage(file.slice(0, -5), strings);
+      for (const key of keys) {
+        if (file !== 'en-GB.json') assert.ok(strings[key], `${file}: ${key}`);
+        const expected = strings[key] || key;
+        assert.equal(C.outboundError(key), expected);
+        assert.equal(C.apiError(key), expected, 'API response error');
+        assert.equal(C.outboundError(prefix + key), prefix + expected);
+        assert.equal(C.apiError(prefix + key), prefix + expected);
+        const batch = {id: 'b', model: 'm', prompt: 'Neutral fixture', jobs: [{id: 'j', files: [], status: 'failed', error: prefix + key}]};
+        assert.ok(C.batchHTML({}, batch, '', null).includes(C.esc(prefix + expected)), 'failed result');
+        assert.ok(C.creditsHTML([{provider: 'Fixture', error: prefix + key}], 'Other').includes(C.esc(prefix + expected)), 'balance tooltip');
+      }
+      assert.equal(C.outboundError(prefix + 'Unknown OS detail.'), prefix + 'Unknown OS detail.');
+      assert.equal(C.outboundError('Diagnostic: ' + keys[0]), 'Diagnostic: ' + keys[0]);
+      assert.equal(C.outboundError(undefined), undefined);
+    }
+    C.setLanguage('en-US');
+    for (const key of keys) assert.equal(C.outboundError(prefix + key), prefix + key);
+  } finally { C.setLanguage('en-US'); }
+});
+
+
+test('HTTPS diagnostics translate in every language and preserve unknown details', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const keys = [
+    "Download CA certificate",
+    "HTTPS setup instructions",
+    "Network HTTPS port",
+    "Reset certificate",
+    "SHA-256:",
+    "Set up Windows opens the HTTPS port on private networks. Windows asks you to approve it.",
+    "Network access could not start: {error}",
+    "Local control must bind to 127.0.0.1.",
+    "HTTPS port must be a whole number from 1 to 65535.",
+    "HTTPS port must differ from the local app port.",
+    "Pairing requires HTTPS.",
+    "Invalid TLS identity. Reset certificate on the Mondocraft computer.",
+    "Invalid TLS identity layout.",
+    "TLS certificate and RSA key do not match.",
+    "Invalid TLS signature algorithm.",
+    "Invalid TLS certificate issuer.",
+    "Invalid TLS certificate constraints.",
+    "TLS CA is expired or not yet valid. Reset certificate and import the new CA on clients.",
+    "TLS leaf outlives its CA.",
+    "TLS server certificate is expired or not yet valid.",
+    "TLS identity must use IP addresses.",
+    "TLS certificate addresses do not match the listener.",
+    "Incomplete TLS identity. Reset certificate on the Mondocraft computer.",
+    "Set up Windows requires Windows or WSL."
+];
+  const wrapper = 'Network access could not start: {error}', prefix = 'Network access could not start: ';
+  try {
+    for (const file of fs.readdirSync(path.join(__dirname, '../locales')).filter(f => f.endsWith('.json'))) {
+      const strings = JSON.parse(fs.readFileSync(path.join(__dirname, '../locales', file), 'utf8'));
+      C.setLanguage(file.slice(0, -5), strings);
+      for (const key of keys) if (file !== 'en-GB.json') assert.ok(strings[key], `${file}: ${key}`);
+      const wrapped = detail => (strings[wrapper] || wrapper).replace('{error}', detail);
+      for (const key of keys.slice(7)) {
+        const expected = strings[key] || key;
+        assert.equal(C.apiError(key), expected, `${file}: API error`);
+        assert.equal(C.apiError(prefix + key), wrapped(expected), `${file}: nested API error`);
+        assert.equal(C.networkView({on: true, error: prefix + key}).note, wrapped(expected), `${file}: network panel`);
+        assert.equal(C.networkView({on: true, error: key}).note, expected);
+      }
+      const detail = 'Bind failed: /fixture/{name}:9443\nOS detail: <denied> & unavailable';
+      assert.equal(C.apiError(prefix + detail), wrapped(detail));
+      assert.equal(C.apiError(detail), detail);
+      assert.equal(C.networkView({on: true, error: prefix + detail}).note, wrapped(detail));
+      assert.equal(C.apiError(undefined), undefined);
+      const windows = C.networkView({on: true, windows: {mode: 'native', firewall: false}}).windows;
+      assert.equal(windows.text, strings[keys[5]] || keys[5]);
+    }
+    C.setLanguage('en-US');
+    for (const key of keys.slice(7)) assert.equal(C.apiError(prefix + key), prefix + key);
+  } finally { C.setLanguage('en-US'); }
 });

@@ -81,7 +81,10 @@ prompts, rejections and history of every workspace, `refurls.json`, `model_updat
 `secrets/`. Generated images and videos are never in it. Before saving, you can set a password: the zip is then
 encrypted with AES-256 (the WinZip AES format, which 7-Zip also opens; Windows Explorer's built-in zip support does
 not). The zip holds the key files together with the keys they encrypt, so anyone who has an unprotected backup can
-read your API keys.
+read your API keys and encrypted saved prompts. It also includes the TLS identity in
+`secrets/tls-identity.pem`: the CA signing key, server key and certificates. Protect a
+full backup as you protect the installation's secrets; use the password option when
+storing or transferring it. The password is optional and is not supplied automatically.
 
 **Restore** opens a backup zip in the browser's file dialog and asks for its password when it has one. The whole zip
 is checked before any file changes; the current files are set aside while the new ones go in and are put back if
@@ -89,6 +92,47 @@ anything fails. Files the backup did not have (for example a key saved after it 
 restored set matches the backup. A workspace whose folder cannot be made on this computer is restored into
 `workspaces/<id>/`. Restoring on another computer brings the API keys along, since their key files are in the zip;
 any saved key that cannot be read there is named, to be entered again.
+
+Restoring a full backup restores its TLS signing identity and paired-device records.
+Clients need to trust the restored CA after checking its fingerprint if it differs from
+their current CA; see [network setup](setup.md#other-devices-on-your-network).
+Workspace exports omit provider secrets, encryption keys and TLS identity. Their saved
+prompts and history are exported as plain text even when prompt encryption is on;
+protect that content when sharing an export.
+
+Trusted paired browsers can make and restore full backups, as well as change settings,
+credentials and workspaces. Only pair users and devices you trust with that access.
+Archive uploads and unpacked files stream into private temporary files. One restore
+or workspace import runs at a time; a concurrent request is refused before its upload
+is read, and can be retried after the operation finishes. Temporary files are removed
+after success or failure. Generated outputs stream byte for byte without decoding.
+The existing ZIP and AES-256 formats are unchanged. Staging requires temporary disk
+space for the upload and unpacked files; workspace rollback also copies the
+destination's original text files to temporary disk.
+
+Versions 1.124.5–1.124.6 remove the archive upload, unpacked-size, text,
+entry-count and ZIP-directory cutoffs. Archives are never truncated and outputs are
+never silently omitted. ZIP64 archives are supported. ZIP indexes, catalog/history
+merge records and restore journals live in a private temporary SQLite database;
+JSON catalogs and history are processed one record at a time. Encrypted workspace
+text keeps the existing Fernet format and also streams through private files.
+Repeated workspace reloads coalesce their remix warm-ups into one worker.
+
+Archive working memory follows I/O chunks and the current JSON/history record,
+rather than the total archive or catalog size. The normal active workspace and its
+remix corpus still use application memory. Temporary disk space must accommodate the
+archive, extracted files, indexes and rollback copies; filesystem errors stop the
+operation and retain rollback behavior. Complete validation finishes before
+workspace files are changed, and temporary files are removed after the operation.
+
+## API connections
+
+Provider credentials and custom API addresses are managed in Options. A custom endpoint
+receives the credential and request data supplied to that connection. Trusted paired
+browsers can change these connections. Use an address you trust with those secrets.
+The save-time URL checks and runtime DNS, redirect and destination restrictions are
+described in [Advanced options](setup.md#advanced-options), including supported local
+services and direct connections without system or environment proxies.
 
 ## References and reopening
 

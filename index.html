@@ -375,6 +375,12 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
         <div id="lanpair" hidden data-tooltip="Scan the QR code with a phone's camera, or open the address on another device and enter the code. Each code pairs one device." tabindex="0"><div id="lanqr" role="img" aria-label="QR code with the address and pairing code"></div>
           <div class="info"><small class="dim">Address</small><b id="lanurl"></b><small class="dim">Pairing code</small><b id="lancode"></b>
             <button id="lannewcode" type="button" style="align-self:flex-start">New code</button></div></div>
+        <div id="lancertificate" hidden style="margin-top:12px">
+          <a id="lancertdownload" href="/api/network/certificate" download="mondocraft-ca.crt">Download CA certificate</a>
+          <p class="dim" style="overflow-wrap:anywhere">SHA-256: <span id="lanfingerprint"></span></p>
+        </div>
+        <p><a href="/docs/setup.md#other-devices-on-your-network" target="_blank" rel="noopener">HTTPS setup instructions</a></p>
+        <button id="lanresetcert" type="button">Reset certificate</button>
         <div id="landevices"></div>
         <div class="msg dim" id="lanmsg"></div>
       </div></details>
@@ -383,6 +389,8 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
         <div><label class="h" for="listenport" data-tooltip="The number in the local app address. A saved change takes effect next time you start the app." tabindex="0">App startup</label>
           <label for="listenport">Local app port</label>
           <input type="number" id="listenport" min="1" max="65535" step="1" inputmode="numeric">
+          <label for="lanhttpsport">Network HTTPS port</label>
+          <input type="number" id="lanhttpsport" min="1" max="65535" step="1" inputmode="numeric">
         </div>
         <div style="margin-top:14px"><label class="h">Provider settings</label><div id="provideradvanced"></div></div>
         <button id="saveadvanced" type="button" style="margin-top:12px">Save advanced options</button>
@@ -512,7 +520,7 @@ const lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch{}};
 const setLink=up=>document.body.classList.toggle('offline',!up);
 const api=async(p,b,signal)=>{let r;
   try{r=await fetch(p,{...(b===undefined?{}:{method:'POST',body:JSON.stringify(b)}),signal})}catch(e){if(signal?.aborted)throw e;setLink(false);throw new Error(Core.t('The Mondocraft program is not running.'))}
-  setLink(true);const j=await r.json();if(r.status===401&&j.pair)showPairing(j.language);if(!r.ok)throw new Error(j.error||r.status);if(p.startsWith('/api/batches')){j.older=r.headers.get('X-Mondocraft-Older')==='1';await window.MondocraftTheme.serverStartup(r.headers.get('X-Mondocraft-Startup'))}return j};
+  setLink(true);const j=await r.json();if(r.status===401&&j.pair)showPairing(j.language);if(!r.ok)throw new Error(Core.apiError(j.error)||r.status);if(p.startsWith('/api/batches')){j.older=r.headers.get('X-Mondocraft-Older')==='1';await window.MondocraftTheme.serverStartup(r.headers.get('X-Mondocraft-Startup'))}return j};
 const M=()=>state.server.models[$('model').value];
 /** The currency of the browser's language region, used when Options → Currency is Automatic. */
 const systemCurrency=Core.localeCurrency(navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language]);
@@ -603,6 +611,7 @@ function updateModelCount(){$('modelcount').textContent=Core.modelCountText(stat
 $('modelchecks').addEventListener('change',updateModelCount);
 function renderAdvanced(){
   $('listenport').value=state.server.advanced?.listen_port??8765;
+  $('lanhttpsport').value=state.server.advanced?.lan_https_port??9443;
   $('provideradvanced').innerHTML=Core.advancedHTML(state.server.advanced);
 }
 function renderKey(){
@@ -1715,7 +1724,7 @@ $('selectallmodels').onclick=()=>{if(confirm(t('Check every model in this list?'
 $('clearallmodels').onclick=()=>{if(confirm(t('Uncheck every model?'))){setModelChecks(false,true);saveModels()}};
 $('saveadvanced').onclick=async()=>{try{
   const entries=[...$('provideradvanced').querySelectorAll('[data-provider-option]')].map(el=>({provider:el.dataset.provider,option:el.dataset.providerOption,type:el.dataset.type,value:el.value,checked:el.checked}));
-  const r=await api('/api/options',{advanced:Core.advancedValues($('listenport').value,entries)});setServer({advanced:r.advanced});
+  const r=await api('/api/options',{advanced:Core.advancedValues($('listenport').value,entries,$('lanhttpsport').value)});setServer({advanced:r.advanced});
   const opened=[...$('provideradvanced').querySelectorAll('details[open]')].map(x=>x.querySelector('summary').textContent);
   renderAdvanced();for(const panel of $('provideradvanced').querySelectorAll('details'))panel.open=opened.includes(panel.querySelector('summary').textContent);
   renderCheaper();updateCost();refreshCredits(true);say('advancedmsg',t('Saved. Price display changes show now; other changes take effect when you restart the app.'));
@@ -1842,7 +1851,7 @@ $('wsimportform').onsubmit=async e=>{e.preventDefault();const file=$('importwork
   catch{setLink(false);$('wsimportok').disabled=false;return say('wsimportmsg',t('The Mondocraft program is not running.'),1)}
   setLink(true);j=await r.json().catch(()=>({}));$('wsimportok').disabled=false;
   if(r.status===401&&j.pair){$('wsimport').close();return showPairing(j.language)}
-  if(!r.ok)return say('wsimportmsg',j.error||String(r.status),1);
+  if(!r.ok)return say('wsimportmsg',Core.apiError(j.error)||String(r.status),1);
   if(mode==='update'){setServer({workspaces:j});renderWorkspaces();const d=j.imported;
     say('wsimportmsg',t('Updated {name}.',{name:d.name})+' '+tn(d.added,'Added {n} prompt.','Added {n} prompts.')+' '+tn(d.skipped,'Skipped {n} prompt already saved in the destination.','Skipped {n} prompts already saved in the destination.'));
     if(target===j.active&&(d.added||d.outputs)){try{setPrompts(await api('/api/prompts'))}catch(e){say('wsimportmsg',e.message,1)}poll()}return}
@@ -1930,7 +1939,7 @@ async function restoreBackup(password){const file=$('restorefile').files[0];if(!
   setLink(true);j=await r.json().catch(()=>({}));$('restorebackup').disabled=false;
   if(r.status===401&&j.pair)return showPairing(j.language);
   if(j.password)return openBackupPass('restore',j.password==='wrong'?t('Wrong password.'):'');
-  if(!r.ok)return say('backupmsg',j.error||String(r.status),1);
+  if(!r.ok)return say('backupmsg',Core.apiError(j.error)||String(r.status),1);
   try{sessionStorage.setItem('backup-restored',JSON.stringify(j))}catch{}
   reopenOptionsAt('restorebackup')}
 // ---- Browse: the server opens the system's folder dialog, since the browser cannot hand the page a folder path ----
@@ -2057,6 +2066,8 @@ $('copydebug').onclick=async e=>{const b=e.currentTarget;
 function renderNetwork(net){
   const v=Core.networkView(net);
   $('lanaccess').checked=v.on;
+  $('lancertificate').hidden=!net.certificate;
+  $('lanfingerprint').textContent=net.certificate?.fingerprint||'';
   $('lanwindows').hidden=!v.windows;if(v.windows){$('lanwindowstext').textContent=v.windows.text;$('lanwindowsbtn').hidden=!v.windows.button}
   $('lanpair').hidden=!v.ready;
   if(v.ready){$('lanqr').innerHTML=net.qr;$('lanurl').textContent=net.url;$('lancode').textContent=net.code}
@@ -2069,12 +2080,19 @@ async function refreshNetwork(refresh){
   try{const net=await api('/api/network'+(refresh?'?refresh=1':''));renderNetwork(net);
     if(net.on&&$('modal').style.display==='flex')later('network',()=>refreshNetwork(false),3000)}catch{}
 }
-const networkCall=(path,body,busy)=>async()=>{if(busy)busy.disabled=true;try{renderNetwork(await api(path,body()))}catch(e){say('lanmsg',e.message,1)}finally{if(busy)busy.disabled=false}};
+const networkCall=(path,body,busy,progress)=>async()=>{
+  if(busy?.disabled)return;
+  const label=busy?.textContent,width=busy?.style.width;
+  if(busy){busy.style.width=getComputedStyle(busy).width;busy.disabled=true;if(progress)busy.textContent=t(progress)}
+  try{renderNetwork(await api(path,body()))}catch(e){say('lanmsg',e.message,1)}
+  finally{if(busy){busy.disabled=false;busy.textContent=label;busy.style.width=width}}
+};
 $('lanaccess').onchange=async()=>{const on=$('lanaccess').checked;$('lanaccess').disabled=true;
-  try{const net=await api('/api/network',{on});renderNetwork(net);say('lanmsg',on?t('Network access is on.'):t('Network access is off.'));if(on)later('network',()=>refreshNetwork(false),3000)}
+  try{const net=await api('/api/network',{on});renderNetwork(net);if(!Core.networkView(net).note)say('lanmsg',on?t('Network access is on.'):t('Network access is off.'));if(on)later('network',()=>refreshNetwork(false),3000)}
   catch(e){$('lanaccess').checked=!on;say('lanmsg',e.message,1)}finally{$('lanaccess').disabled=false}};
+$('lanresetcert').onclick=networkCall('/api/network/certificate/reset',()=>({}),$('lanresetcert'));
 $('lannewcode').onclick=networkCall('/api/network/code',()=>({}));
-$('lanwindowsbtn').onclick=networkCall('/api/network/windows',()=>({}),$('lanwindowsbtn'));
+$('lanwindowsbtn').onclick=networkCall('/api/network/windows',()=>({}),$('lanwindowsbtn'),'running');
 $('landevices').addEventListener('click',e=>{const id=e.target.closest('[data-remove-device]')?.dataset.removeDevice;if(id)networkCall('/api/network/remove',()=>({id}))()});
 // ---- pairing: another device enters the code once; its cookie keeps it paired ----
 let pairingShown=false;

@@ -1,4 +1,5 @@
 secrets/
+mondocraft-ca.crt
 config.json
 history.jsonl
 downloads/

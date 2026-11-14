@@ -83,7 +83,7 @@ Video-frame references require ffmpeg. The [setup guide](docs/setup.md) covers d
 ## Author and contributors
 
 1. **[hodgemann](https://github.com/hodgemann)** — creator and project lead.
-2. **[hellonearthis](https://github.com/hellonearthis)** — early testing and a code-review report that informed fixes.
+2. **[hellonearthis](https://github.com/hellonearthis)** — early testing and code/security reviews that informed the fixes, including the security updates in 1.124.10.
 3. **Codex (OpenAI)** — AI development assistant.
 4. **Claude (Anthropic)** — AI development assistant.
 

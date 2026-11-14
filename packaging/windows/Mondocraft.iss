@@ -43,6 +43,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 [Files]
 Source: "{#BuildRoot}\build\windows\dist\Mondocraft\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+Source: "legacy-runtime.txt"; Flags: dontcopy
+
 [Icons]
 Name: "{userprograms}\Mondocraft"; Filename: "{app}\Mondocraft.exe"; WorkingDir: "{app}"
 Name: "{userdesktop}\Mondocraft"; Filename: "{app}\Mondocraft.exe"; WorkingDir: "{app}"; Tasks: desktopicon
@@ -125,5 +127,44 @@ begin
       DelTree(ExpandConstant('{app}\workspaces'), True, True, True);
     end;
     DeleteSettings(ExpandConstant('{app}\secrets'), not DeleteWork);
+  end;
+end;
+
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Lines, Dirs: TStringList;
+  I, Sep: Integer;
+  Relative, FileName, Folder, Digest: String;
+begin
+  if CurStep <> ssPostInstall then exit;
+  { Remove only unchanged files shipped by the flat 1.123.1 runtime.
+    Unknown and modified files survive; directories are removed only when empty. }
+  ExtractTemporaryFile('legacy-runtime.txt');
+  Lines := TStringList.Create;
+  Dirs := TStringList.Create;
+  try
+    Lines.LoadFromFile(ExpandConstant('{tmp}\legacy-runtime.txt'));
+    for I := 0 to Lines.Count - 1 do begin
+      Sep := Pos('|', Lines[I]);
+      Relative := Copy(Lines[I], 1, Sep - 1);
+      StringChangeEx(Relative, '/', '\', True);
+      Digest := Copy(Lines[I], Sep + 1, 64);
+      FileName := ExpandConstant('{app}\') + Relative;
+      if FileExists(FileName) then begin
+        if CompareText(GetSHA256OfFile(FileName), Digest) = 0 then
+          DeleteFile(FileName);
+      end;
+      Folder := ExtractFileDir(FileName);
+      while (Length(Folder) > Length(ExpandConstant('{app}'))) do begin
+        if Dirs.IndexOf(Folder) < 0 then Dirs.Add(Folder);
+        Folder := ExtractFileDir(Folder);
+      end;
+    end;
+    Dirs.Sort;
+    for I := Dirs.Count - 1 downto 0 do RemoveDir(Dirs[I]);
+  finally
+    Lines.Free;
+    Dirs.Free;
   end;
 end;

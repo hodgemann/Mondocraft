@@ -20,7 +20,7 @@ EXPECTED = {
 class ResponseHeaders(Base):
     def setUp(self):
         super().setUp()
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        self.srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
@@ -64,10 +64,30 @@ class ResponseHeaders(Base):
 
     def test_favicon_is_available_before_pairing_with_all_tab_sizes(self):
         # Like the page itself, its icon loads on a remote device's pairing screen.
-        with patch.object(self.s.Handler, "_local", return_value=False), \
-                patch.object(self.s, "lan_enabled", return_value=True), \
-                patch.object(self.s, "device_paired", return_value=False):
-            r, data = self.get("/favicon.ico")
+        import ssl
+        import lan_tls
+        import network_boundary
+        directory = self.tmp / 'favicon-tls'
+        identity = lan_tls.prepare(directory, {'127.0.0.1'})
+        ca = self.tmp / 'favicon-ca.crt'
+        ca.write_bytes(identity.ca_pem)
+        srv = network_boundary.configure(lan_tls.TLSServer(('127.0.0.1', 0), self.s.Handler,
+            lan_tls.context_from_identity(directory, identity)), 'lan', 'https', {'127.0.0.1'})
+        worker = threading.Thread(target=srv.serve_forever, daemon=True)
+        worker.start()
+        conn = http.client.HTTPSConnection('127.0.0.1', srv.server_port,
+                                           context=ssl.create_default_context(cafile=str(ca)), timeout=10)
+        try:
+            with patch.object(self.s, 'lan_enabled', return_value=True), \
+                    patch.object(self.s, 'device_paired', return_value=False):
+                conn.request('GET', '/favicon.ico')
+                r = conn.getresponse()
+                data = r.read()
+        finally:
+            conn.close()
+            srv.shutdown()
+            srv.server_close()
+            worker.join(timeout=10)
         self.assertEqual(r.status, 200)
         self.assertEqual(r.getheader("Content-Type"), "image/vnd.microsoft.icon")
         self.assertEqual(data, (self.s.APP / "favicon.ico").read_bytes())

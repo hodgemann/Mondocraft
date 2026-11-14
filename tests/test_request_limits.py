@@ -6,6 +6,7 @@ import json
 import socket
 import tempfile
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -17,7 +18,7 @@ from test_remix import Base
 class RequestLimits(Base):
     def setUp(self):
         super().setUp()
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        self.srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
@@ -57,6 +58,43 @@ class RequestLimits(Base):
                 self.assertEqual(r.status, 200)
         finally:
             conn.close()
+
+    def test_archive_upload_above_one_gib_is_streamed_without_size_rejection(self):
+        for path in ('/api/backup/restore', '/api/workspaces/import'):
+            # Announce 2 GiB, send only a tiny prefix. Acceptance followed by the
+            # incomplete-upload error proves there is no size rejection or large allocation.
+            status, body = self.raw(path, [('Content-Length', str(2 << 30))], b'PK')
+            self.assertEqual(status, 400)
+            self.assertIn('incomplete', body['error'])
+            with self.s.archive_operation():
+                pass  # failed upload released the shared gate
+
+    def test_archive_gate_refuses_before_upload_and_releases(self):
+        for path in ('/api/backup/restore', '/api/workspaces/import'):
+            with self.s.archive_operation():
+                status, body = self.raw(path, [('Content-Length', '1000000')], close_write=False)
+            self.assertEqual(status, 409)
+            self.assertIn('Another archive', body['error'])
+            status, body = self.raw(path, [('Content-Length', '1000')], b'x')
+            self.assertEqual(status, 400)
+            self.assertIn('incomplete', body['error'])
+
+    def test_archive_upload_uses_file_and_cleans_up(self):
+        for path, method in (('/api/backup/restore', '_restore_result'), ('/api/workspaces/import', '_import_workspace_result')):
+            captured = []
+            def receive(handler, stream):
+                captured.append(Path(stream.name))
+                self.assertEqual(stream.read(), b'synthetic archive')
+                return {'ok': True}, 200
+            with patch.object(self.s.Handler, method, receive), patch.object(self.s, 'read_body', side_effect=AssertionError('buffered')):
+                status, body = self.raw(path, [('Content-Length', '17')], b'synthetic archive')
+            self.assertEqual(status, 200)
+            self.assertTrue(body['ok'])
+            for _ in range(100):
+                if not captured[0].parent.exists():
+                    break
+                time.sleep(0.01)
+            self.assertFalse(captured[0].parent.exists())
 
     def test_missing_content_length_reads_an_empty_body(self):
         status, _ = self.raw("/api/discounts/dismiss", [])

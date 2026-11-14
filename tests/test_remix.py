@@ -168,7 +168,7 @@ class RemixTests(Base):
     def test_warming_flag_is_set_only_while_warm_up_runs(self):
         import urllib.request
         started, release = threading.Event(), threading.Event()
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
@@ -313,7 +313,7 @@ class HostedUrlTests(Base):
         import urllib.request
         from urllib.parse import quote
         path = self.first_image()
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             url = f"http://127.0.0.1:{srv.server_port}/api/refurl?p={quote(path)}"
@@ -416,7 +416,7 @@ class ProviderSwitchTests(Base):
 
     def state(self):
         import urllib.request
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}/api/state") as response:
@@ -609,7 +609,7 @@ class ImageCatalogTests(Base):
         import urllib.error
         import urllib.request
         original = self.s.load_config()
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{srv.server_port}"
 
@@ -647,7 +647,7 @@ class BalanceTests(Base):
     def test_balance_endpoint_uses_selected_models_provider_and_key(self):
         import urllib.error
         import urllib.request
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{srv.server_port}/api/balance"
         try:
@@ -707,7 +707,7 @@ class CreditBalanceTests(Base):
         import urllib.error
         import urllib.request
         self.add_bfl()
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{srv.server_port}"
 
@@ -989,7 +989,7 @@ class AdvancedOptionsTests(Base):
     def test_advanced_options_defaults_save_and_validate(self):
         import urllib.error
         import urllib.request
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{srv.server_port}"
 
@@ -1012,6 +1012,12 @@ class AdvancedOptionsTests(Base):
             self.assertFalse(saved["providers"]["wavespeed"]["values"]["startup_check_enabled"])
             self.assertEqual(saved["providers"]["wavespeed"]["values"]["base_url"], "https://api.example.com/api/v3")
             self.assertEqual(self.s.load_config()["provider_options"]["wavespeed"]["site_url"], "https://example.com/models")
+            for api_url in ApiUrlValidationTests.VALID + ["http://remote.example.com/v1", "http://[::1]:9000"]:
+                with save({"providers": {"wavespeed": {"base_url": api_url + "/"}}}) as response:
+                    self.assertEqual(json.load(response)["advanced"]["providers"]["wavespeed"]["values"]["base_url"], api_url)
+            # Human-page addresses retain their general URL policy.
+            with save({"providers": {"wavespeed": {"site_url": "http://169.254.1.1/models"}}}) as response:
+                self.assertEqual(json.load(response)["advanced"]["providers"]["wavespeed"]["values"]["site_url"], "http://169.254.1.1/models")
             with self.assertRaises(urllib.error.HTTPError):
                 save({"listen_port": 70000})
             with self.assertRaises(urllib.error.HTTPError):
@@ -1061,7 +1067,7 @@ class GenerationLimitTests(Base):
     def test_options_api_saves_and_validates_limit(self):
         import urllib.error
         import urllib.request
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{srv.server_port}"
         def post(value):
@@ -1095,7 +1101,7 @@ class CurrencyTests(Base):
             s.save_config(cfg)
         self.assertEqual(s.currency_state()["choice"], "auto")  # default: the browser's region
         self.assertEqual(s.currency_state()["rates"], {"USD": 1.0})
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), s.Handler)
+        srv = s.local_server(("127.0.0.1", 0), s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{srv.server_port}"
         def post(value):
@@ -1189,7 +1195,7 @@ class PromptEncryptionTests(Base):
 
     def test_options_endpoint_switches_encryption(self):
         import urllib.request
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{srv.server_port}"
         try:
@@ -1212,17 +1218,90 @@ class PromptEncryptionTests(Base):
             srv.server_close()
 
 
+class ApiUrlValidationTests(Base):
+    INVALID = [
+        "", "not a URL", "https:///path", "https://:443/path", "https://example.com:bad",
+        "https://example.com:65536", "https://example.com:", "https://[::1",
+        "https://[::1]ignored.example", "https://[::1]:", "https://[::1]extra:443",
+        "https://user@example.com", "https://@example.com", "https://example.com?q=1",
+        "https://example.com?", "https://example.com#", "https://example.com/a b",
+        "https://exam\tple.com", "https://example.com/\x00", "https://example.com/\x7f", "https://example.com/\x80",
+        "https://example.com\\@169.254.169.254", "https://%31%36%39.254.169.254",
+        "https://169.254.169.254", "https://169.254.0.1", "https://169.254.255.255",
+        "https://[fe80::1]", "https://[febf::1]", "https://[fe80::1%25eth0]",
+        "https://[::ffff:169.254.169.254]", "https://[::ffff:a9fe:a9fe]",
+        "https://2852039166", "https://0xa9fea9fe", "https://0251.0376.0251.0376",
+        "https://169.254.43518", "https://169.254.169.254.", "https://127.1",
+        "https://127.0.0.01", "https://[v1.anything]", "https://-bad.example",
+    ]
+    VALID = ["https://example.com/v1", "https://example.com:9443/a%20b",
+             "http://localhost:9000", "http://127.0.0.1:9000/v1",
+             "https://10.1.2.3", "https://172.16.0.1", "https://192.168.1.1",
+             "https://[::1]:9000/v1", "https://[fd00::1]", "https://[::ffff:192.168.1.1]",
+             "https://api.example.com."]
+
+    def test_parser_policies_without_network_or_disk_writes(self):
+        with patch("socket.getaddrinfo", side_effect=AssertionError("DNS lookup")), \
+                patch.object(self.s, "http", side_effect=AssertionError("outgoing request")), \
+                patch.object(self.s, "_write_private") as write:
+            for policy in (False, True):
+                for url in self.VALID:
+                    with self.subTest(url=url, policy=policy):
+                        self.assertEqual(self.s.validate_api_url("  " + url + "///  ", allow_remote_http=policy), url)
+                for url in self.INVALID:
+                    with self.subTest(url=url, policy=policy), self.assertRaises(ValueError):
+                        self.s.validate_api_url(url, allow_remote_http=policy)
+            for url in ("http://remote.example.com/v1", "http://[::1]:9000", "http://192.168.1.1"):
+                self.assertEqual(self.s.validate_api_url(url, allow_remote_http=True), url)
+                with self.assertRaises(ValueError):
+                    self.s.validate_api_url(url)
+            write.assert_not_called()
+
+    def test_both_save_paths_reject_before_any_write_or_outgoing_request(self):
+        import urllib.error
+        import urllib.request
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            with patch.object(self.s, "save_config") as save, patch.object(self.s, "_write_private") as write, \
+                    patch.object(self.s, "http", side_effect=AssertionError("outgoing request")):
+                for url in self.INVALID:
+                    with self.subTest(url=url):
+                        with self.assertRaises(ValueError):
+                            self.s.add_api_connection("Rejected", url, "placeholder-key")
+                        data = {"advanced": {"listen_port": 9001, "providers": {"wavespeed": {
+                            "startup_check_enabled": False, "base_url": url}}}}
+                        req = urllib.request.Request(f"http://127.0.0.1:{srv.server_port}/api/options",
+                            data=json.dumps(data).encode(), headers={"Content-Type": "application/json"})
+                        with self.assertRaises(urllib.error.HTTPError) as error:
+                            urllib.request.urlopen(req)
+                        self.assertEqual(error.exception.code, 400)
+                        error.exception.read()
+                        error.exception.close()
+                save.assert_not_called()
+                write.assert_not_called()
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
 class ApiConnectionTests(Base):
     def setUp(self):
         super().setUp()
         self.s.API_CONNECTIONS.unlink(missing_ok=True)
         self.s.API_CONNECTION_KEY.unlink(missing_ok=True)
 
+    def test_valid_destinations_round_trip(self):
+        with patch.object(self.s, "http", side_effect=AssertionError("outgoing request")):
+            for i, url in enumerate(ApiUrlValidationTests.VALID):
+                saved = self.s.add_api_connection(f"Fixture {i}", "  " + url + "/  ", "placeholder-key")
+                self.assertEqual(saved[-1]["base_url"], url)
+
     def test_settings_store_multiple_encrypted_api_entries_without_returning_keys(self):
         import urllib.error
         import urllib.request
 
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{srv.server_port}"
 
@@ -1293,7 +1372,7 @@ class VideoTests(Base):
         from urllib.parse import quote
         b, _ = self.vid("seedance25")
         f = self.s.JOBS[b["jobs"][0]]["files"][0]
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             base = f"http://127.0.0.1:{srv.server_port}/api/refurl?p={quote(f)}"
@@ -1511,7 +1590,7 @@ class VideoTests(Base):
         f = self.tmp / "clip.mp4"
         f.write_bytes(bytes(range(100)))
         self.s.ALLOWED_FILES.add(str(f))
-        srv = ThreadingHTTPServer(("127.0.0.1", 0), self.s.Handler)
+        srv = self.s.local_server(("127.0.0.1", 0), self.s.Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
             from urllib.parse import quote
@@ -2127,18 +2206,26 @@ def tearDownModule():
 
 class NetworkAccessTests(Base):
     """Options → Network access: other devices pair with a code; this computer needs none. No network leaves the machine:
-    requests go to 127.0.0.1 and `is_local_client` is patched to play another device."""
+    requests use separate explicitly labelled local HTTP and verified LAN TLS listeners on loopback."""
 
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
-        cls.app = ThreadingHTTPServer(("127.0.0.1", 0), cls.s.Handler)
-        threading.Thread(target=cls.app.serve_forever, daemon=True).start()
+        import lan_tls, network_boundary, ssl
+        cls.local_app = cls.s.local_server(("127.0.0.1", 0), cls.s.Handler)
+        identity = lan_tls.prepare(cls.tmp / "test-tls", {"127.0.0.1", "192.168.1.20"})
+        cls.ca = cls.tmp / "test-ca.crt"
+        cls.ca.write_bytes(identity.ca_pem)
+        cls.app = network_boundary.configure(lan_tls.TLSServer(("127.0.0.1", 0), cls.s.Handler,
+            lan_tls.context_from_identity(cls.tmp / "test-tls", identity)), "lan", "https", {"127.0.0.1", "192.168.1.20"})
+        for srv in (cls.app, cls.local_app):
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
 
     @classmethod
     def tearDownClass(cls):
-        cls.app.shutdown()
-        cls.app.server_close()
+        for srv in (cls.app, cls.local_app):
+            srv.shutdown()
+            srv.server_close()
 
     def setUp(self):
         super().setUp()
@@ -2154,14 +2241,18 @@ class NetworkAccessTests(Base):
 
     def call(self, path, body=None, cookie="", host=None, remote=True):
         import http.client
-        conn = http.client.HTTPConnection("127.0.0.1", self.app.server_port, timeout=10)
-        headers = {"Host": host or f"192.168.1.20:{self.app.server_port}", "User-Agent": "Mozilla/5.0 (iPhone) Safari/604.1"}
+        import ssl
+        srv = self.app if remote else self.local_app
+        conn = (http.client.HTTPSConnection("127.0.0.1", srv.server_port, timeout=10,
+                    context=ssl.create_default_context(cafile=str(self.ca))) if remote else
+                http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10))
+        headers = {"Host": host or f"{'192.168.1.20' if remote else '127.0.0.1'}:{srv.server_port}",
+                   "User-Agent": "Mozilla/5.0 (iPhone) Safari/604.1"}
         if cookie:
             headers["Cookie"] = cookie
-        with patch.object(self.s, "is_local_client", return_value=not remote):
-            conn.request("POST" if body is not None else "GET", path, json.dumps(body) if body is not None else None, headers)
-            r = conn.getresponse()
-            data = r.read()
+        conn.request("POST" if body is not None else "GET", path, json.dumps(body) if body is not None else None, headers)
+        r = conn.getresponse()
+        data = r.read()
         conn.close()
         return r.status, (json.loads(data) if r.getheader("Content-Type", "").startswith("application/json") else data), r
 
@@ -2195,7 +2286,7 @@ class NetworkAccessTests(Base):
         self.assertEqual(self.call("/api/pair", {"code": code})[0], 403)
 
     def test_this_computer_needs_no_code_and_keeps_its_own_controls(self):
-        status, body, _ = self.call("/api/state", host=f"127.0.0.1:{self.app.server_port}", remote=False)
+        status, body, _ = self.call("/api/state", host=f"127.0.0.1:{self.local_app.server_port}", remote=False)
         self.assertEqual((status, body["client"]), (200, {"local": True}))
         cookie = self.call("/api/pair", {"code": self.s.pairing_code()})[2].getheader("Set-Cookie").split(";")[0]
         self.assertEqual(self.call("/api/network", cookie=cookie)[0], 403)  # a paired device cannot pair others
@@ -2238,12 +2329,14 @@ class WindowsSetupTests(Base):
 
     def test_forward_script_replaces_old_forwards_and_opens_the_port(self):
         script = self.s.forward_script(8765, "192.168.1.5", "172.18.0.3", [("192.168.1.5", "172.18.0.2")])
-        self.assertIn("portproxy delete v4tov4 listenport=8765 listenaddress=192.168.1.5", script)
+        self.assertIn('Only the stored four-tuple', script)
+        self.assertIn('if ($rows -contains $tuple)', script)
+        self.assertNotIn("Where-Object Name -like", script)
         self.assertIn("portproxy add v4tov4 listenport=8765 listenaddress=192.168.1.5 connectport=8765 connectaddress=172.18.0.3", script)
         self.assertIn("New-NetFirewallRule -Name 'Mondocraft-8765'", script)
         self.assertIn("-Profile Private,Domain", script)
         self.assertNotIn("wslconfig", script.lower())
-        self.assertNotIn("0.0.0.0", script)  # Windows' own 127.0.0.1:8765 stays WSL's localhost forwarding
+        self.assertIn("unowned port forward", script)
 
     def test_firewall_rule_covers_the_port_for_wsl_on_private_networks(self):
         script = self.s.firewall_script(8765)
@@ -2257,6 +2350,39 @@ class WindowsSetupTests(Base):
         return (patch.object(self.s, "_is_wsl", return_value=True), patch.object(self.s, "_powershell", side_effect=ps),
                 patch.object(self.s, "lan_address", return_value="172.18.0.3"),
                 patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, mode + "\n", "")))
+
+    def test_native_and_mirrored_https_setup_never_forward_local_control(self):
+        import subprocess
+        ps = lambda *a, **k: subprocess.CompletedProcess([], 0, 'rule\nhvrule\naddress=192.168.1.5\n', '')
+        for mode in ('native', 'mirrored'):
+            with patch.object(self.s, '_is_wsl', return_value=mode != 'native'), \
+                    patch.object(sys, 'platform', 'win32' if mode == 'native' else 'linux'), \
+                    patch.object(self.s, '_powershell', side_effect=ps), \
+                    patch('subprocess.run', return_value=subprocess.CompletedProcess([], 0, mode, '')):
+                state = self.s.windows_setup_state(9443, refresh=True)
+                self.assertEqual(state['mode'], mode)
+                self.assertTrue(state['forward'])
+                self.assertTrue(state['firewall'])
+                self.s.set_up_windows(9443)
+            script = self.s.firewall_script(9443, native=mode == 'native')
+            self.assertNotIn('portproxy add', script)
+            self.assertNotIn('8765', script)
+            self.assertNotIn("Where-Object Name -like", script)
+            self.assertIn('-LocalPort' if mode == 'native' else '-LocalPorts', script)
+        self.s._windows_state.clear()
+
+    def test_forward_migration_requires_exact_ownership_and_refuses_conflicts(self):
+        script = self.s.forward_script(9443, '192.168.1.5', '172.18.0.3', [('10.0.0.99', '172.18.0.99')])
+        self.assertNotIn('10.0.0.99', script)
+        self.assertIn('if ($rows -contains $tuple)', script)
+        self.assertIn('Mondocraft TLS v1;192.168.1.5;9443;172.18.0.3;9443', script)
+        self.assertIn('An unowned port forward', script)
+        self.assertIn('$r.DisplayName', script)
+        self.assertIn('$r.Direction', script)
+        self.assertIn('$r.Action', script)
+        self.assertIn('$a.LocalAddress', script)
+        self.assertIn('$app.Program', script)
+        self.assertIn('$svc.Service', script)
 
     def test_state_follows_wsls_address(self):
         import subprocess
@@ -2296,8 +2422,8 @@ class WindowsSetupTests(Base):
     def test_network_state_gives_windows_address_once_the_forward_works(self):
         import subprocess
         self.s.save_config({"download_dir": str(self.tmp / "dl"), "lan_access": True})
-        srv = self.s.LISTENER["srv"]
-        port = srv.server_port if srv else self.s.load_config()["listen_port"]
+        from types import SimpleNamespace
+        port = 9443
         try:
             for done in (False, True):
                 out = ("rule\n" if done else "") + "address=192.168.1.5\n" + self.NETSH \
@@ -2305,9 +2431,10 @@ class WindowsSetupTests(Base):
                 ps = lambda script, timeout=60: subprocess.CompletedProcess([], 0, out, "")
                 self.s._windows_state.clear()
                 a, b, c, d = self._windows("nat", ps)
-                with a, b, c, d:
+                with a, b, c, d, patch.dict(self.s.LISTENER, tls=SimpleNamespace(server_port=port),
+                                           hosts={"192.168.1.5", "127.0.0.1"}, identity=None):
                     st = self.s.network_state()
-                self.assertEqual(st["url"], f"http://192.168.1.5:{port}" if done else "")
+                self.assertEqual(st["url"], f"https://192.168.1.5:{port}" if done else "")
                 self.assertNotIn("old", st["windows"])
         finally:
             self.s._windows_state.clear()

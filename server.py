@@ -19,6 +19,7 @@ import mimetypes
 import os
 import random
 import re
+import ipaddress
 import statistics
 import sys
 import tempfile
@@ -28,6 +29,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections import Counter, deque
+from contextlib import ExitStack, contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -40,6 +42,13 @@ import prompt_remix
 import ref_tags
 import dev_notes
 import video_frame
+import private_files
+import outbound_http
+from outbound_http import validate_api_url
+import network_boundary
+import lan_tls
+import backup
+import archive_stream
 import providers
 from providers import wavespeed as provider
 
@@ -53,21 +62,22 @@ for _mime, _ext in (("image/png", ".png"), ("image/jpeg", ".jpg"), ("image/jpeg"
                     ("image/avif", ".avif"), ("image/gif", ".gif"), ("model/obj", ".obj"), ("model/stl", ".stl")):
     mimetypes.add_type(_mime, _ext)
 MODEL_EXT = {'.glb', '.gltf', '.obj', '.fbx', '.stl'}
-APP = Path(__file__).resolve().parent
+RESOURCES = Path(__file__).resolve().parent
+APP = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else RESOURCES
 STARTUP_ID = uuid.uuid4().hex
 
 
 def app_version() -> str:
     """Mondocraft's version from the VERSION file (CHANGELOG.md lists every version)."""
     try:
-        return (APP / "VERSION").read_text(encoding="utf-8").strip()
+        return (RESOURCES / "VERSION").read_text(encoding="utf-8").strip()
     except OSError:
         return ""
 
 
 def page_html() -> bytes:
     """index.html with the version written into its label in the lower left of the creation panel."""
-    page = (APP / "index.html").read_text(encoding="utf-8")
+    page = (RESOURCES / "index.html").read_text(encoding="utf-8")
     version = app_version()
     label = (f'<small id="version" class="offline-ok" data-tooltip="Mondocraft version">'
              f'<a href="https://github.com/hodgemann/Mondocraft" target="_blank" '
@@ -281,7 +291,7 @@ def currency_state(cfg: dict | None = None) -> dict:
 
 # Page language. The page is written in US English; each other language is a file locales/<code>.json mapping
 # the English text to its translation, with "_meta": {"name": its own name, "english": its English name, "dir": "ltr"/"rtl"}.
-LOCALES = APP / "locales"
+LOCALES = RESOURCES / "locales"
 AUTO_LANGUAGE = "auto"  # the page picks the language closest to the browser's languages
 SOURCE_LANGUAGE = {"code": "en-US", "name": "English (US)", "english": "English (US)", "dir": "ltr"}
 LANGUAGE_CODE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
@@ -380,7 +390,7 @@ def checked_count(model: dict, count) -> int:
 
 
 def load_config() -> dict:
-    cfg = {"download_dir": str(APP / "downloads"), "listen_port": 8765,
+    cfg = {"download_dir": str(APP / "downloads"), "listen_port": 8765, "lan_https_port": 9443,
            "provider_options": {name: {key: spec["default"] for key, spec in mod.ADVANCED_OPTIONS.items()}
                                 for name, mod in PROVIDERS.items()}}
     try:
@@ -402,7 +412,7 @@ def add_dev_note(body: dict) -> dict:
     if not isinstance(target, dict) or not isinstance(page, dict):
         raise ValueError("The note has no element.")
     page = {str(k): v for k, v in page.items() if isinstance(v, (str, int, float))}
-    refs = dev_notes.code_refs(target, [APP / "index.html", APP / "ui_core.js"], APP)
+    refs = dev_notes.code_refs(target, [RESOURCES / "index.html", RESOURCES / "ui_core.js"], RESOURCES)
     line = dev_notes.note_line(note, target, page, refs)
     with _lock:
         dev_notes.append_todo(TODO, line)
@@ -419,7 +429,7 @@ def log_page_error(body: dict) -> None:
 
 def advanced_state(cfg: dict | None = None) -> dict:
     cfg = cfg or load_config()
-    return {"listen_port": cfg["listen_port"],
+    return {"listen_port": cfg["listen_port"], "lan_https_port": cfg["lan_https_port"],
             "providers": {name: {"label": mod.DISPLAY_NAME, "options": mod.ADVANCED_OPTIONS,
                                  "values": cfg["provider_options"][name]}
                           for name, mod in PROVIDERS.items()}}
@@ -638,18 +648,20 @@ def local_history_entry(entry: dict, roots: dict[str, Path]) -> dict:
     return _walk_paths({k: v for k, v in entry.items() if k != "roots"}, local)
 
 
-def history_entries(path: Path | None = None, strict: bool = False) -> list[dict]:
+def iter_history_entries(path: Path | None = None, strict: bool = False):
     """A history file's entries (default: the active workspace's) with their paths resolved on this computer."""
     roots = _history_file_roots(path)
-    out = []
-    for line in read_history_lines(strict=strict, path=path):
+    for line in iter_history_lines(strict=strict, path=path):
         try:
             entry = json.loads(line)
         except ValueError:
             continue
         if isinstance(entry, dict):
-            out.append(local_history_entry(entry, roots))
-    return out
+            yield local_history_entry(entry, roots)
+
+
+def history_entries(path: Path | None = None, strict: bool = False) -> list[dict]:
+    return list(iter_history_entries(path, strict))
 
 
 def save_dir() -> str:
@@ -852,11 +864,7 @@ API_CONNECTION_KEY = APP / "secrets" / "apis.key"
 
 
 def _write_private(path: Path, data: bytes) -> None:
-    path.parent.mkdir(mode=0o700, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_bytes(data)
-    os.chmod(tmp, 0o600)
-    tmp.replace(path)
+    private_files.atomic_write(path, data, _secrets_dir() if path.parent == _secrets_dir() else None)
 
 
 def _api_cipher():
@@ -884,19 +892,12 @@ def list_api_connections() -> list[dict]:
     return [{"id": e["id"], "name": e["name"], "base_url": e["base_url"]} for e in _api_connections()]
 
 
+
 def add_api_connection(name: str, base_url: str, api_key: str) -> list[dict]:
-    name, base_url, api_key = name.strip(), base_url.strip().rstrip("/"), api_key.strip()
+    name, api_key = name.strip(), api_key.strip()
     if not name or len(name) > 80:
         raise ValueError("Enter an API name of at most 80 characters.")
-    try:
-        u = urlparse(base_url)
-        host = u.hostname
-        _ = u.port  # accessing port also rejects malformed port numbers
-    except ValueError:
-        u, host = None, None
-    if u is None or (u.scheme != "https" and not (u.scheme == "http" and host in ("localhost", "127.0.0.1"))) \
-            or not host or u.username or u.password or u.query or u.fragment or any(c.isspace() for c in base_url):
-        raise ValueError("Enter an HTTPS base URL, or an HTTP URL on localhost, without credentials or a query.")
+    base_url = validate_api_url(base_url)
     if not api_key:
         raise ValueError("Enter an API key.")
     with _lock:
@@ -945,13 +946,22 @@ def _prompt_cipher(create: bool = False):
 
 
 def _has_encrypted_prompt_data() -> bool:
-    for path in [f[k] for f in all_workspace_paths() for k in ("prompts", "remix_rejections", "history")]:
-        try:
-            data = path.read_bytes()
-        except FileNotFoundError:
-            continue
-        if data.startswith(PROMPT_MAGIC) or b"\n" + PROMPT_MAGIC in data:
-            return True
+    for paths in all_workspace_paths():
+        for key in ('prompts', 'remix_rejections', 'history'):
+            try:
+                with paths[key].open('rb') as stream:
+                    tail = b''
+                    first = True
+                    while True:
+                        part = stream.read(backup.CHUNK)
+                        if not part:
+                            break
+                        data = tail + part
+                        if (first and data.startswith(PROMPT_MAGIC)) or b'\n' + PROMPT_MAGIC in data:
+                            return True
+                        tail, first = data[-len(PROMPT_MAGIC):], False
+            except FileNotFoundError:
+                continue
     return False
 
 
@@ -980,29 +990,26 @@ def write_prompt_file(path: Path, text: str) -> None:
     _write_private(path, _encode_prompt_data(text, prompts_encrypted()))
 
 
-def read_history_lines(strict: bool = True, path: Path | None = None) -> list[str]:
-    """history.jsonl (default: the active workspace's) as JSON lines, each decrypted when encrypted. Not strict,
-    lines the key cannot open are left out (and stay in the file)."""
+def iter_history_lines(strict: bool = True, path: Path | None = None):
     path = path or HISTORY
     if not path.exists():
-        return []
-    lines = [line for line in path.read_bytes().splitlines() if line.strip()]
-    if not any(line.startswith(PROMPT_MAGIC) for line in lines):
-        return [line.decode() for line in lines]
-    try:
-        cipher = _prompt_cipher()
-    except PromptFileError:
-        if strict:
-            raise
-        return [line.decode() for line in lines if not line.startswith(PROMPT_MAGIC)]
-    out = []
-    for line in lines:
-        try:
-            out.append(_decode_prompt_data(line, path.name, cipher))
-        except PromptFileError:
-            if strict:
-                raise
-    return out
+        return
+    cipher = None
+    with path.open('rb') as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            try:
+                if line.startswith(PROMPT_MAGIC) and cipher is None:
+                    cipher = _prompt_cipher()
+                yield _decode_prompt_data(line.rstrip(b'\r\n'), path.name, cipher)
+            except PromptFileError:
+                if strict:
+                    raise
+
+
+def read_history_lines(strict: bool = True, path: Path | None = None) -> list[str]:
+    return list(iter_history_lines(strict, path))
 
 
 def history_line(entry: dict) -> str:
@@ -1643,6 +1650,7 @@ def _retain_remix_sources(kind: str, sources: list[str]) -> None:
 
 
 _remix_warmups = 0
+_remix_warm_generation = 0
 _remix_warmups_lock = threading.Lock()
 
 
@@ -1652,17 +1660,30 @@ def remix_warming() -> bool:
 
 
 def warm_remix() -> None:
-    """Prepare in the background what the first remix click of each kind asks for: the saved prompts parsed, their
-    near-copy families and the parsed corpus. A click that arrives meanwhile waits for this work instead of
-    repeating it."""
-    global _remix_warmups
+    """Coalesce reload warm-ups into one runner and one latest-state rerun.
+
+    Sequential archive imports must not accumulate background catalog/corpus
+    copies after the archive gate is released.
+    """
+    global _remix_warmups, _remix_warm_generation
     with _remix_warmups_lock:
-        _remix_warmups += 1
+        _remix_warm_generation += 1
+        if _remix_warmups:
+            return
+        _remix_warmups = 1
     try:
-        _warm_remix()
-    finally:
+        while True:
+            with _remix_warmups_lock:
+                generation = _remix_warm_generation
+            _warm_remix()
+            with _remix_warmups_lock:
+                if generation == _remix_warm_generation:
+                    _remix_warmups = 0
+                    return
+    except BaseException:
         with _remix_warmups_lock:
-            _remix_warmups -= 1
+            _remix_warmups = 0
+        raise
 
 
 def _warm_remix() -> None:
@@ -1836,6 +1857,7 @@ WSError = provider.ProviderError
 def http(method: str, url: str, *, key: str | None = None, body: dict | None = None,
          raw: bytes | None = None, ctype: str | None = None, timeout: float = 60,
          headers: dict | None = None) -> tuple[int, bytes]:
+    protected = bool(key or headers)
     headers = {"User-Agent": "mondocraft/1.0", **(headers or {})}
     data = None
     if key:
@@ -1848,7 +1870,7 @@ def http(method: str, url: str, *, key: str | None = None, body: dict | None = N
         headers["Content-Type"] = ctype or "application/octet-stream"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with outbound_http.open_request(req, timeout=timeout, protected=protected) as r:
             return r.status, r.read()
     except urllib.error.HTTPError as e:
         return e.code, e.read()
@@ -2414,7 +2436,6 @@ def list_folders(path: str = "") -> dict:
 # current files aside while it puts the new ones in place, and puts them back if any step fails.
 # --------------------------------------------------------------------------
 BACKUP_MANIFEST = "mondocraft-backup.json"
-BACKUP_LIMIT = 1024 * 1024 * 1024
 BACKUP_WS_DIR = "workspace-files"
 _SECRET_NAME = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$")
 _WS_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -2609,53 +2630,126 @@ WORKSPACE_IMPORT_MODES = ("new", "replace", "update")
 _ZIP_OUTPUT_NAME = re.compile(r'^[^\\/:*?"<>|\x00-\x1f]{1,255}$')
 
 
-def read_workspace_zip(data: bytes) -> dict:
-    """A checked workspace zip: {"workspace": {name, theme}, "texts": {file name: text}, "history": [entries],
-    "outputs": {"downloads/<name>": bytes}}. Raises ValueError for anything that is not a Mondocraft workspace zip
-    (damaged, protected, a newer format, unsafe or unknown file names, unreadable prompt files)."""
-    import backup
-    not_ws = "The file is not a Mondocraft workspace zip."
+def read_workspace_zip(data: bytes, staged=None) -> dict:
+    """Validate a workspace completely, keeping text, history and indexes on disk."""
+    files = staged if staged is not None else backup.read_zip(data)
+    store = staged.store if staged is not None else None
+    outputs = store.mapping() if store else {}
+    paths = store.mapping() if store else {}
+    history = store.sequence() if store else []
+    texts, manifest, count = {}, {}, 0
+    raw_manifest = files.get(WORKSPACE_ZIP_MANIFEST, b'')
+    if isinstance(raw_manifest, bytes):
+        raw_manifest = raw_manifest.decode()
     try:
-        files = backup.read_zip(data, None)
-    except backup.PasswordNeeded:
-        raise ValueError(not_ws) from None
-    try:
-        manifest = json.loads(files.get(WORKSPACE_ZIP_MANIFEST, b""))
-    except ValueError:
-        raise ValueError(not_ws) from None
-    if not isinstance(manifest, dict) or manifest.get("app") != "Mondocraft" or manifest.get("kind") != "workspace":
-        raise ValueError(not_ws)
-    if not isinstance(manifest.get("format"), int) or manifest["format"] > WORKSPACE_ZIP_FORMAT:
+        with archive_stream.text_stream(raw_manifest) as stream:
+            reader = archive_stream.JSONReader(stream)
+            for key in reader.fields():
+                if key in ('app', 'kind', 'format'):
+                    manifest[key] = reader.value()
+                elif key == 'workspace':
+                    ws_info = {}
+                    if reader.peek() == '{':
+                        for field in reader.fields():
+                            if field in ('name', 'theme'):
+                                ws_info[field] = reader.value()
+                            else:
+                                reader.skip()
+                    else:
+                        reader.skip()
+                    manifest[key] = ws_info
+                elif key == 'paths':
+                    paths = store.mapping() if store else {}
+                    if reader.peek() == '{':
+                        for name in reader.fields():
+                            root = reader.value()
+                            if isinstance(root, str) and _ROOTED.match(root):
+                                paths[name] = root
+                    else:
+                        reader.skip()
+                else:
+                    reader.skip()
+            reader.finish()
+    except (ValueError, UnicodeError):
+        raise ValueError("The file is not a Mondocraft workspace zip.") from None
+    if manifest.get('app') != 'Mondocraft' or manifest.get('kind') != 'workspace':
+        raise ValueError("The file is not a Mondocraft workspace zip.")
+    if not isinstance(manifest.get('format'), int) or manifest['format'] > WORKSPACE_ZIP_FORMAT:
         raise ValueError("The zip comes from a newer Mondocraft. Update Mondocraft, then import it.")
-    texts, outputs, history = {}, {}, []
     for name, raw in files.items():
         if name == WORKSPACE_ZIP_MANIFEST:
             continue
-        head, _, tail = name.partition("/")
-        if head == WORKSPACE_ZIP_DOWNLOADS and _ZIP_OUTPUT_NAME.match(tail) and tail.strip(". ") and not tail.startswith(" "):
+        head, _, tail = name.partition('/')
+        if head == WORKSPACE_ZIP_DOWNLOADS and _ZIP_OUTPUT_NAME.match(tail) and tail.strip('. ') and not tail.startswith(' '):
             outputs[name] = raw
             continue
         if name not in WORKSPACE_FILES.values():
             raise ValueError(f"The zip holds a file Mondocraft does not import: {name}")
+        value = raw.decode() if isinstance(raw, bytes) else raw
         try:
-            text = raw.decode()
-            if name == WORKSPACE_FILES["history"]:
-                history = [json.loads(line) for line in text.splitlines() if line.strip()]
-                if not all(isinstance(e, dict) for e in history):
-                    raise ValueError
+            if name == WORKSPACE_FILES['history']:
+                with archive_stream.text_stream(value) as stream:
+                    for line in stream:
+                        if line.strip():
+                            entry = json.loads(line)
+                            if not isinstance(entry, dict):
+                                raise ValueError
+                            history.append(entry)
+            elif name == WORKSPACE_FILES['prompts']:
+                count = sum(1 for _ in archive_stream.json_array(value))
             else:
-                json.loads(text)
-        except ValueError:
+                archive_stream.validate(value)
+        except (ValueError, UnicodeError):
             raise ValueError(f"The zip's {name} cannot be read.") from None
-        texts[name] = text
-    prompts = texts.get(WORKSPACE_FILES["prompts"])
-    if prompts is not None and not isinstance(json.loads(prompts), list):
-        raise ValueError(f"The zip's {WORKSPACE_FILES['prompts']} cannot be read.")
-    ws = manifest.get("workspace") if isinstance(manifest.get("workspace"), dict) else {}
-    where = manifest.get("paths") if isinstance(manifest.get("paths"), dict) else {}
-    where = {z: r for z, r in where.items() if z in outputs and isinstance(r, str) and _ROOTED.match(r)}
-    return {"workspace": {"name": ws.get("name"), "theme": _ws_theme(ws.get("theme"))},
-            "texts": texts, "history": history, "outputs": outputs, "paths": where}
+        texts[name] = value
+    filtered = store.mapping() if store else {}
+    for name, root in paths.items():
+        if name in outputs:
+            filtered[name] = root
+    paths = filtered
+    ws = manifest.get('workspace') if isinstance(manifest.get('workspace'), dict) else {}
+    return {'workspace': {'name': ws.get('name'), 'theme': _ws_theme(ws.get('theme'))},
+            'texts': texts, 'history': history, 'outputs': outputs, 'paths': paths,
+            'prompt_count': count, 'store': store,
+            'directory': next(iter(files.values())).parent if store else None}
+
+
+def _archive_temp(checked, label):
+    path = checked['directory'] / (label + '-' + uuid.uuid4().hex)
+    private_files.stage(path, b'', checked['directory'])
+    return path
+
+
+def _archive_plain(path, checked):
+    """Read an existing encrypted catalog into a private, disk-backed plaintext stage."""
+    with path.open('rb') as stream:
+        encrypted = stream.read(len(PROMPT_MAGIC)) == PROMPT_MAGIC
+    if not encrypted:
+        return path
+    target = _archive_temp(checked, 'plain')
+    try:
+        archive_stream.fernet_decrypt_file(path, target, _prompt_cipher(), PROMPT_MAGIC)
+    except Exception as exc:
+        from cryptography.fernet import InvalidToken
+        if isinstance(exc, InvalidToken):
+            raise PromptFileError(f"{path.name} does not match secrets/prompts.key.") from None
+        raise
+    return target
+
+
+def _write_archive_text(path, value, encrypt=True):
+    if not isinstance(value, Path):
+        return write_prompt_file(path, value) if encrypt else _write_private(path, value.encode())
+    if encrypt and prompts_encrypted():
+        target = value.with_name('encrypted-' + uuid.uuid4().hex)
+        private_files.stage(target, b'', value.parent)
+        try:
+            archive_stream.fernet_encrypt_file(value, target, _prompt_cipher(create=True), PROMPT_MAGIC)
+            _write_private(path, target)
+        finally:
+            target.unlink(missing_ok=True)
+    else:
+        _write_private(path, value)
 
 
 def _free_ws_name(name, spaces: list[dict]) -> str:
@@ -2709,17 +2803,18 @@ def _write_workspace_files(folder: Path, checked: dict, files: dict[str, Path] |
     (into `folder`'s downloads subfolder); returns every file written. `keep_history` entries go first in the history,
     unchanged. Any failure removes the files written so far."""
     files = files or {key: folder / name for key, name in WORKSPACE_FILES.items()}
-    written: list[Path] = []
+    store = checked.get('store')
+    written = store.sequence() if store else []
     try:
-        places: dict[str, str] = {}
+        places = store.mapping() if store else {}
         if checked["outputs"]:
             out_dir = folder / WORKSPACE_ZIP_DOWNLOADS
             out_dir.mkdir(parents=True, exist_ok=True)
             for zname, raw in checked["outputs"].items():
-                dest = _free_file(out_dir, zname.partition("/")[2], set(written))
+                dest = _free_file(out_dir, zname.partition("/")[2], ())
                 with open(dest, "xb") as f:   # never over an existing file
                     written.append(dest)
-                    f.write(raw)
+                    backup.copy_value(raw, f)
                 places[zname] = str(dest)
         for key in ("prompts", "remix_rejections", "prompt_rejections"):
             text = checked["texts"].get(WORKSPACE_FILES[key])
@@ -2728,16 +2823,24 @@ def _write_workspace_files(folder: Path, checked: dict, files: dict[str, Path] |
             path = files[key]
             written.append(path)
             if key == "prompt_rejections":   # counts keyed by hashes: always plain, as the program writes it
-                _write_private(path, text.encode())
+                _write_archive_text(path, text, encrypt=False)
             else:
-                write_prompt_file(path, text)
+                _write_archive_text(path, text)
         if checked["history"]:
             path = files["history"]
             written.append(path)
             roots = roots or _new_workspace_roots(folder)
-            _write_private(path, "".join(history_line(e) + "\n" for e in [*keep_history, *(
-                stored_history_entry(_imported_entry(e, places, checked.get("paths") or {}), roots)
-                for e in checked["history"])]).encode())
+            staged_history = _archive_temp(checked, 'history')
+            try:
+                with staged_history.open('w', encoding='utf-8') as out:
+                    for e in keep_history:
+                        out.write(history_line(e) + '\n')
+                    for e in checked['history']:
+                        out.write(history_line(stored_history_entry(
+                            _imported_entry(e, places, checked.get('paths') or {}), roots)) + '\n')
+                _write_private(path, staged_history)
+            finally:
+                staged_history.unlink(missing_ok=True)
     except Exception:
         for p in written:
             p.unlink(missing_ok=True)
@@ -2749,10 +2852,10 @@ def _replace_workspace(checked: dict, target) -> str:
     """The zip's saved prompts, rejection records and history take the place of the target workspace's (a file the
     zip lacks is removed); the target keeps its name, colour theme and folders. Outputs go into the target folder's
     downloads subfolder. Any failure puts the target's files back as they were. Returns the target's name."""
-    with _lock:
+    with _lock, ExitStack() as rollback:
         ws, files = _workspace_files_now(target if isinstance(target, str) else "")
         folder = APP if ws["main"] else Path(ws["folder"])
-        old = {p: p.read_bytes() if p.is_file() else None for p in files.values()}
+        old = rollback.enter_context(_workspace_rollback(files.values()))
         try:
             written = _write_workspace_files(folder, checked, files, roots=history_roots(ws))
         except Exception:
@@ -2810,129 +2913,190 @@ def _merge_rejections(old, new):
 
 
 def _update_workspace(checked: dict, target) -> dict:
-    """Merge the zip into the target workspace: saved prompts it lacks (the same match as Transfer prompts; exact
-    duplicates are skipped), rejection records and history entries not already there, and every output in the zip
-    that the workspace does not already have with the same bytes; history entries it already had point at them. The target keeps its name, colour theme, folders and settings; files with nothing new
-    are left untouched. Any failure puts the target's files back. Returns {"name", "added", "skipped", "outputs"}."""
-    with _lock:
-        ws, files = _workspace_files_now(target if isinstance(target, str) else "")
-        folder = APP if ws["main"] else Path(ws["folder"])
-        _, items = _workspace_catalog(ws["id"])
-        texts = checked["texts"]
-
-        def key(p):
-            return _prompt_key(p.get("kind", prompt_kind(p.get("model", ""))), p["text"])
-        existing, ids = {key(p) for p in items}, {p.get("id") for p in items}
-        added, skipped = [], 0
-        for p in json.loads(texts.get(WORKSPACE_FILES["prompts"], "[]")):
-            if not isinstance(p, dict) or not isinstance(p.get("text"), str) or \
-                    p.get("kind", prompt_kind(p.get("model", ""))) not in ("image", "video", "3d"):
+    """Merge catalogs/history/outputs with temporary disk-backed records and indexes."""
+    from itertools import chain
+    store = checked['store']
+    with _lock, ExitStack() as rollback:
+        ws, files = _workspace_files_now(target if isinstance(target, str) else '')
+        folder = APP if ws['main'] else Path(ws['folder'])
+        texts = checked['texts']
+        items, added = store.sequence(), store.sequence()
+        existing, ids = store.mapping(), store.mapping()
+        skipped = 0
+        def key(entry):
+            return _prompt_key(entry.get('kind', prompt_kind(entry.get('model', ''))), entry['text'])
+        if files['prompts'].exists():
+            try:
+                plain = _archive_plain(files['prompts'], checked)
+                for entry in archive_stream.json_array(plain):
+                    if not isinstance(entry, dict) or not isinstance(entry.get('text'), str) or \
+                            entry.get('kind', prompt_kind(entry.get('model', ''))) not in ('image', 'video', '3d'):
+                        raise ValueError
+                    items.append(entry)
+                    existing[key(entry)] = True
+                    ids[json.dumps(entry.get('id'))] = True
+            except (ValueError, UnicodeError):
+                raise ValueError("That workspace's prompt catalog is damaged.") from None
+        for entry in archive_stream.json_array(texts.get(WORKSPACE_FILES['prompts'], '[]')):
+            if not isinstance(entry, dict) or not isinstance(entry.get('text'), str) or \
+                    entry.get('kind', prompt_kind(entry.get('model', ''))) not in ('image', 'video', '3d'):
                 continue
-            k = key(p)
-            if k in existing:
+            ident = key(entry)
+            if ident in existing:
                 skipped += 1
                 continue
-            entry = dict(p)
-            if not entry.get("id") or entry["id"] in ids:
-                entry["id"] = uuid.uuid4().hex
-                while entry["id"] in ids:
-                    entry["id"] = uuid.uuid4().hex
-            ids.add(entry["id"])
-            entry.setdefault("kind", prompt_kind(entry.get("model", "")))
-            existing.add(k)
+            entry = dict(entry)
+            while not entry.get('id') or json.dumps(entry['id']) in ids:
+                entry['id'] = uuid.uuid4().hex
+            ids[json.dumps(entry['id'])] = True
+            entry.setdefault('kind', prompt_kind(entry.get('model', '')))
+            existing[ident] = True
             added.append(entry)
-        merged: dict[str, str] = {}
+        merged = {}
         if added:
-            merged[WORKSPACE_FILES["prompts"]] = json.dumps(items + added, indent=1)
-        name = WORKSPACE_FILES["remix_rejections"]
+            stage = _archive_temp(checked, 'prompts')
+            archive_stream.write_array(stage, chain(items, added))
+            merged[WORKSPACE_FILES['prompts']] = stage
+        name = WORKSPACE_FILES['remix_rejections']
         if name in texts:
-            try:
-                old = json.loads(read_prompt_file(files["remix_rejections"]))
-            except FileNotFoundError:
-                old = None
-            new = json.loads(texts[name])
-            both = new if old is None else _merge_rejections(old, new)
-            if both:
-                merged[name] = json.dumps(both, indent=1)
-        name = WORKSPACE_FILES["prompt_rejections"]
-        new = json.loads(texts.get(name, "{}"))
-        if isinstance(new, dict):
-            counts = _read_rejections(files["prompt_rejections"])
-            extra = {k: v for k, v in new.items() if k not in counts}
+            plain = _archive_plain(files['remix_rejections'], checked) if files['remix_rejections'].exists() else None
+            stage = _archive_temp(checked, 'rejections')
+            combined = archive_stream.merge_rejections(plain, texts[name], stage, store)
+            if combined is not None:
+                merged[name] = combined
+        name = WORKSPACE_FILES['prompt_rejections']
+        if name in texts:
+            counts = store.mapping()
+            if files['prompt_rejections'].exists():
+                try:
+                    for k, v in archive_stream.json_object(files['prompt_rejections']):
+                        counts[k] = v
+                except (ValueError, UnicodeError):
+                    counts = store.mapping()
+            extra = False
+            with archive_stream.text_stream(texts[name]) as inp:
+                if archive_stream.JSONReader(inp).peek() == '{':
+                    for k, v in archive_stream.json_object(texts[name]):
+                        if k not in counts:
+                            counts[k], extra = v, True
             if extra:
-                merged[name] = json.dumps({**counts, **extra})
+                stage = _archive_temp(checked, 'counts')
+                archive_stream.write_object(stage, counts.items())
+                merged[name] = stage
         roots = history_roots(ws)
-        stored = []
-        for line in read_history_lines(path=files["history"]):
+        stored, history, pairs = store.sequence(), store.sequence(), store.sequence()
+        seen = store.mapping()
+        # Candidate output paths are indexed once, instead of rebuilding a list
+        # of every history string for every imported output.
+        store.db.execute('CREATE TABLE candidates (name TEXT, path TEXT, PRIMARY KEY(name,path))')
+        def candidate(path):
+            p = Path(path)
+            store.db.execute('INSERT OR IGNORE INTO candidates VALUES (?,?)', (_COPY_SUFFIX.sub('', p.name), str(p)))
+        out_dir = folder / WORKSPACE_ZIP_DOWNLOADS
+        if out_dir.is_dir():
+            for p in out_dir.iterdir():
+                if p.is_file():
+                    candidate(p)
+        for line in iter_history_lines(path=files['history']):
             try:
                 entry = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(entry, dict):
-                stored.append(entry)
-        kept = [local_history_entry(e, roots) for e in stored]   # as written, unless relinked below
-        seen = {json.dumps(_history_identity(e), sort_keys=True): i for i, e in enumerate(kept)}
-        history, pairs = [], []
-        for e in checked["history"]:
-            ident = json.dumps(_history_identity(e), sort_keys=True)
+            if not isinstance(entry, dict):
+                continue
+            local = local_history_entry(entry, roots)
+            ident = json.dumps(_history_identity(local), sort_keys=True)
+            seen[ident] = len(stored)
+            stored.append(entry)
+            for text in _strings(local):
+                if _ABS_PATH.match(text):
+                    candidate(text)
+        for entry in checked['history']:
+            ident = json.dumps(_history_identity(entry), sort_keys=True)
             if ident in seen:
                 if seen[ident] is not None:
-                    pairs.append((seen[ident], e))   # already there: its outputs may still be missing
+                    pairs.append((seen[ident], entry))
                 continue
             seen[ident] = None
-            history.append(e)
-        out_dir = folder / WORKSPACE_ZIP_DOWNLOADS
-        old_files = {p: p.read_bytes() if p.is_file() else None for p in files.values()}
-        copied: list[Path] = []
+            history.append(entry)
+        old_files = rollback.enter_context(_workspace_rollback(files.values()))
+        copied, places = store.sequence(), store.mapping()
         try:
-            places: dict[str, str] = {}
-            for zname, raw in checked["outputs"].items():   # every output the workspace lacks, by its bytes
-                have = _same_file(out_dir, zname, raw, kept)
+            for zname, raw in checked['outputs'].items():
+                have = None
+                want = _COPY_SUFFIX.sub('', zname.partition('/')[2])
+                size = raw.stat().st_size
+                for (text,) in store.db.execute('SELECT path FROM candidates WHERE name=?', (want,)):
+                    p = Path(text)
+                    try:
+                        if p.is_file() and p.stat().st_size == size and _same_archive_bytes(p, raw):
+                            have = str(p)
+                            break
+                    except OSError:
+                        continue
                 if have is None:
                     out_dir.mkdir(parents=True, exist_ok=True)
-                    dest = _free_file(out_dir, zname.partition("/")[2], set(copied))
-                    with open(dest, "xb") as f:   # never over an existing file
+                    dest = _free_file(out_dir, zname.partition('/')[2], ())
+                    with dest.open('xb') as out:
                         copied.append(dest)
-                        f.write(raw)
+                        backup.copy_value(raw, out)
                     have = str(dest)
+                    candidate(dest)
                 places[zname] = have
             relinked = False
-            for i, e in pairs:   # an entry imported before without its output points at the output now
-                fixed = _relink(kept[i], {z: places[z] for z in set(_strings(e)) if z in places})
-                if fixed != kept[i]:
-                    relinked, stored[i] = True, stored_history_entry(fixed, roots)
+            for i, entry in pairs:
+                old = local_history_entry(stored[i], roots)
+                fixed = _relink(old, {z: places[z] for z in set(_strings(entry)) if z in places})
+                if fixed != old:
+                    relinked = True
+                    stored[i] = stored_history_entry(fixed, roots)
             if merged:
-                _write_workspace_files(folder, {"texts": merged, "history": [], "outputs": {}}, files)
+                _write_workspace_files(folder, {'texts': merged, 'history': [], 'outputs': {}}, files)
             if history or relinked:
-                where = checked.get("paths") or {}
-                _write_private(files["history"], "".join(history_line(e) + "\n" for e in [
-                    *stored, *(stored_history_entry(_imported_entry(e, places, where), roots)
-                               for e in history)]).encode())
+                stage = _archive_temp(checked, 'merged-history')
+                with stage.open('w', encoding='utf-8') as out:
+                    for entry in stored:
+                        out.write(history_line(entry) + '\n')
+                    for entry in history:
+                        out.write(history_line(stored_history_entry(
+                            _imported_entry(entry, places, checked['paths']), roots)) + '\n')
+                _write_private(files['history'], stage)
         except Exception:
             for p in copied:
                 p.unlink(missing_ok=True)
             _put_back(old_files)
             raise
-    if ws["id"] == ACTIVE_WORKSPACE and (merged or history or relinked or copied):
+    if ws['id'] == ACTIVE_WORKSPACE and (merged or history or relinked or copied):
         reload_workspace()
-    return {"name": ws["name"], "added": len(added), "skipped": skipped, "outputs": len(copied)}
+    return {'name': ws['name'], 'added': len(added), 'skipped': skipped, 'outputs': len(copied)}
 
 
-def _same_file(out_dir: Path, zname: str, raw: bytes, entries: list[dict]) -> str | None:
+def _same_file(out_dir: Path, zname: str, raw: bytes | Path, entries: list[dict]) -> str | None:
     """The path of a file the workspace already has with exactly these bytes and this output's name (or a " (2)"
     copy of it): in its downloads subfolder or named in its history. None when it has none."""
     name = zname.partition("/")[2]
     want = _COPY_SUFFIX.sub("", name)
+    size = raw.stat().st_size if isinstance(raw, Path) else len(raw)
     cands = [p for p in out_dir.iterdir() if p.is_file()] if out_dir.is_dir() else []
     cands += [Path(t) for e in entries for t in _strings(e) if _ABS_PATH.match(t)]
     for p in cands:
         try:
-            if _COPY_SUFFIX.sub("", p.name) == want and p.is_file() and p.stat().st_size == len(raw) \
-                    and p.read_bytes() == raw:
+            if _COPY_SUFFIX.sub("", p.name) == want and p.is_file() and p.stat().st_size == size \
+                    and _same_archive_bytes(p, raw):
                 return str(p)
         except OSError:
             continue
     return None
+
+
+def _same_archive_bytes(path, raw):
+    with path.open('rb') as left, (raw.open('rb') if isinstance(raw, Path) else io.BytesIO(raw)) as right:
+        while True:
+            a, b = left.read(backup.CHUNK), right.read(backup.CHUNK)
+            if a != b:
+                return False
+            if not a:
+                return True
 
 
 def _relink(value, places: dict[str, str]):
@@ -2966,6 +3130,21 @@ def _strings(value):
             yield from _strings(v)
 
 
+@contextmanager
+def _workspace_rollback(paths):
+    with tempfile.TemporaryDirectory(prefix="mondocraft-rollback-") as tmp:
+        directory = Path(tmp)
+        with private_files.secret_directory(directory):
+            old = {}
+            for index, path in enumerate(paths):
+                old[path] = None
+                if path.is_file():
+                    dest = directory / str(index)
+                    private_files.stage(dest, path, directory)
+                    old[path] = dest
+            yield old
+
+
 def _put_back(old: dict[Path, bytes | None]) -> None:
     for p, data in old.items():
         if data is None:
@@ -2986,16 +3165,23 @@ def import_workspace(data: bytes, mode: str = "new", folder: str | None = None, 
         raise ValueError("Choose how to import the workspace.")
     if not data:
         raise ValueError("Choose a workspace zip.")
-    checked = read_workspace_zip(data)
+    try:
+        with archive_operation(), backup.staged_zip(data) as staged:
+            return _import_workspace_checked(read_workspace_zip(data, staged), mode, folder, target, downloads)
+    except backup.PasswordNeeded:
+        raise ValueError("The file is not a Mondocraft workspace zip.") from None
+
+
+def _import_workspace_checked(checked, mode, folder, target, downloads):
     if not downloads:
         checked["outputs"] = {}
-    prompts = json.loads(checked["texts"].get(WORKSPACE_FILES["prompts"], "[]"))
+    prompt_count = checked["prompt_count"]
     if mode == "update":
         done = _update_workspace(checked, target)
         return {**workspace_state(), "imported": {**done, "mode": mode}}
     if mode == "replace":
         name = _replace_workspace(checked, target)
-        return {**workspace_state(), "imported": {"name": name, "prompts": len(prompts),
+        return {**workspace_state(), "imported": {"name": name, "prompts": prompt_count,
                                                   "outputs": len(checked["outputs"]), "mode": mode}}
     with _lock:
         cfg = load_config()
@@ -3018,47 +3204,70 @@ def import_workspace(data: bytes, mode: str = "new", folder: str | None = None, 
                 f.unlink(missing_ok=True)
             raise
     reload_workspace()
-    return {**workspace_state(), "imported": {"name": name, "prompts": len(prompts), "outputs": len(checked["outputs"]),
+    return {**workspace_state(), "imported": {"name": name, "prompts": prompt_count, "outputs": len(checked["outputs"]),
                                               "mode": mode}}
 
 
-def _restore_plan(files: dict[str, bytes]) -> list[tuple[Path, bytes | None]]:
-    """Where each file of a checked backup goes: (path, bytes), or (path, None) for a file the backup did not have,
-    which is removed so the restored set matches the backup. Raises ValueError for anything that is not a
-    Mondocraft backup, before any file is touched."""
+def _backup_workspace_records(fields):
+    value = fields.get('workspaces')
+    if value is not None:
+        with archive_stream.text_stream(value) as stream:
+            if archive_stream.JSONReader(stream).peek() == '[':
+                yield from archive_stream.json_array(value)
+
+
+def _restore_plan(files):
+    """Validate destinations without retaining the backup manifest/config/workspaces."""
+    store = files.store
+    manifest = {}
     try:
-        manifest = json.loads(files.get(BACKUP_MANIFEST, b""))
-        cfg = json.loads(files["config.json"])
-    except (ValueError, KeyError):
+        with archive_stream.text_stream(files.get(BACKUP_MANIFEST, '')) as stream:
+            reader = archive_stream.JSONReader(stream)
+            for key in reader.fields():
+                if key in ('app', 'format'):
+                    manifest[key] = reader.value()
+                else:
+                    reader.skip()
+            reader.finish()
+        config = files['config.json']
+        config_fields = archive_stream.field_files(config, store, config.parent)
+        stored = store.mapping()
+        for ws in _backup_workspace_records(config_fields):
+            if isinstance(ws, dict) and isinstance(ws.get('id'), str) and _WS_ID.match(ws['id']) and \
+                    ws['id'] != MAIN_WORKSPACE and ws.get('folder'):
+                stored[ws['id']] = ws
+    except (ValueError, KeyError, UnicodeError):
         raise ValueError("The file is not a Mondocraft backup.") from None
-    if not isinstance(manifest, dict) or manifest.get("app") != "Mondocraft" or not isinstance(cfg, dict):
+    if manifest.get('app') != 'Mondocraft':
         raise ValueError("The file is not a Mondocraft backup.")
-    if not isinstance(manifest.get("format"), int) or manifest["format"] > 1:
+    if not isinstance(manifest.get('format'), int) or manifest['format'] > 1:
         raise ValueError("The backup comes from a newer Mondocraft. Update Mondocraft, then restore it.")
     main = _backup_main_files()
-    stored = {w["id"]: w for w in cfg.get("workspaces") or [] if isinstance(w, dict) and isinstance(w.get("id"), str)
-              and _WS_ID.match(w["id"]) and w["id"] != MAIN_WORKSPACE and w.get("folder")}
-    plan: dict[Path, bytes | None] = {p: None for p in main.values()}
-    plan.update({p: None for p in _secret_files().values()})
-    ws_names = set(WORKSPACE_FILES.values())
-    ws_folders: dict[str, Path] = {}
+    plan = archive_stream.FilePlan(store)
+    plan.config_fields = config_fields
+    for p in main.values():
+        plan[p] = None
+    for p in _secret_files().values():
+        plan[p] = None
+    ws_names, ws_folders = set(WORKSPACE_FILES.values()), store.mapping()
     for name, data in files.items():
-        parts = name.split("/")
+        parts = name.split('/')
         if name == BACKUP_MANIFEST:
             continue
         if name in main:
             plan[main[name]] = data
-        elif len(parts) == 2 and parts[0] == "secrets" and _SECRET_NAME.match(parts[1]) \
-                and not parts[1].endswith(_SCRATCH_SUFFIXES):
+        elif len(parts) == 2 and parts[0] == 'secrets' and _SECRET_NAME.match(parts[1]) and \
+                not parts[1].endswith(_SCRATCH_SUFFIXES):
             plan[_secrets_dir() / parts[1]] = data
         elif len(parts) == 3 and parts[0] == BACKUP_WS_DIR and parts[1] in stored and parts[2] in ws_names:
             if parts[1] not in ws_folders:
-                ws_folders[parts[1]] = _ws_path(stored[parts[1]]["folder"])
-                plan.update({ws_folders[parts[1]] / n: None for n in ws_names})
+                ws_folders[parts[1]] = _ws_path(stored[parts[1]]['folder'])
+                for n in ws_names:
+                    plan[ws_folders[parts[1]] / n] = None
             plan[ws_folders[parts[1]] / parts[2]] = data
         else:
             raise ValueError(f"The backup holds a file Mondocraft does not restore: {name}")
-    return list(plan.items())
+    return plan
 
 
 def _usable_folder(folder: Path, wid: str) -> Path:
@@ -3072,75 +3281,133 @@ def _usable_folder(folder: Path, wid: str) -> Path:
     return WORKSPACES_DIR / wid
 
 
-def _relocate_workspaces(plan: list[tuple[Path, bytes | None]]) -> list[tuple[Path, bytes | None]]:
-    """Point workspace files whose folder cannot be made here (a drive this computer lacks) at workspaces/<id>,
-    and write that folder into the restored config.json."""
+def _relocate_workspaces(plan):
+    """Stream config relocation and workspace destinations into another disk plan."""
     config = next(data for p, data in plan if p == CONFIG)
-    cfg = json.loads(config)
-    moved: dict[Path, Path] = {}
-    for w in cfg.get("workspaces") or []:
-        if isinstance(w, dict) and isinstance(w.get("id"), str) and _WS_ID.match(w["id"]) and w.get("folder"):
-            old = _ws_path(w["folder"])
-            new = _usable_folder(old, w["id"])
-            if new != old:
-                moved[old] = new
-                w["folder"] = _ws_store(new)
+    moved = plan.store.mapping()
+    rewritten = config.with_name('relocated-' + uuid.uuid4().hex)
+    private_files.stage(rewritten, b'', config.parent)
+    with rewritten.open('w', encoding='utf-8') as out:
+        out.write('{')
+        sep = ''
+        for key, value in plan.config_fields.items():
+            out.write(sep + json.dumps(key) + ':')
+            sep = ','
+            with archive_stream.text_stream(value) as source:
+                reader = archive_stream.JSONReader(source)
+                if key == 'workspaces' and reader.peek() == '[':
+                    out.write('[')
+                    comma = ''
+                    for ws in reader.array():
+                        if isinstance(ws, dict) and isinstance(ws.get('id'), str) and _WS_ID.match(ws['id']) and ws.get('folder'):
+                            old = _ws_path(ws['folder'])
+                            new = _usable_folder(old, ws['id'])
+                            if new != old:
+                                moved[str(old)] = new
+                                ws['folder'] = _ws_store(new)
+                        out.write(comma)
+                        json.dump(ws, out)
+                        comma = ','
+                    out.write(']')
+                else:
+                    reader.copy(out)
+                reader.finish()
+        out.write('}')
     if not moved:
+        rewritten.unlink()
         return plan
-    out = []
-    for p, data in plan:
-        if p == CONFIG:
-            data = json.dumps(cfg, indent=2).encode()
-        elif p.parent in moved:
-            p = moved[p.parent] / p.name
-        out.append((p, data))
-    return out
+    result = archive_stream.FilePlan(plan.store)
+    for path, data in plan:
+        if path == CONFIG:
+            data = rewritten
+        elif str(path.parent) in moved:
+            path = moved[str(path.parent)] / path.name
+        result[path] = data
+    return result
 
 
-def _apply_plan(plan: list[tuple[Path, bytes | None]]) -> None:
+def _apply_plan(plan: list[tuple[Path, bytes | None]], activate=None) -> None:
     """Write the new files beside the old ones, set the old ones aside, move the new ones in, then drop the old ones.
     Any failure puts every old file back and removes the new ones."""
-    staged, swapped = [], []
-    try:
-        for p, data in plan:
-            if data is not None:
-                p.parent.mkdir(parents=True, exist_ok=True)
-                if p.parent == _secrets_dir():
-                    os.chmod(p.parent, 0o700)
-                tmp = p.with_name(p.name + ".restore-new")
-                tmp.write_bytes(data)
-                os.chmod(tmp, 0o600)
-                staged.append(tmp)
-        for p, data in plan:
-            old = p.with_name(p.name + ".restore-old")
-            had = p.exists()
-            if had:
-                p.replace(old)
-            swapped.append((p, old if had else None))
-            if data is not None:
-                p.with_name(p.name + ".restore-new").replace(p)
-    except Exception:
-        for p, old in reversed(swapped):
-            p.unlink(missing_ok=True)
+    store = getattr(plan, 'store', None)
+    staged = store.sequence() if store else []
+    swapped = store.sequence() if store else []
+    with ExitStack() as permissions:
+        secret_dir = _secrets_dir()
+        if any(p.parent == secret_dir for p, _ in plan):
+            permissions.enter_context(private_files.secret_directory(secret_dir))
+        try:
+            for p, data in plan:
+                if p.parent == secret_dir:
+                    private_files.protect_existing(p, secret_dir)
+                # Never overwrite a leftover rollback file from another attempt.
+                old = p.with_name(p.name + ".restore-old")
+                if old.exists() or old.is_symlink():
+                    raise FileExistsError(f"Restore rollback file already exists: {old}")
+                if data is not None:
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = p.with_name(p.name + ".restore-new")
+                    private_files.stage(tmp, data, secret_dir if p.parent == secret_dir else None)
+                    staged.append(tmp)
+            for p, data in plan:
+                old = p.with_name(p.name + ".restore-old")
+                had = p.exists()
+                if had:
+                    p.replace(old)
+                swapped.append((p, old if had else None))
+                if data is not None:
+                    p.with_name(p.name + ".restore-new").replace(p)
+            if activate:
+                activate()
+        except Exception:
+            for p, old in reversed(swapped):
+                p.unlink(missing_ok=True)
+                if old is not None:
+                    old.replace(p)
+            for tmp in staged:
+                tmp.unlink(missing_ok=True)
+            raise
+        for p, old in swapped:
             if old is not None:
-                old.replace(p)
-        for tmp in staged:
-            tmp.unlink(missing_ok=True)
-        raise
-    for p, old in swapped:
-        if old is not None:
-            old.unlink(missing_ok=True)
+                try:
+                    old.unlink(missing_ok=True)
+                except OSError:
+                    # Activation committed. Keep protected recovery bytes rather
+                    # than report a failed restore after discarding other backups.
+                    pass
 
 
 def restore_backup(data: bytes, password: str | None = None) -> dict:
     """Put a backup zip's files back in their places and start using them. Returns {"restored": file count,
     "unreadable": the saved API keys that cannot be read here (enter them again in Options)}."""
     import backup
-    files = backup.read_zip(data, password or None)
-    with _lock:
-        plan = _relocate_workspaces(_restore_plan(files))
-        _apply_plan(plan)
-        _reload_after_restore()
+    with archive_operation(), backup.staged_zip(data, password or None) as files:
+        return _restore_backup_staged(files)
+
+
+def _restore_backup_staged(files):
+    # Lock ordering matches certificate reset/refresh: lifecycle, then private configuration.
+    with _tls_lock:
+        identity_bytes = files.get("secrets/" + lan_tls.IDENTITY)
+        if identity_bytes is not None:
+            identity_bytes = backup.text_bytes(identity_bytes)
+            lan_tls.Identity.decode(identity_bytes)  # reject malformed keys before changing any files
+        with _lock:
+            plan = _relocate_workspaces(_restore_plan(files))
+            if identity_bytes is not None:
+                plan.append((_secrets_dir().parent / lan_tls.PUBLIC_CA,
+                             lan_tls.Identity.decode(identity_bytes).ca_pem))
+            def activate():
+                _reload_after_restore()
+                if LISTENER.get("srv") is not None:
+                    refresh_lan(force=True, rollback_on_error=True)
+            old_pairing = dict(_pairing)
+            try:
+                _apply_plan(plan, activate=activate)
+            except Exception:
+                _pairing.update(old_pairing)
+                _reload_after_restore()
+                raise
     return {"restored": sum(d is not None for _, d in plan), "unreadable": _unreadable_keys(files)}
 
 
@@ -3170,12 +3437,14 @@ def _unreadable_keys(files: dict[str, bytes]) -> list[str]:
 
 
 # ---- network access: other devices on the home network open Mondocraft after pairing with a code ----
-DEVICE_COOKIE = "mondocraft_device"
+DEVICE_COOKIE = "__Host-mondocraft_device"
 PAIR_TRIES = 5                     # wrong codes before the code is replaced, so it cannot be guessed
 WSL_VM_CREATOR = "{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}"   # WSL's Hyper-V firewall ID
 _pairing = {"code": "", "wrong": 0}
-_rebind = threading.Event()        # set before stopping the listener: main() starts it again on the new address
-LISTENER: dict = {"srv": None, "error": ""}
+LISTENER: dict = {"srv": None, "tls": None, "thread": None, "error": "", "identity": None,
+                  "hosts": frozenset(), "lan_port": None}
+_tls_lock = threading.RLock()  # lifecycle only; never held while joining a local-control request
+_tls_stop = threading.Event()
 
 
 def lan_enabled(cfg: dict | None = None) -> bool:
@@ -3193,26 +3462,145 @@ def lan_address() -> str:
             return ""
 
 
-_own: dict = {"at": 0.0, "addresses": set()}
+def local_server(address, handler):
+    """Create the explicitly labelled loopback control listener; no wildcard HTTP."""
+    if address[0] != "127.0.0.1":
+        raise ValueError("Local control must bind to 127.0.0.1.")
+    return network_boundary.configure(ThreadingHTTPServer(address, handler), "local", "http",
+                                      {"127.0.0.1", "localhost"})
 
 
-def own_addresses() -> set[str]:
-    """Addresses that belong to this computer, so a request from one of them is from this computer itself.
-    Read again after a minute, since the network address can change."""
-    import socket
-    if time.time() - _own["at"] > 60:
-        found = {"127.0.0.1", "::1", lan_address()}
+def https_port(cfg=None, local_port=None):
+    cfg = cfg or load_config()
+    port = cfg.get("lan_https_port", 9443)
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("HTTPS port must be a whole number from 1 to 65535.")
+    if local_port is None:
+        local_port = LISTENER["srv"].server_port if LISTENER["srv"] else cfg["listen_port"]
+    if port == local_port:
+        raise ValueError("HTTPS port must differ from the local app port.")
+    return port
+
+
+def migrate_https_pairing():
+    """Reject legacy HTTP tokens once, durably; toggles and renewal retain HTTPS pairs."""
+    with _lock:
+        cfg = load_config()
+        if not cfg.get("lan_https_migrated"):
+            cfg.update(lan_devices=[], lan_https_migrated=True)
+            save_config(cfg)
+            pairing_code(new=True)
+
+
+def _stop_tls():
+    srv, worker = LISTENER.get("tls"), LISTENER.get("thread")
+    LISTENER.update(tls=None, thread=None, identity=None, hosts=frozenset(), announced="")
+    if srv:
+        srv.shutdown()
+        srv.server_close()
+    if worker:
+        worker.join(timeout=10)
+
+
+def _tls_address(port, refresh=False):
+    windows = windows_setup_state(port, refresh)
+    address = windows["address"] if windows and windows["mode"] != "mirrored" else lan_address()
+    if not address:
+        raise ValueError("This computer is not connected to a network.")
+    return str(ipaddress.IPv4Address(address)), windows
+
+
+def _log_lan_url():
+    # Logging cannot turn a committed listener swap into a failed transaction.
+    try:
+        url = network_state()['url']
+        if url and url != LISTENER.get('announced'):
+            print(f'mondocraft LAN on {url}', flush=True)
+        LISTENER['announced'] = url
+    except Exception:
+        pass
+
+
+def refresh_lan(force=False, rollback_on_error=False):
+    """Reconcile only the TLS listener. Local control remains available on every failure.
+
+    Main pins the configured HTTPS port until restart, matching the local port setting.
+    A bounded worker also checks certificate expiry and changed client-facing addresses.
+    """
+    with _tls_lock:
+        cfg = load_config()
+        if not lan_enabled(cfg):
+            _stop_tls()
+            LISTENER["error"] = ""
+            return
         try:
-            found |= {info[4][0] for info in socket.getaddrinfo(socket.gethostname(), None)}
-        except OSError:
-            pass
-        _own.update(at=time.time(), addresses=found - {""})
-    return _own["addresses"]
+            port_cfg = dict(cfg)
+            if LISTENER.get("lan_port") is not None:
+                port_cfg["lan_https_port"] = LISTENER["lan_port"]
+            port = https_port(port_cfg)
+            address, _ = _tls_address(port, force)
+            hosts = frozenset({address, "127.0.0.1"})
+            identity = lan_tls.prepare(_secrets_dir(), hosts)
+            migrate_https_pairing()
+            srv = LISTENER.get("tls")
+            context = None
+            current = LISTENER.get("identity")
+            if force or current is None or current.encode() != identity.encode():
+                context = lan_tls.context_from_identity(_secrets_dir(), identity)
+            if srv and srv.server_port == port:
+                if context:
+                    srv.context = context
+                srv.listener_hosts = hosts
+                LISTENER.update(identity=identity, hosts=hosts, error="")
+                _log_lan_url()
+                return
+            context = context or lan_tls.context_from_identity(_secrets_dir(), identity)
+            # Bind the replacement before retiring an old listener on a different port.
+            new = network_boundary.configure(lan_tls.TLSServer(("0.0.0.0", port), Handler, context),
+                                              "lan", "https", hosts)
+            worker = threading.Thread(target=new.serve_forever, name="lan-https", daemon=True)
+            try:
+                worker.start()
+            except Exception:
+                new.server_close()
+                raise
+            _stop_tls()
+            LISTENER.update(tls=new, thread=worker, identity=identity, hosts=hosts, error="")
+            _log_lan_url()
+        except Exception as e:
+            if rollback_on_error:
+                raise
+            _stop_tls()
+            LISTENER["error"] = f"Network access could not start: {e}"
 
 
-def is_local_client(ip: str) -> bool:
-    ip = ip.removeprefix("::ffff:")
-    return ip.startswith("127.") or ip in own_addresses()
+def _tls_loop():
+    while not _tls_stop.wait(60):
+        refresh_lan()
+
+
+def reset_lan_certificate():
+    """Prepare before committing; a failed reset leaves the previous identity and listener intact."""
+    with _tls_lock:
+        cfg = load_config()
+        port = LISTENER["tls"].server_port if LISTENER.get("tls") else https_port(cfg)
+        try:
+            address, _ = _tls_address(port)
+        except ValueError:
+            address = "127.0.0.1"
+        hosts = frozenset({address, "127.0.0.1"})
+        identity = lan_tls.create(hosts)
+        lan_tls.context_from_identity(_secrets_dir(), identity)
+        with _lock:
+            cfg = load_config()
+            cfg.update(lan_devices=[], lan_https_migrated=True)
+            def activate():
+                if lan_enabled(cfg):
+                    refresh_lan(force=True, rollback_on_error=True)
+            _apply_plan([(_secrets_dir() / lan_tls.IDENTITY, identity.encode()),
+                         (_secrets_dir().parent / lan_tls.PUBLIC_CA, identity.ca_pem),
+                         (CONFIG, json.dumps(cfg, indent=2).encode())], activate=activate)
+            pairing_code(new=True)
 
 
 def pairing_code(new: bool = False) -> str:
@@ -3301,29 +3689,91 @@ def port_forwards(netsh_output: str, port: int) -> list[tuple[str, str]]:
     return found
 
 
+# New rules carry exact forward ownership. A legacy name alone never owns a portproxy.
+_WINDOWS_OWNERSHIP = r"""$ErrorActionPreference = 'Stop'
+function OwnedRule($r) {
+  $f = $r | Get-NetFirewallPortFilter
+  $a = $r | Get-NetFirewallAddressFilter
+  $app = $r | Get-NetFirewallApplicationFilter
+  $svc = $r | Get-NetFirewallServiceFilter
+  return ($r.Name -match '^Mondocraft-[0-9]+$' -and
+    $r.DisplayName -eq "Mondocraft (TCP $($f.LocalPort))" -and
+    $r.Name -eq "Mondocraft-$($f.LocalPort)" -and
+    $r.Direction -eq 'Inbound' -and $r.Action -eq 'Allow' -and
+    [int]$r.Profile -eq 3 -and "$($f.Protocol)" -in @('TCP','6') -and
+    "$($f.RemotePort)" -eq 'Any' -and "$($a.LocalAddress)" -eq 'Any' -and
+    "$($a.RemoteAddress)" -eq 'Any' -and $app.Program -eq 'Any' -and $svc.Service -eq 'Any' -and
+    (!$r.Description -or $r.Description -like 'Mondocraft TLS v1;*'))
+}
+function ProxyRows {
+  netsh interface portproxy show v4tov4 | ForEach-Object {
+    if ($_ -match '^\s*([0-9.]+)\s+([0-9]+)\s+([0-9.]+)\s+([0-9]+)\s*$') {
+      "$($Matches[1]);$($Matches[2]);$($Matches[3]);$($Matches[4])"
+    }
+  }
+}
+$rows = @(ProxyRows)
+Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object { OwnedRule $_ } | ForEach-Object {
+  # Only the stored four-tuple, still present unchanged, proves forward ownership.
+  if ($_.Description -match '^Mondocraft TLS v1;([0-9.]+);([0-9]+);([0-9.]+);([0-9]+)$') {
+    $tuple = "$($Matches[1]);$($Matches[2]);$($Matches[3]);$($Matches[4])"
+    if ($rows -contains $tuple) {
+      netsh interface portproxy delete v4tov4 listenaddress=$($Matches[1]) listenport=$($Matches[2]) | Out-Null
+      if ($LASTEXITCODE) { throw 'Could not remove owned Mondocraft forward.' }
+    }
+  }
+  $_ | Remove-NetFirewallRule
+}
+# Hyper-V legacy rules also require the exact creator, port, direction and profile.
+try {
+  Get-NetFirewallHyperVRule -ErrorAction Stop | Where-Object {
+    $_.Name -match '^Mondocraft-[0-9]+$' -and $_.Name -eq "Mondocraft-$($_.LocalPorts)" -and
+    $_.DisplayName -eq "Mondocraft (TCP $($_.LocalPorts))" -and
+    $_.VMCreatorId -eq '__CREATOR__' -and $_.Direction -eq 'Inbound' -and
+    $_.Action -eq 'Allow' -and "$($_.Protocol)" -in @('TCP','6') -and
+    [int]$_.Profiles -eq 3
+  } | Remove-NetFirewallHyperVRule
+} catch { if (Get-Command Get-NetFirewallHyperVRule -ErrorAction SilentlyContinue) { throw } }
+""".replace('__CREATOR__', WSL_VM_CREATOR)
+
+
 def forward_script(port: int, windows_ip: str, wsl_ip: str, old: list[tuple[str, str]]) -> str:
-    """PowerShell (run as administrator) that passes connections to `port` on Windows' network address on to WSL
-    (WSL's NAT networking stays as it is) and opens the port in Windows Firewall on private networks."""
-    lines = [f"netsh interface portproxy delete v4tov4 listenport={port} listenaddress={listen} | Out-Null" for listen, _ in old]
-    lines += [f"netsh interface portproxy add v4tov4 listenport={port} listenaddress={windows_ip} connectport={port} connectaddress={wsl_ip}",
-              "Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object Name -like 'Mondocraft-*' | Remove-NetFirewallRule",
-              f"New-NetFirewallRule -Name 'Mondocraft-{port}' -DisplayName 'Mondocraft (TCP {port})' -Direction Inbound "
-              f"-Protocol TCP -LocalPort {port} -Action Allow -Profile Private,Domain | Out-Null",
-              # Mondocraft 1.45 added a Hyper-V rule for mirrored networking; a port forward does not use it
-              "try { Get-NetFirewallHyperVRule -ErrorAction Stop | Where-Object Name -like 'Mondocraft-*' | Remove-NetFirewallHyperVRule } catch {}"]
-    return "\n".join(lines) + "\n"
+    """Elevated, user-triggered NAT setup; never take ownership from row shape/name alone."""
+    windows_ip, wsl_ip = str(ipaddress.IPv4Address(windows_ip)), str(ipaddress.IPv4Address(wsl_ip))
+    port = int(port)
+    return _WINDOWS_OWNERSHIP + f"""
+if (@(ProxyRows | Where-Object {{ $_ -like '{windows_ip};{port};*' -or $_ -like '0.0.0.0;{port};*' }}).Count) {{
+  throw 'An unowned port forward already uses this HTTPS port. Review it in Windows before retrying.'
+}}
+netsh interface portproxy add v4tov4 listenport={port} listenaddress={windows_ip} connectport={port} connectaddress={wsl_ip}
+if ($LASTEXITCODE) {{ throw 'Could not add Mondocraft forward.' }}
+New-NetFirewallRule -Name 'Mondocraft-{port}' -DisplayName 'Mondocraft (TCP {port})' -Description 'Mondocraft TLS v1;{windows_ip};{port};{wsl_ip};{port}' -Direction Inbound -Protocol TCP -LocalPort {port} -Action Allow -Profile Private,Domain | Out-Null
+"""
 
 
-def firewall_script(port: int) -> str:
-    """PowerShell (run as administrator) for WSL set to mirrored networking: the Hyper-V firewall rule for `port`."""
-    return (f"Get-NetFirewallHyperVRule -ErrorAction SilentlyContinue | Where-Object Name -like 'Mondocraft-*' | Remove-NetFirewallHyperVRule\n"
-            f"New-NetFirewallHyperVRule -Name 'Mondocraft-{port}' -DisplayName 'Mondocraft (TCP {port})' -Direction Inbound "
+def firewall_script(port: int, native=False) -> str:
+    """User-triggered native Windows or mirrored WSL HTTPS firewall setup."""
+    port = int(port)
+    if native:
+        return _WINDOWS_OWNERSHIP + (f"New-NetFirewallRule -Name 'Mondocraft-{port}' -DisplayName 'Mondocraft (TCP {port})' "
+            f"-Description 'Mondocraft TLS v1;native' -Direction Inbound -Protocol TCP -LocalPort {port} -Action Allow -Profile Private,Domain | Out-Null\n")
+    return _WINDOWS_OWNERSHIP + (f"New-NetFirewallHyperVRule -Name 'Mondocraft-{port}' -DisplayName 'Mondocraft (TCP {port})' -Direction Inbound "
             f"-VMCreatorId '{WSL_VM_CREATOR}' -Protocol TCP -LocalPorts {port} -Action Allow -Profiles Private,Domain | Out-Null\n")
 
 
 _WINDOWS_STATE_SCRIPT = """$p = __PORT__
-if (Get-NetFirewallRule -Name "Mondocraft-$p" -ErrorAction SilentlyContinue) { 'rule' }
-if ('__MODE__' -eq 'mirrored') { try { if (Get-NetFirewallHyperVRule -Name "Mondocraft-$p" -ErrorAction Stop) { 'hvrule' } } catch {} }
+if (Get-NetFirewallRule -Name "Mondocraft-$p" -ErrorAction SilentlyContinue | Where-Object {
+  $f = $_ | Get-NetFirewallPortFilter
+  $_.Enabled -eq 'True' -and $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and
+  $_.DisplayName -eq "Mondocraft (TCP $p)" -and "$($f.LocalPort)" -eq "$p" -and "$($f.Protocol)" -eq 'TCP'
+}) { 'rule' }
+if ('__MODE__' -eq 'mirrored') { try {
+  if (Get-NetFirewallHyperVRule -Name "Mondocraft-$p" -ErrorAction Stop | Where-Object {
+    $_.DisplayName -eq "Mondocraft (TCP $p)" -and $_.VMCreatorId -eq '__CREATOR__' -and
+    $_.Direction -eq 'Inbound' -and $_.Action -eq 'Allow' -and $_.Enabled -eq 'True' -and
+    "$($_.LocalPorts)" -eq "$p" -and "$($_.Protocol)" -in @('TCP','6') -and [int]$_.Profiles -eq 3
+  }) { 'hvrule' }
+} catch {} }
 if (Get-NetConnectionProfile | Where-Object NetworkCategory -eq 'Public') { 'public' }
 $r = Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction SilentlyContinue |
   Sort-Object { $_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4).InterfaceMetric } |
@@ -3331,27 +3781,28 @@ $r = Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction SilentlyContinue |
 if ($r) { $a = Get-NetIPAddress -InterfaceIndex $r.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($a) { "address=" + $a.IPAddress } }
 netsh interface portproxy show v4tov4 | ForEach-Object { "proxy " + $_.Trim() }
-"""
+""".replace("__CREATOR__", WSL_VM_CREATOR)
 
 _windows_state: dict = {}
 
 
 def windows_setup_state(port: int, refresh: bool = False) -> dict | None:
-    """What Windows still needs before other devices reach Mondocraft inside WSL, or None outside WSL.
+    """Windows/WSL HTTPS reachability, or None on other operating systems.
     {mode: WSL's networking mode, address: Windows' address on its network, forward: Windows passes `port` on that
     address to WSL's current address, stale: a forward of `port` exists but points elsewhere (WSL's address changes
     when WSL restarts), firewall: the firewall rule for `port` exists, public: Windows treats the network as public
     (the rule covers private networks), old: the existing forwards of `port`}. Under mirrored networking WSL shares
     Windows' address, so no forward is needed and the firewall rule is a Hyper-V rule."""
     import subprocess
-    if not _is_wsl():
+    wsl = _is_wsl()
+    if not wsl and sys.platform != "win32":
         return None
     if refresh or _windows_state.get("port") != port or time.time() - _windows_state.get("at", 0) > 60:
         try:
             mode = subprocess.run(["wslinfo", "--networking-mode"], capture_output=True, text=True, timeout=10).stdout.strip()
         except (OSError, subprocess.SubprocessError):
             mode = ""
-        mode = mode or "nat"
+        mode = (mode or "nat") if wsl else "native"
         try:
             out = _powershell(_WINDOWS_STATE_SCRIPT.replace("__PORT__", str(int(port))).replace("__MODE__", mode), 30).stdout
         except (OSError, subprocess.SubprocessError):
@@ -3360,7 +3811,7 @@ def windows_setup_state(port: int, refresh: bool = False) -> dict | None:
         address = next((w.split("=", 1)[1] for w in words if w.startswith("address=")), "")
         old = port_forwards("\n".join(line[6:] for line in out.splitlines() if line.startswith("proxy ")), port)
         mirrored = mode == "mirrored"
-        forward = mirrored or (bool(address) and (address, lan_address()) in old)
+        forward = mirrored or mode == "native" or (bool(address) and (address, lan_address()) in old)
         _windows_state.clear()
         _windows_state.update(port=port, at=time.time(), mode=mode, address="" if mirrored else address,
                               forward=forward, stale=not forward and bool(old),
@@ -3374,9 +3825,9 @@ def set_up_windows(port: int) -> dict:
     import subprocess
     state = windows_setup_state(port, refresh=True)
     if state is None:
-        raise ValueError("Set up Windows is for Mondocraft running in WSL.")
-    if state["mode"] == "mirrored":
-        script = firewall_script(port)
+        raise ValueError("Set up Windows requires Windows or WSL.")
+    if state["mode"] in ("mirrored", "native"):
+        script = firewall_script(port, native=state["mode"] == "native")
     else:
         wsl_ip = lan_address()
         if not state["address"] or not wsl_ip:
@@ -3395,37 +3846,43 @@ def set_up_windows(port: int) -> dict:
 
 
 def network_state(cfg: dict | None = None, refresh: bool = False) -> dict:
-    """Options → Network access: the switch, the address other devices open, the pairing code with its QR code,
-    the paired devices and, under WSL, what Windows still needs."""
+    """Local-only public TLS metadata; no signing/private keys leave the host."""
     cfg = cfg or load_config()
-    port = LISTENER["srv"].server_port if LISTENER["srv"] else cfg["listen_port"]
     on = lan_enabled(cfg)
-    address = lan_address() if on else ""
-    windows = windows_setup_state(port, refresh) if on else None
-    if windows and windows["mode"] != "mirrored":  # other devices reach WSL through Windows' address
-        address = windows["address"] if windows["forward"] and windows["firewall"] else ""
-    reachable = on and bool(address)
-    url = f"http://{address}:{port}" if reachable else ""
-    code = pairing_code() if on else ""
-    return {"on": on, "url": url, "code": code, "qr": qr_svg(f"{url}/?pair={code}") if url else "",
+    srv = LISTENER.get("tls")
+    port = srv.server_port if srv else cfg.get("lan_https_port", 9443)
+    valid_port = type(port) is int and 1 <= port <= 65535
+    windows = windows_setup_state(port, refresh) if on and valid_port else None
+    address = ""
+    if srv and on:
+        address = next((h for h in LISTENER["hosts"] if h != "127.0.0.1"), "")
+        if windows and windows["mode"] != "mirrored" and not (windows["forward"] and windows["firewall"]):
+            address = ""
+    url = f"https://{address}:{port}" if address else ""
+    identity = LISTENER.get("identity")
+    if identity is None and (_secrets_dir() / lan_tls.IDENTITY).exists():
+        try:
+            identity = lan_tls.read(_secrets_dir())
+        except Exception:
+            pass  # The lifecycle error/reset control handles invalid identities.
+    if identity is not None:
+        lan_tls.export_ca(_secrets_dir(), identity)
+    return {"on": on, "url": url, "code": pairing_code() if on else "",
+            "qr": qr_svg(f"{url}/?pair={pairing_code()}") if url else "",
+            "certificate": {"fingerprint": identity.fingerprint, "download": "/api/network/certificate"} if identity else None,
             "windows": windows and {k: v for k, v in windows.items() if k != "old"}, "error": LISTENER["error"],
             "devices": [{"id": d["id"], "name": d.get("name", ""), "paired": d.get("paired", 0)}
                         for d in cfg.get("lan_devices") or []]}
 
 
 def set_lan_access(on: bool) -> None:
-    """Save the Network access switch and move the listener to the matching address."""
     if type(on) is not bool:
         raise ValueError("Network access must be on or off.")
     with _lock:
         cfg = load_config()
-        changed = lan_enabled(cfg) != on
         cfg["lan_access"] = on
         save_config(cfg)
-    srv = LISTENER["srv"]
-    if changed and srv:
-        _rebind.set()
-        threading.Thread(target=srv.shutdown, daemon=True).start()  # the answer to this request is sent first
+    refresh_lan(force=True)
 
 
 def safe_image_path(path: str) -> Path | None:
@@ -3446,6 +3903,23 @@ MODEL_SOURCE_LIMIT = 400 * 1024 * 1024
 BODY_TIMEOUT = 60  # seconds a client may stall mid-request before the connection is dropped
 
 
+_archive_lock = threading.RLock()
+
+
+class ArchiveBusy(ValueError):
+    pass
+
+
+@contextmanager
+def archive_operation():
+    if not _archive_lock.acquire(blocking=False):
+        raise ArchiveBusy("Another archive restore or import is running. Try again when it finishes.")
+    try:
+        yield
+    finally:
+        _archive_lock.release()
+
+
 class BodyError(Exception):
     """A request body the server will not read; `code` is the HTTP status to answer with."""
     def __init__(self, code: int, message: str):
@@ -3453,13 +3927,13 @@ class BodyError(Exception):
         self.code = code
 
 
-def body_limit(path: str) -> int:
+def body_limit(path: str) -> int | None:
     return {"/api/frame-source": FRAME_SOURCE_LIMIT, "/api/model-source": MODEL_SOURCE_LIMIT,
-            "/api/generate": GENERATE_BODY_LIMIT, "/api/backup/restore": BACKUP_LIMIT,
-            "/api/workspaces/import": BACKUP_LIMIT}.get(path, JSON_BODY_LIMIT)
+            "/api/generate": GENERATE_BODY_LIMIT, "/api/backup/restore": None,
+            "/api/workspaces/import": None}.get(path, JSON_BODY_LIMIT)
 
 
-def content_length(headers, limit: int) -> int:
+def content_length(headers, limit: int | None) -> int:
     """The body size a request announces, checked against `limit` before anything is read."""
     if headers.get("Transfer-Encoding"):
         raise BodyError(501, "Chunked or encoded request bodies are not supported; send Content-Length.")
@@ -3470,7 +3944,7 @@ def content_length(headers, limit: int) -> int:
     if values or not re.fullmatch(r"[0-9]{1,19}", value):
         raise BodyError(400, "Content-Length must be one whole number of bytes.")
     size = int(value)
-    if size > limit:
+    if limit is not None and size > limit:
         raise BodyError(413, f"The request is too large: {limit // (1024 * 1024)} MB at most.")
     return size
 
@@ -4038,7 +4512,7 @@ def load_history() -> None:
     if REF_CACHE.is_dir():
         ALLOWED_FILES.update(str(f) for f in REF_CACHE.iterdir() if f.is_file() and not f.is_symlink())
     batches: dict[str, dict] = {}
-    for e in history_entries():  # not strict: Options names lines the key cannot open
+    for e in iter_history_entries():  # not strict: Options names lines the key cannot open
         _count_prompt_success(e)
         if not Path(e["path"]).exists():
             continue
@@ -4476,20 +4950,14 @@ class Handler(BaseHTTPRequestHandler):
         self._send(code, json.dumps(obj).encode(), extra={"X-Mondocraft-Startup": STARTUP_ID, **(headers or {})})
 
     def _origin_ok(self) -> bool:
-        # Refuse cross-site requests so another web page can't drive the app. The page is reached by localhost or,
-        # with Network access on, by an IP address: never by a domain name, which another site could point here.
-        host = self.headers.get("Host", "")
-        if not re.match(r"^(127\.0\.0\.1|localhost)(:\d+)?$", host) and not (
-                lan_enabled() and re.match(r"^(\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:.]+\])(:\d+)?$", host)):
-            return False
-        origin = self.headers.get("Origin")
-        return origin is None or urlparse(origin).netloc == host
+        return network_boundary.origin_ok(self.server, self.client_address[0], self.headers)
 
     def _local(self) -> bool:
-        """The request comes from this computer (not from another device on the network)."""
-        return is_local_client(self.client_address[0])
+        return network_boundary.local(self.server, self.client_address[0])
 
     def _device_token(self) -> str:
+        if getattr(self.server, "listener_role", None) != "lan":
+            return ""
         from http.cookies import CookieError, SimpleCookie
         try:
             jar = SimpleCookie(self.headers.get("Cookie", ""))
@@ -4502,7 +4970,7 @@ class Handler(BaseHTTPRequestHandler):
         The page and its text load without pairing, so the page can ask for the code."""
         if self._local():
             return True
-        if not lan_enabled():
+        if getattr(self.server, "listener_role", None) != "lan" or not lan_enabled():
             return False
         return path in ("/", "/index.html", "/favicon.ico", "/ui_core.js", "/tooltips.js", "/themes.js", "/themes.css", "/api/pair") or path.startswith("/locales/") \
             or device_paired(self._device_token())
@@ -4518,6 +4986,17 @@ class Handler(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         if not self._allowed(u.path):
             return self._refuse_unpaired()
+        if u.path == "/docs/setup.md":
+            return self._send(200, (RESOURCES / "docs" / "setup.md").read_bytes(), "text/plain; charset=utf-8")
+        if u.path == "/api/network/certificate":
+            if not self._local():
+                return self._json({"error": "This works on the Mondocraft computer only."}, 403)
+            try:
+                identity = lan_tls.read(_secrets_dir())
+                return self._send(200, identity.ca_pem, "application/x-pem-file", extra={
+                    "Content-Disposition": 'attachment; filename="mondocraft-ca.crt"', "Cache-Control": "no-store"})
+            except Exception as e:
+                return self._json({"error": str(e)}, 400)
         if u.path == "/api/network":  # Options → Network access, on this computer only
             if not self._local():
                 return self._json({"error": "Network access is set on the Mondocraft computer."}, 403)
@@ -4527,13 +5006,13 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in ("/", "/index.html"):
             return self._send(200, page_html(), "text/html; charset=utf-8")
         if u.path == "/favicon.ico":
-            return self._send(200, (APP / "favicon.ico").read_bytes(), "image/vnd.microsoft.icon")
+            return self._send(200, (RESOURCES / "favicon.ico").read_bytes(), "image/vnd.microsoft.icon")
         if u.path == "/viewer3d.html":  # Stereo Bench, opened on demand in its own document
-            return self._send(200, (APP / "viewer3d.html").read_bytes(), "text/html; charset=utf-8")
+            return self._send(200, (RESOURCES / "viewer3d.html").read_bytes(), "text/html; charset=utf-8")
         if u.path == "/themes.css":
-            return self._send(200, (APP / "themes.css").read_bytes(), "text/css; charset=utf-8")
+            return self._send(200, (RESOURCES / "themes.css").read_bytes(), "text/css; charset=utf-8")
         if u.path in ("/ui_core.js", "/tooltips.js", "/themes.js"):  # shared page behavior
-            return self._send(200, (APP / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
+            return self._send(200, (RESOURCES / u.path[1:]).read_bytes(), "text/javascript; charset=utf-8")
         if u.path.startswith("/locales/") and u.path.endswith(".json"):  # one language's page text
             code = u.path[len("/locales/"):-len(".json")]
             if code == SOURCE_LANGUAGE["code"] or not any(c["code"] == code for c in languages()):
@@ -4622,33 +5101,35 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_file(real, mime)
         self._json({"error": "not found"}, 404)
 
-    def _restore(self, raw: bytes):
+    @staticmethod
+    def _archive_result(payload, code=200):
+        return payload, code
+
+    def _restore_result(self, raw):
         import backup
-        self.close_connection = False
         if not raw:
-            return self._json({"error": "Choose a backup zip."}, 400)
+            return self._archive_result({"error": "Choose a backup zip."}, 400)
         try:
-            return self._json(restore_backup(raw, unquote(self.headers.get("X-Backup-Password", ""))))
+            return self._archive_result(restore_backup(raw, unquote(self.headers.get("X-Backup-Password", ""))))
         except backup.PasswordNeeded as e:
-            return self._json({"error": str(e), "password": "needed"}, 400)
+            return self._archive_result({"error": str(e), "password": "needed"}, 400)
         except backup.WrongPassword as e:
-            return self._json({"error": str(e), "password": "wrong"}, 400)
+            return self._archive_result({"error": str(e), "password": "wrong"}, 400)
         except ValueError as e:
-            return self._json({"error": str(e)}, 400)
+            return self._archive_result({"error": str(e)}, 400)
         except OSError as e:
-            return self._json({"error": f"The backup could not be restored: {e.strerror or e}. Nothing was changed."},
+            return self._archive_result({"error": f"The backup could not be restored: {e.strerror or e}. Nothing was changed."},
                               500)
 
-    def _import_workspace(self, raw: bytes):
-        self.close_connection = False
+    def _import_workspace_result(self, raw):
         q = parse_qs(urlparse(self.path).query)
         try:
-            return self._json(import_workspace(raw, (q.get("mode") or ["new"])[0], (q.get("folder") or [""])[0],
+            return self._archive_result(import_workspace(raw, (q.get("mode") or ["new"])[0], (q.get("folder") or [""])[0],
                                                (q.get("target") or [""])[0], (q.get("downloads") or ["1"])[0] != "0"))
         except ValueError as e:
-            return self._json({"error": str(e)}, 400)
+            return self._archive_result({"error": str(e)}, 400)
         except OSError as e:
-            return self._json({"error": f"The workspace could not be imported: {e.strerror or e}."}, 500)
+            return self._archive_result({"error": f"The workspace could not be imported: {e.strerror or e}."}, 500)
 
     def do_POST(self):
         # Every answer sent before the body is read in full closes the connection, so unread bytes are never
@@ -4670,11 +5151,27 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({'file': store_model_source(self.rfile, n, unquote(self.headers.get('X-File-Name', '')))})
                 except ValueError as e:
                     return self._json({'error': str(e)}, 400)
+            if path in ("/api/backup/restore", "/api/workspaces/import"):
+                try:
+                    with archive_operation(), tempfile.TemporaryDirectory(prefix="mondocraft-upload-") as tmp:
+                        directory = Path(tmp)
+                        with private_files.secret_directory(directory):
+                            upload = directory / "archive"
+                            private_files.stage(upload, b"", directory)
+                            with upload.open("w+b") as stream:
+                                copy_body(self.rfile, n, stream)
+                                stream.seek(0)
+                                if not n:
+                                    result = ({"error": "Choose a backup zip." if path == "/api/backup/restore" else "Choose a workspace zip."}, 400)
+                                else:
+                                    result = self._restore_result(stream) if path == "/api/backup/restore" else self._import_workspace_result(stream)
+                    self.close_connection = False
+                    return self._json(*result)
+                except ArchiveBusy as e:
+                    return self._json({"error": str(e)}, 409)
+                except OSError as e:
+                    return self._json({"error": f"The archive could not be staged: {e.strerror or e}."}, 500)
             raw = read_body(self.rfile, n)
-            if path == "/api/backup/restore":  # the raw bytes of a backup zip; its password in X-Backup-Password
-                return self._restore(raw)
-            if path == "/api/workspaces/import":  # the raw bytes of a workspace zip; ?mode=new&folder=…, or ?mode=replace|update&target=<id>; &downloads=0 leaves outputs out
-                return self._import_workspace(raw)
         except BodyError as e:
             return self._json({"error": str(e)}, e.code)
         self.close_connection = False
@@ -4683,13 +5180,13 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._json({"error": "bad json"}, 400)
         if path == "/api/pair":
-            if self._local():
-                return self._json({"ok": True})
+            if getattr(self.server, "listener_role", None) != "lan":
+                return self._json({"error": "Pairing requires HTTPS."}, 403)
             token = pair_device(str(body.get("code", "")), self.headers.get("User-Agent", ""))
             if not token:
                 return self._json({"error": "wrong code", "wrong_code": True}, 403)
             return self._send(200, b'{"ok": true}', extra={
-                "Set-Cookie": f"{DEVICE_COOKIE}={token}; Max-Age=315360000; Path=/; HttpOnly; SameSite=Strict"})
+                "Set-Cookie": f"{DEVICE_COOKIE}={token}; Max-Age=315360000; Path=/; Secure; HttpOnly; SameSite=Strict"})
         if (path.startswith("/api/network") or path == "/api/browse-folder") and not self._local():
             return self._json({"error": "This works on the Mondocraft computer only."}, 403)
         try:
@@ -4702,8 +5199,13 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/network/remove":
                 remove_device(str(body.get("id", "")))
                 return self._json(network_state())
+            if path == "/api/network/certificate/reset":
+                reset_lan_certificate()
+                return self._json(network_state())
             if path == "/api/network/windows":
-                set_up_windows(LISTENER["srv"].server_port if LISTENER["srv"] else load_config()["listen_port"])
+                port = LISTENER["tls"].server_port if LISTENER.get("tls") else https_port()
+                set_up_windows(port)
+                refresh_lan(force=True)
                 return self._json(network_state())
             if path == "/api/generate":
                 batch = start_batch(body)
@@ -4813,12 +5315,13 @@ class Handler(BaseHTTPRequestHandler):
                     if not isinstance(value, dict):
                         raise ValueError("Advanced options must be an object.")
                     clean = {}
-                    if "listen_port" in value:
-                        port = value["listen_port"]
-                        if type(port) is not int or not 1 <= port <= 65535:
-                            raise ValueError("Port must be a whole number from 1 to 65535.")
-                        clean["listen_port"] = port
-                    if set(value) - {"listen_port", "providers"}:
+                    for field in ("listen_port", "lan_https_port"):
+                        if field in value:
+                            port = value[field]
+                            if type(port) is not int or not 1 <= port <= 65535:
+                                raise ValueError("Port must be a whole number from 1 to 65535.")
+                            clean[field] = port
+                    if set(value) - {"listen_port", "lan_https_port", "providers"}:
                         raise ValueError("Unknown advanced option.")
                     provider_values = value.get("providers", {})
                     if not isinstance(provider_values, dict) or set(provider_values) - set(PROVIDERS):
@@ -4835,10 +5338,13 @@ class Handler(BaseHTTPRequestHandler):
                                     raise ValueError(f"{spec['label']} must be on or off.")
                                 clean_providers[name][field] = item
                             elif spec["type"] == "url":
-                                url = item.strip() if isinstance(item, str) else ""
-                                parsed = urlparse(url)
-                                if parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
-                                    raise ValueError(f"{spec['label']} must be an HTTP(S) URL without credentials, query or fragment.")
+                                if spec.get("api_destination"):
+                                    url = validate_api_url(item, allow_remote_http=True)
+                                else:  # Human model pages have no API-destination restriction.
+                                    url = item.strip() if isinstance(item, str) else ""
+                                    parsed = urlparse(url)
+                                    if parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
+                                        raise ValueError(f"{spec['label']} must be an HTTP(S) URL without credentials, query or fragment.")
                                 clean_providers[name][field] = url.rstrip("/")
                             elif spec["type"] == "number":
                                 if type(item) not in (int, float) or not math.isfinite(item) \
@@ -4847,6 +5353,9 @@ class Handler(BaseHTTPRequestHandler):
                                 clean_providers[name][field] = item
                     with _lock:
                         cfg = load_config()
+                        proposed = {**cfg, **clean}
+                        https_port(proposed, proposed["listen_port"])
+                        https_port(proposed)  # includes the effective --port override
                         cfg.update(clean)
                         for name, values in clean_providers.items():
                             cfg["provider_options"][name].update(values)
@@ -4968,6 +5477,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, help="Listening port; overrides the port saved in Options")
     a = ap.parse_args()
+    private_files.harden_existing(_secrets_dir())
     cfg = load_config()
     global BASE, SITE
     wave = cfg["provider_options"][provider.KEY_NAME]
@@ -4990,33 +5500,31 @@ def main():
     print(f"mondocraft on http://127.0.0.1:{port}  (workspace {active_workspace()['name']}, downloads → {save_dir()})",
           flush=True)
     try:
-        while True:  # Options → Network access stops the listener to start it again on the other address
-            srv = None
-            if lan_enabled():
-                try:
-                    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
-                    LISTENER["error"] = ""
-                    print(f"other devices on this network: http://{lan_address()}:{port}", flush=True)
-                except OSError as e:
-                    LISTENER["error"] = f"Network access could not start: {e.strerror or e}"
-            if srv is None:
-                try:
-                    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-                except OSError as e:
-                    # Exit at once: the background checks' worker threads would otherwise keep a server with no
-                    # listener alive until their network requests time out, and the page would never load.
-                    print(f"mondocraft could not use port {port}: {e.strerror or e}. "
-                          f"Start it on another port with PORT=<number> ./start.sh, or change the port in Options.",
-                          file=sys.stderr, flush=True)
-                    os._exit(1)
-            LISTENER["srv"] = srv
-            srv.serve_forever()
-            srv.server_close()
-            if not _rebind.is_set():
-                break
-            _rebind.clear()
+        srv = local_server(("127.0.0.1", port), Handler)
+    except OSError as e:
+        print(f"mondocraft could not use port {port}: {e}", file=sys.stderr, flush=True)
+        os._exit(1)
+    LISTENER["srv"] = srv
+    LISTENER["lan_port"] = cfg.get("lan_https_port", 9443)
+    _tls_stop.clear()
+    # TLS setup runs independently: even a slow certificate/Windows check cannot delay local control.
+    def start_tls():
+        refresh_lan(force=True)
+        _tls_loop()
+    worker = threading.Thread(target=start_tls, name="lan-lifecycle", daemon=True)
+    worker.start()
+    try:
+        srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        _tls_stop.set()
+        worker.join(timeout=65)
+        with _tls_lock:
+            _stop_tls()
+        srv.server_close()
+        LISTENER["srv"] = None
+
 
 
 if __name__ == "__main__":

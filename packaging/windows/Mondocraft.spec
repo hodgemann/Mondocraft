@@ -7,6 +7,7 @@ datas = [(str(root / name), '.') for name in (
     'index.html', 'ui_core.js', 'tooltips.js', 'themes.js', 'themes.css',
     'viewer3d.html', 'favicon.ico', 'VERSION', 'LICENSE')]
 datas += [(str(root / 'locales'), 'locales')]
+datas += [(str(root / 'docs/setup.md'), 'docs')]
 datas += [(str(root / 'providers' / name), 'providers') for name in (
     'video_catalog.json', 'meshy_catalog.json')]
 datas += [(str(root / 'build/windows/third-party'), 'third-party')]
@@ -25,6 +26,6 @@ a = Analysis([str(root / 'windows_entry.py')], pathex=[str(root)],
              excludes=['tkinter', 'pytest', 'IPython', 'matplotlib', 'torch', 'tensorflow'])
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='Mondocraft',
-          console=True, contents_directory='.', upx=False,
+          console=True, contents_directory='runtime', upx=False,
           icon=str(root / 'packaging/windows/app.ico'), version=str(root / 'build/windows/version.txt'))
 coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name='Mondocraft')

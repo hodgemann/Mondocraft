@@ -3,6 +3,7 @@ format (AE-2), which 7-Zip, WinZip, The Unarchiver and Mondocraft itself open. B
 dependency, so no zip library is added.
 
 write_zip({name: bytes}, password) -> bytes
+staged_zip(bytes or seekable file, password) -> context-managed {name: private Path}.
 read_zip(bytes, password) -> {name: bytes}; raises PasswordNeeded, WrongPassword or ValueError (not a usable zip).
 """
 import hashlib
@@ -13,12 +14,18 @@ import struct
 import time
 import zipfile
 import zlib
+import tempfile
+import sqlite3
+from pathlib import Path
+from contextlib import contextmanager
+
+import private_files
+import archive_stream
 
 AES_METHOD = 99           # compression method of an AES-encrypted entry; the real method is in its extra field
 AES_EXTRA = 0x9901
 SALT, KEY, VERIFIER, MAC = 16, 32, 2, 10   # AES-256: 16-byte salt, 32-byte keys, 2-byte check, 10-byte HMAC
 PBKDF2_ROUNDS = 1000      # fixed by the format
-MAX_TOTAL = 4 * 1024 ** 3  # unpacked bytes a backup may hold; a zip claiming more is refused before unpacking
 CHUNK = 1 << 20
 
 
@@ -108,60 +115,217 @@ def _aes_method(info: zipfile.ZipInfo) -> int:
     raise ValueError("The zip's encryption is not readable.")
 
 
-def _inflate(data: bytes, method: int, size: int) -> bytes:
-    if method == zipfile.ZIP_STORED:
-        return data
-    if method != zipfile.ZIP_DEFLATED:
-        raise ValueError("The zip uses a compression method Mondocraft does not read.")
-    d = zlib.decompressobj(-15)
-    out = d.decompress(data, size + 1)
-    if len(out) != size:
-        raise ValueError("The zip is damaged.")
-    return out
-
-
 def read_zip(data: bytes, password: str | None = None) -> dict[str, bytes]:
-    """Every file in the zip, name → bytes. Damaged or tampered data raises ValueError; nothing is half read."""
-    try:
-        z = zipfile.ZipFile(io.BytesIO(data))
-        infos = [i for i in z.infolist() if not i.is_dir()]
-    except (zipfile.BadZipFile, OSError, EOFError) as e:
-        raise ValueError("The file is not a zip.") from e
-    if sum(i.file_size for i in infos) > MAX_TOTAL:
-        raise ValueError("The zip is too large to restore.")
-    out = {}
-    for info in infos:
+    """Convenience materialization for callers explicitly requesting bytes.
+
+    The application restore/import routes use staged_zip directly. Both APIs use
+    the same streaming validator, ZIP64 support and integrity checks.
+    """
+    with staged_zip(data, password) as files:
+        return {name: path.read_bytes() for name, path in files.items()}
+
+
+def text_bytes(value):
+    return value.read_bytes() if isinstance(value, Path) else value
+
+
+def copy_value(value, out):
+    if isinstance(value, Path):
+        with value.open('rb') as source:
+            while True:
+                part = source.read(CHUNK)
+                if not part:
+                    break
+                out.write(part)
+    else:
+        out.write(value)
+
+
+def _stage_member(z, info, source, password, out, budget):
+    used = 0
+    def emit(part):
+        nonlocal used
+        used += len(part)
+        if used > budget or used > info.file_size:
+            raise ValueError("The zip is too large to restore.")
+        out.write(part)
+    if info.compress_type != AES_METHOD:
+        if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise ValueError("The zip uses a compression method Mondocraft does not read.")
+        encrypted = bool(info.flag_bits & 1)
+        if encrypted and not password:
+            raise PasswordNeeded("The backup is protected with a password.")
         try:
-            if not info.flag_bits & 1:
-                out[info.filename] = z.read(info)
-                continue
-            if not password:
-                raise PasswordNeeded("The backup is protected with a password.")
-            if info.compress_type != AES_METHOD:  # the old ZipCrypto scheme, which zipfile reads itself
+            with z.open(info, pwd=password.encode('utf-8') if encrypted else None) as member:
+                while True:
+                    part = member.read(min(CHUNK, budget - used + 1))
+                    if not part:
+                        break
+                    emit(part)
+        except RuntimeError as exc:
+            if encrypted:
+                raise WrongPassword("Wrong password.") from exc
+            raise
+    else:
+        if not password:
+            raise PasswordNeeded("The backup is protected with a password.")
+        method = _aes_method(info)
+        if method not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise ValueError("The zip uses a compression method Mondocraft does not read.")
+        source.seek(info.header_offset)
+        head = source.read(30)
+        if len(head) != 30 or head[:4] != b'PK\x03\x04':
+            raise ValueError("The zip is damaged.")
+        name_len, extra_len = struct.unpack('<HH', head[26:30])
+        name = source.read(name_len)
+        source.seek(extra_len, 1)
+        local_name = name.decode('utf-8' if info.flag_bits & 0x800 else 'cp437')
+        if local_name != info.orig_filename or source.tell() + info.compress_size > info._end_offset:
+            raise ValueError("The zip is damaged.")
+        left = info.compress_size - SALT - VERIFIER - MAC
+        if left < 0:
+            raise ValueError("The zip is damaged.")
+        salt, verifier = source.read(SALT), source.read(VERIFIER)
+        ekey, mkey, check = _keys(password, salt)
+        if not hmac.compare_digest(check, verifier):
+            raise WrongPassword("Wrong password.")
+        auth = hmac.new(mkey, digestmod='sha1')
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        enc = Cipher(algorithms.AES(ekey), modes.ECB()).encryptor()
+        block, crc = 1, 0
+        inflater = zlib.decompressobj(-15) if method == zipfile.ZIP_DEFLATED else None
+        while left:
+            cipher = source.read(min(CHUNK, left))
+            if not cipher:
+                raise ValueError("The zip is damaged.")
+            left -= len(cipher)
+            auth.update(cipher)
+            n = (len(cipher) + 15) // 16
+            stream = enc.update(b''.join((block + i).to_bytes(16, 'little') for i in range(n)))
+            block += n
+            packed = (int.from_bytes(cipher, 'little') ^ int.from_bytes(stream[:len(cipher)], 'little')).to_bytes(len(cipher), 'little')
+            while True:
+                part = inflater.decompress(packed, min(CHUNK, budget - used + 1, info.file_size - used + 1)) if inflater else packed
+                crc = zlib.crc32(part, crc)
+                emit(part)
+                if not inflater or not inflater.unconsumed_tail:
+                    break
+                packed = inflater.unconsumed_tail
+        if not hmac.compare_digest(auth.digest()[:MAC], source.read(MAC)):
+            raise ValueError("The zip is damaged.")
+        if inflater and (not inflater.eof or inflater.unused_data):
+            raise ValueError("The zip is damaged.")
+        if info.CRC and crc != info.CRC:
+            raise ValueError("The zip is damaged.")
+    if used != info.file_size:
+        raise ValueError("The zip is damaged.")
+    return used
+
+
+@contextmanager
+def staged_zip(data, password=None):
+    """Validate members to private files with a disk-backed ZIP index and mapping."""
+    source = io.BytesIO(data) if isinstance(data, bytes) else data
+    try:
+        source.seek(0)
+        with tempfile.TemporaryDirectory(prefix='mondocraft-archive-') as tmp:
+            directory = Path(tmp)
+            with private_files.secret_directory(directory):
+                private_files.stage(directory / 'index.sqlite', b'', directory)
+                store = archive_stream.Store(directory / 'index.sqlite')
                 try:
-                    out[info.filename] = z.read(info, pwd=password.encode("utf-8"))
-                except RuntimeError as e:
-                    raise WrongPassword("Wrong password.") from e
-                continue
-            method = _aes_method(info)
-            head = data[info.header_offset:info.header_offset + 30]
-            if len(head) < 30 or head[:4] != b"PK\x03\x04":
-                raise ValueError("The zip is damaged.")
-            name_len, extra_len = struct.unpack("<HH", head[26:30])
-            start = info.header_offset + 30 + name_len + extra_len
-            body = data[start:start + info.compress_size]
-            if len(body) != info.compress_size or len(body) < SALT + VERIFIER + MAC:
-                raise ValueError("The zip is damaged.")
-            ekey, mkey, check = _keys(password, body[:SALT])
-            if not hmac.compare_digest(check, body[SALT:SALT + VERIFIER]):
-                raise WrongPassword("Wrong password.")
-            cipher, mac = body[SALT + VERIFIER:-MAC], body[-MAC:]
-            if not hmac.compare_digest(hmac.new(mkey, cipher, "sha1").digest()[:MAC], mac):
-                raise ValueError("The zip is damaged.")
-            plain = _inflate(_ctr(ekey, cipher), method, info.file_size)
-            if info.CRC and zlib.crc32(plain) != info.CRC:  # AE-1 keeps a CRC as well
-                raise ValueError("The zip is damaged.")
-            out[info.filename] = plain
-        except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError) as e:
-            raise ValueError("The zip is damaged.") from e
-    return out
+                    try:
+                        archive = _DiskDirectoryZip(source, store)
+                    except zipfile.BadZipFile as exc:
+                        raise ValueError("The file is not a zip.") from exc
+                    with archive as z:
+                        files = store.mapping()
+                        for index, info in enumerate(z.infolist()):
+                            if info.is_dir():
+                                continue
+                            dest = directory / str(index)
+                            private_files.stage(dest, b'', directory)
+                            with dest.open('wb') as out:
+                                _stage_member(z, info, source, password, out, info.file_size)
+                            files[info.filename] = dest
+                        yield files
+                finally:
+                    store.close()
+    except (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, struct.error) as exc:
+        raise ValueError("The zip is damaged.") from exc
+
+
+class _DiskDirectoryZip(zipfile.ZipFile):
+    """Use stdlib local-header/decryption checks with a disk-backed central index."""
+    def __init__(self, source, store):
+        self.store = store
+        super().__init__(source)
+
+    def _RealGetContents(self):
+        import inspect
+        import pickle
+        end = zipfile._EndRecData(self.fp)
+        if end is None:
+            raise zipfile.BadZipFile('File is not a zip file')
+        size, offset = end[zipfile._ECD_SIZE], end[zipfile._ECD_OFFSET]
+        location = end[zipfile._ECD_LOCATION]
+        if end[zipfile._ECD_SIGNATURE] == zipfile.stringEndArchive64:
+            self.fp.seek(location)
+            if self.fp.read(4) != zipfile.stringEndArchive64:
+                # Python versions before the ZIP64 location normalization fix.
+                location -= zipfile.sizeEndCentDir64 + zipfile.sizeEndCentDir64Locator
+        concat = location - size - offset
+        self.start_dir = offset + concat
+        self._comment = end[zipfile._ECD_COMMENT]
+        if self.start_dir < 0:
+            raise zipfile.BadZipFile('Bad central directory offset')
+        db = self.store.db
+        db.execute('CREATE TABLE zip_index (id INTEGER PRIMARY KEY, offset INTEGER, info BLOB)')
+        db.execute('CREATE UNIQUE INDEX zip_offsets ON zip_index(offset)')
+        crc_arg = len(inspect.signature(zipfile.ZipInfo._decodeExtra).parameters) > 1
+        self.fp.seek(self.start_dir)
+        consumed, index = 0, 0
+        while consumed < size:
+            raw = self.fp.read(zipfile.sizeCentralDir)
+            if len(raw) != zipfile.sizeCentralDir:
+                raise zipfile.BadZipFile('Truncated central directory')
+            fields = struct.unpack(zipfile.structCentralDir, raw)
+            if fields[0] != zipfile.stringCentralDir:
+                raise zipfile.BadZipFile('Bad central directory signature')
+            name_len, extra_len, comment_len = fields[12:15]
+            name = self.fp.read(name_len)
+            extra, comment = self.fp.read(extra_len), self.fp.read(comment_len)
+            consumed += zipfile.sizeCentralDir + name_len + extra_len + comment_len
+            if consumed > size or len(name) != name_len or len(extra) != extra_len or len(comment) != comment_len:
+                raise zipfile.BadZipFile('Truncated central directory')
+            info = zipfile.ZipInfo(name.decode('utf-8' if fields[5] & 0x800 else 'cp437'))
+            info.extra, info.comment, info.header_offset = extra, comment, fields[18]
+            (info.create_version, info.create_system, info.extract_version, info.reserved,
+             info.flag_bits, info.compress_type, stamp, date, info.CRC,
+             info.compress_size, info.file_size) = fields[1:12]
+            if info.extract_version > zipfile.MAX_EXTRACT_VERSION:
+                raise NotImplementedError('Unsupported ZIP version')
+            info.volume, info.internal_attr, info.external_attr = fields[15:18]
+            info._raw_time = stamp
+            info.date_time = ((date >> 9) + 1980, (date >> 5) & 15, date & 31,
+                              stamp >> 11, (stamp >> 5) & 63, (stamp & 31) * 2)
+            if crc_arg:
+                info._decodeExtra(zlib.crc32(name))
+            else:
+                info._decodeExtra()
+            info.header_offset += concat
+            if info.header_offset < 0 or info.header_offset >= self.start_dir:
+                raise zipfile.BadZipFile('Invalid local header offset')
+            try:
+                db.execute('INSERT INTO zip_index VALUES (?,?,?)', (index, info.header_offset, pickle.dumps(info)))
+            except sqlite3.IntegrityError as exc:
+                raise zipfile.BadZipFile('Overlapping local headers') from exc
+            index += 1
+
+    def infolist(self):
+        import pickle
+        for offset, raw in self.store.db.execute('SELECT offset,info FROM zip_index ORDER BY id'):
+            info = pickle.loads(raw)
+            next_offset = self.store.db.execute('SELECT min(offset) FROM zip_index WHERE offset>?', (offset,)).fetchone()[0]
+            info._end_offset = self.start_dir if next_offset is None else next_offset
+            yield info

@@ -99,6 +99,8 @@ class LauncherTests(unittest.TestCase):
 
 class PackageTests(unittest.TestCase):
     def payload(self, folder):
+        (folder / 'Mondocraft.exe').write_text('launcher')
+        folder = folder / 'runtime'
         for name in builder.RUNTIME_DATA:
             target = folder / name
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -112,7 +114,7 @@ class PackageTests(unittest.TestCase):
             folder = Path(temporary)
             self.payload(folder)
             manifest = builder.audit_payload(folder)
-            self.assertEqual(manifest['VERSION'], builder.sha256(folder / 'VERSION'))
+            self.assertEqual(manifest['runtime/VERSION'], builder.sha256(folder / 'runtime/VERSION'))
             (folder / 'config.json').write_text('{}')
             with self.assertRaisesRegex(ValueError, 'Private'):
                 builder.audit_payload(folder)
@@ -121,12 +123,28 @@ class PackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
             self.payload(folder)
-            (folder / 'locales/0.json').unlink()
+            (folder / 'runtime/locales/0.json').unlink()
             with self.assertRaisesRegex(ValueError, 'language'):
                 builder.audit_payload(folder)
-            (folder / 'viewer3d.html').unlink()
+            (folder / 'runtime/viewer3d.html').unlink()
             with self.assertRaisesRegex(ValueError, 'viewer3d'):
                 builder.audit_payload(folder)
+
+    def test_legacy_cleanup_contains_only_exact_owned_files(self):
+        from pathlib import PurePosixPath
+        import re
+        for line in (ROOT / 'packaging/windows/legacy-runtime.txt').read_text().splitlines():
+            name, digest = line.split('|')
+            self.assertFalse(PurePosixPath(name).is_absolute())
+            self.assertNotIn('..', PurePosixPath(name).parts)
+            self.assertNotIn(name, builder.PRIVATE_NAMES)
+            self.assertNotIn(name.split('/')[0], ('runtime', 'secrets', 'workspaces', 'downloads'))
+            self.assertRegex(digest, r'^[a-f0-9]{64}$')
+        source = (ROOT / 'packaging/windows/Mondocraft.iss').read_text()
+        self.assertIn("StringChangeEx(Relative, '/', '\\', True)", source)
+        self.assertIn('GetSHA256OfFile(FileName), Digest', source)
+        self.assertIn('RemoveDir(Dirs[I])', source)
+        self.assertNotIn('DelTree(Folder', source)
 
     def test_capacity_checks_stay_unreachable_and_folder_choice_remains(self):
         source = (ROOT / 'packaging/windows/Mondocraft.iss').read_text()

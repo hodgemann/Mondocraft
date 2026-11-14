@@ -279,6 +279,7 @@ def handle(msg: dict) -> dict | None:
 
 
 def main() -> None:
+    wc.private_files.harden_existing(wc._secrets_dir())
     wc.use_workspace()
     wc.load_history()
     wc.auto_unlock()

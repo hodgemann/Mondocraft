@@ -3,12 +3,14 @@ nothing unless it completes. Uses a temporary program folder and config. No netw
 Run: python3 -m unittest tests.test_backup"""
 import io
 import json
+import struct
+import zlib
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -72,6 +74,83 @@ class BackupTests(unittest.TestCase):
     def zip_names(self, path, password=None):
         return set(backup.read_zip(Path(path).read_bytes(), password))
 
+    def test_restore_accepts_files_above_16_mib_and_total_above_64_mib(self):
+        # Generate neutral, valid text; never read a real catalog. Whitespace lets
+        # this test exercise byte sizes without generating millions of objects.
+        padding = b' ' * (17 << 20)
+        files = server.backup_files()
+        large = {'prompts.json': padding + b'[]',
+                 'remix_rejections.json': padding + b'[]',
+                 'prompt_rejections.json': padding + b'{}',
+                 'history.jsonl': padding + b'\n'}
+        files.update(large)
+        archive = backup.write_zip(files)
+        server.restore_backup(archive)
+        for name, expected in large.items():
+            path = self.app / name
+            self.assertEqual(path.stat().st_size, len(expected))
+            self.assertEqual(path.read_bytes(), expected)
+
+    def test_tls_identity_plain_and_encrypted_backup_restore(self):
+        import lan_tls
+        identity = lan_tls.create({'127.0.0.1', '192.0.2.10'})
+        path = self.app / 'secrets' / lan_tls.IDENTITY
+        for password in (None, 'neutral-backup-password'):
+            with self.subTest(encrypted=bool(password)):
+                server._write_private(path, identity.encode())
+                files = server.backup_files()
+                self.assertEqual(files['secrets/' + lan_tls.IDENTITY], identity.encode())
+                archive = backup.write_zip(files, password)
+                path.write_bytes(b'replaced synthetic identity')
+                server.restore_backup(archive, password)
+                self.assertEqual(lan_tls.read(path.parent).encode(), identity.encode())
+
+    def test_activation_failure_rolls_back_and_cleanup_failure_keeps_committed_files(self):
+        path = self.app / 'secrets' / 'tls-identity.pem'
+        server._write_private(path, b'old synthetic identity')
+        def fail():
+            raise PermissionError('synthetic activation failure')
+        with self.assertRaises(PermissionError):
+            server._apply_plan([(path, b'new synthetic identity')], activate=fail)
+        self.assertEqual(path.read_bytes(), b'old synthetic identity')
+        original = Path.unlink
+        def fail_cleanup(source, *a, **k):
+            if source.name.endswith('.restore-old'):
+                raise PermissionError('synthetic cleanup failure')
+            return original(source, *a, **k)
+        with patch.object(Path, 'unlink', fail_cleanup):
+            server._apply_plan([(path, b'new synthetic identity')])
+        self.assertEqual(path.read_bytes(), b'new synthetic identity')
+        with self.assertRaises(FileExistsError):
+            server._apply_plan([(path, b'next synthetic identity')])
+        self.assertEqual(path.read_bytes(), b'new synthetic identity')
+
+    def test_malformed_tls_restore_changes_nothing(self):
+        import lan_tls
+        files = server.backup_files()
+        files['secrets/' + lan_tls.IDENTITY] = b'broken TLS identity'
+        before = self.snapshot()
+        with self.assertRaises(ValueError):
+            server.restore_backup(backup.write_zip(files))
+        self.assertEqual(self.snapshot(), before)
+
+    def test_tls_identity_rollback_keeps_old_bytes(self):
+        import lan_tls
+        old = lan_tls.create({'127.0.0.1'})
+        path = self.app / 'secrets' / lan_tls.IDENTITY
+        server._write_private(path, old.encode())
+        before = self.snapshot()
+        original = Path.replace
+        def fail_new_config(source, target):
+            if source.name == 'config.json.restore-new':
+                raise PermissionError('synthetic commit failure')
+            return original(source, target)
+        with patch.object(Path, 'replace', fail_new_config):
+            with self.assertRaises(PermissionError):
+                server._apply_plan([(path, b'synthetic replacement'), (server.CONFIG, b'{}')])
+        self.assertEqual(self.snapshot(), before)
+        self.assertEqual(lan_tls.read(path.parent).encode(), old.encode())
+
     def test_backup_holds_own_files_but_no_generations(self):
         ws = self.fill()
         path = Path(server.make_backup()["path"])
@@ -124,6 +203,16 @@ class BackupTests(unittest.TestCase):
             server.restore_backup(b"not a zip")
         self.assertEqual(self.snapshot(), before)
 
+    def test_expansion_error_changes_nothing(self):
+        self.fill()
+        data = bytearray(Path(server.make_backup()["path"]).read_bytes())
+        central = data.index(b'PK\x01\x02')
+        data[central + 16] ^= 1  # bad CRC, even though the declared size is valid
+        before = self.snapshot()
+        with self.assertRaises(ValueError):
+            server.restore_backup(bytes(data))
+        self.assertEqual(self.snapshot(), before)
+
     def test_failed_swap_puts_old_files_back(self):
         self.fill()
         data = Path(server.make_backup()["path"]).read_bytes()
@@ -139,6 +228,59 @@ class BackupTests(unittest.TestCase):
         with patch.object(Path, "replace", flaky), self.assertRaises(OSError):
             server.restore_backup(data)
         self.assertEqual(self.snapshot(), before)
+
+    def test_secret_stages_and_originals_are_private_before_swap(self):
+        secret = self.app / "secrets" / "synthetic.key"
+        secret.write_bytes(b"old")
+        secret.chmod(0o644)
+        real = Path.replace
+        observed = []
+        def inspect(path, target):
+            if path.name.endswith(".restore-new"):
+                old = secret.with_name(secret.name + ".restore-old")
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(old.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(secret.parent.stat().st_mode & 0o777, 0o700)
+                observed.append(True)
+            return real(path, target)
+        with patch.object(Path, "replace", inspect):
+            server._apply_plan([(secret, b"new")])
+        self.assertEqual(secret.read_bytes(), b"new")
+        self.assertEqual(observed, [True])
+
+    def test_secret_permission_failure_discards_all_stages(self):
+        a, b = (self.app / "secrets" / name for name in ("first.key", "second.key"))
+        a.write_bytes(b"first")
+        b.write_bytes(b"second")
+        real = server.private_files.protect_existing
+        def fail(path, directory):
+            if path == b:
+                raise PermissionError("ACL denied")
+            real(path, directory)
+        with patch.object(server.private_files, "protect_existing", fail), self.assertRaises(PermissionError):
+            server._apply_plan([(a, b"new first"), (b, b"new second")])
+        self.assertEqual(a.read_bytes(), b"first")
+        self.assertEqual(b.read_bytes(), b"second")
+        self.assertFalse(list(a.parent.glob("*.restore-*")))
+
+    def test_secret_stage_failure_after_partial_write_removes_attempt(self):
+        secret = self.app / "secrets" / "synthetic.key"
+        secret.write_bytes(b"old")
+        with patch.object(server.private_files.os, "fdopen", side_effect=PermissionError("write denied")):
+            with self.assertRaises(PermissionError):
+                server._apply_plan([(secret, b"new")])
+        self.assertEqual(secret.read_bytes(), b"old")
+        self.assertFalse(list(secret.parent.glob("*.restore-*")))
+
+    def test_secret_restore_rejects_link_without_touching_target(self):
+        secret = self.app / "secrets" / "synthetic.key"
+        target = self.app / "external.key"
+        target.write_bytes(b"outside")
+        secret.symlink_to(target)
+        with self.assertRaises(PermissionError):
+            server._apply_plan([(secret, b"new")])
+        self.assertEqual(target.read_bytes(), b"outside")
+        self.assertEqual(target.stat().st_mode & 0o777, 0o644)
 
     def test_missing_workspace_folder_moves_into_program_folder(self):
         (self.app / "afile").write_text("x")
@@ -167,6 +309,108 @@ class BackupTests(unittest.TestCase):
 
 
 class ZipFormatTests(unittest.TestCase):
+    def test_sizes_and_passwords(self):
+        for password in (None, "pw"):
+            with self.subTest(password=password), patch.object(backup, "CHUNK", 32):
+                files = {"a": b"1234", "b": b"5678", "empty": b""}
+                data = backup.write_zip(files, password)
+                self.assertEqual(backup.read_zip(data, password), files)
+                for files in ({"a": b"123456789"}, {"a": b"1234", "b": b"56789"}):
+                    self.assertEqual(backup.read_zip(backup.write_zip(files, password), password), files)
+                if password:
+                    with self.assertRaises(backup.PasswordNeeded):
+                        backup.read_zip(data)
+                    with self.assertRaises(backup.WrongPassword):
+                        backup.read_zip(data, "wrong")
+
+    def test_aes_size_and_completion(self):
+        packed = zlib.compress(b'hello')[2:-4]
+        original = backup._ctr
+        # Authenticate malformed inner streams, so size/completion checks are
+        # exercised after a valid HMAC instead of only testing authentication.
+        for method, malformed, size in ((zipfile.ZIP_DEFLATED, packed[:-1], 5),
+                                        (zipfile.ZIP_STORED, b'hi', 1)):
+            def encrypt(key, _data):
+                return original(key, malformed)
+            with patch.object(backup, '_ctr', encrypt):
+                data = backup.write_zip({'a': b'x' * size}, 'pw')
+            with patch.object(backup, '_aes_method', return_value=method), self.assertRaises(ValueError):
+                backup.read_zip(data, 'pw')
+        self.assertEqual(backup.read_zip(backup.write_zip({'empty': b''}, 'pw'), 'pw'), {'empty': b''})
+
+    def test_forged_deflate_has_bounded_internal_calls(self):
+        data = bytearray(backup.write_zip({"a": b"A" * (1 << 20)}))
+        central = data.index(b"PK\x01\x02")
+        for offset, value in ((22, 1), (central + 24, 1),
+                              (14, zlib.crc32(b"A")), (central + 16, zlib.crc32(b"A"))):
+            struct.pack_into("<I", data, offset, value)
+        original = zlib.decompressobj
+        limits = []
+        class Bounded:
+            def __init__(self, *args):
+                self.inner = original(*args)
+            def decompress(self, data, max_length=0):
+                limits.append(max_length)
+                self_test.assertGreater(max_length, 0)
+                self_test.assertLessEqual(max_length, max(4096, 17))
+                return self.inner.decompress(data, max_length)
+            def __getattr__(self, name):
+                return getattr(self.inner, name)
+        self_test = self
+        with patch.object(backup, "CHUNK", 17), patch.object(zlib, "decompressobj", Bounded):
+            self.assertEqual(backup.read_zip(bytes(data)), {"a": b"A"})
+        self.assertTrue(limits)
+
+    def test_unsupported_methods_before_open(self):
+        for method in (zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", method) as z:
+                z.writestr("a", b"hello")
+            with patch.object(zipfile.ZipFile, "open", side_effect=AssertionError("opened")):
+                with self.assertRaisesRegex(ValueError, "compression method"):
+                    backup.read_zip(buf.getvalue())
+
+    def test_legacy_crypto_reads_bounded_and_closes(self):
+        info = zipfile.ZipInfo('a')
+        info.flag_bits, info.file_size = 1, 8
+        archive = MagicMock()
+        member = archive.open.return_value.__enter__.return_value
+        for content, succeeds in ((b'12345678', True), (b'123456789', False)):
+            source, out, sizes = io.BytesIO(content), io.BytesIO(), []
+            def read(n):
+                sizes.append(n)
+                self.assertGreater(n, 0)
+                self.assertLessEqual(n, 3)
+                return source.read(n)
+            member.read.side_effect = read
+            with patch.object(backup, 'CHUNK', 3):
+                if succeeds:
+                    self.assertEqual(backup._stage_member(archive, info, None, 'pw', out, 8), 8)
+                    self.assertEqual(out.getvalue(), content)
+                else:
+                    with self.assertRaises(ValueError):
+                        backup._stage_member(archive, info, None, 'pw', out, 8)
+            self.assertTrue(sizes)
+            archive.open.assert_called_with(info, pwd=b'pw')
+            archive.open.return_value.__exit__.assert_called()
+
+    def test_duplicate_names_are_all_validated(self):
+        buf = io.BytesIO()
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                for _ in range(3):
+                    z.writestr("same", b"ab")
+        original = backup._stage_member
+        budgets = []
+        def read(z, info, source, password, out, budget):
+            budgets.append(budget)
+            return original(z, info, source, password, out, budget)
+        with patch.object(backup, "_stage_member", read):
+            self.assertEqual(backup.read_zip(buf.getvalue()), {"same": b"ab"})
+        self.assertEqual(budgets, [2, 2, 2])
+
     def test_aes_round_trip_and_tamper(self):
         files = {"a.json": b'{"x": 1}', "b/empty": b"", "c.bin": bytes(range(256)) * 3000}
         data = backup.write_zip(files, "pw")

@@ -28,6 +28,68 @@ const setAt = (list, i, value) => list.map((x, j) => j === i ? value : x);
 let lang = {code: 'en-US', locale: 'en-US', strings: {}, plural: new Intl.PluralRules('en-US')};
 const fill = (s, vars) => vars ? s.replace(/\{(\w+)\}/g, (m, k) => k in vars ? String(vars[k]) : m) : s;
 const t = (text, vars) => { const x = lang.strings[text]; return fill(typeof x === 'string' && x ? x : text, vars); };
+/** Translate known outbound refusals, preserving the destination and unknown diagnostics. */
+function outboundError(message) {
+  const translate = reason => {
+    switch (reason) {
+      case 'API addresses cannot use link-local or ambiguous numeric hosts.': return t('API addresses cannot use link-local or ambiguous numeric hosts.');
+      case 'Invalid outbound HTTP address.': return t('Invalid outbound HTTP address.');
+      case 'Outbound HTTP cannot connect to cloud metadata addresses.': return t('Outbound HTTP cannot connect to cloud metadata addresses.');
+      case 'Outbound HTTP cannot connect to link-local, unspecified, multicast or broadcast addresses.': return t('Outbound HTTP cannot connect to link-local, unspecified, multicast or broadcast addresses.');
+      case 'Outbound HTTP destination has no addresses.': return t('Outbound HTTP destination has no addresses.');
+      case 'Invalid outbound HTTP address family.': return t('Invalid outbound HTTP address family.');
+      case 'Outbound HTTPS redirects cannot downgrade to HTTP.': return t('Outbound HTTPS redirects cannot downgrade to HTTP.');
+      case 'Authenticated or body-bearing HTTP requests cannot redirect to another origin.': return t('Authenticated or body-bearing HTTP requests cannot redirect to another origin.');
+      default: return reason;
+    }
+  };
+  if (typeof message !== 'string') return message;
+  const network = /^(Network error reaching [\s\S]*: )([^\n]*)$/.exec(message);
+  return network ? network[1] + translate(network[2]) : translate(message);
+}
+/** Translate archive diagnostics while retaining provider/OS detail verbatim. */
+function archiveError(message) {
+  switch (message) {
+    case 'Another archive restore or import is running. Try again when it finishes.':
+      return t('Another archive restore or import is running. Try again when it finishes.');
+    case 'Invalid JSON.': return t('Invalid JSON.');
+    case 'Incomplete JSON.': return t('Incomplete JSON.');
+    case 'Invalid JSON value.': return t('Invalid JSON value.');
+    case 'Invalid JSON number.': return t('Invalid JSON number.');
+    case 'Invalid JSON object key.': return t('Invalid JSON object key.');
+    case 'Extra JSON data.': return t('Extra JSON data.');
+  }
+  const staged = /^The archive could not be staged: ([\s\S]*)\.$/.exec(message);
+  return staged ? t('The archive could not be staged: {error}.', {error: staged[1]}) : message;
+}
+/** Translate HTTPS setup errors, retaining unknown operating-system diagnostics verbatim. */
+function networkError(message) {
+  const prefix = 'Network access could not start: ';
+  if (typeof message === 'string' && message.startsWith(prefix))
+    return t('Network access could not start: {error}', {error: networkError(message.slice(prefix.length))});
+  switch (message) {
+    case "Local control must bind to 127.0.0.1.": return t("Local control must bind to 127.0.0.1.");
+    case "HTTPS port must be a whole number from 1 to 65535.": return t("HTTPS port must be a whole number from 1 to 65535.");
+    case "HTTPS port must differ from the local app port.": return t("HTTPS port must differ from the local app port.");
+    case "Pairing requires HTTPS.": return t("Pairing requires HTTPS.");
+    case "Invalid TLS identity. Reset certificate on the Mondocraft computer.": return t("Invalid TLS identity. Reset certificate on the Mondocraft computer.");
+    case "Invalid TLS identity layout.": return t("Invalid TLS identity layout.");
+    case "TLS certificate and RSA key do not match.": return t("TLS certificate and RSA key do not match.");
+    case "Invalid TLS signature algorithm.": return t("Invalid TLS signature algorithm.");
+    case "Invalid TLS certificate issuer.": return t("Invalid TLS certificate issuer.");
+    case "Invalid TLS certificate constraints.": return t("Invalid TLS certificate constraints.");
+    case "TLS CA is expired or not yet valid. Reset certificate and import the new CA on clients.": return t("TLS CA is expired or not yet valid. Reset certificate and import the new CA on clients.");
+    case "TLS leaf outlives its CA.": return t("TLS leaf outlives its CA.");
+    case "TLS server certificate is expired or not yet valid.": return t("TLS server certificate is expired or not yet valid.");
+    case "TLS identity must use IP addresses.": return t("TLS identity must use IP addresses.");
+    case "TLS certificate addresses do not match the listener.": return t("TLS certificate addresses do not match the listener.");
+    case "Incomplete TLS identity. Reset certificate on the Mondocraft computer.": return t("Incomplete TLS identity. Reset certificate on the Mondocraft computer.");
+    case "Set up Windows requires Windows or WSL.": return t("Set up Windows requires Windows or WSL.");
+    default: return t(message);
+  }
+}
+/** Localize known API diagnostics without altering unknown provider/OS detail. */
+const apiError = message => networkError(outboundError(archiveError(message)));
 /** Counted text: a language gives a string, or {one, few, many, other…} chosen by Intl.PluralRules; vars.n is the count. */
 const tn = (n, one, other, vars) => {
   const x = lang.strings[other], v = {n, ...vars};
@@ -590,7 +652,7 @@ function currencyNote(server) {
 
 // ---- balances ----
 const creditsHTML = (rows, shownProvider, fx = USD) => rows.filter(r => r.provider !== shownProvider).map(r => r.error
-  ? `<small class="dim" data-tooltip="${esc(r.error)}">${esc(t('{provider} balance unavailable.', {provider: r.provider}))}</small>`
+  ? `<small class="dim" data-tooltip="${esc(outboundError(r.error))}">${esc(t('{provider} balance unavailable.', {provider: r.provider}))}</small>`
   : `<small class="dim">${esc(creditBalance(r, fx))}</small>`).join('');
 const creditBalance = (r, fx) => tn(r.credits, '{provider} balance: {count} credit ({amount})', '{provider} balance: {count} credits ({amount})',
   {provider: r.provider, count: countText(r.credits), amount: money(r.balance_usd, fx)});
@@ -622,12 +684,12 @@ function priceChangeHTML(c, fx) {
 function discSyncView(sync, checked, fx = USD) {
   const changes = sync.changes || [];
   return {
-    msg: sync.checking ? t('Checking WaveSpeed…') : sync.error ? sync.error : checked ? (changes.length ? t('Checked {time}.', {time: checked}) : t('Checked {time}. No discount changes.', {time: checked})) : t('Discounts have not been checked.'),
+    msg: sync.checking ? t('Checking WaveSpeed…') : sync.error ? outboundError(sync.error) : checked ? (changes.length ? t('Checked {time}.', {time: checked}) : t('Checked {time}. No discount changes.', {time: checked})) : t('Discounts have not been checked.'),
     bad: !sync.checking && (!!sync.error || !checked), checking: !!sync.checking,
     changesHTML: changes.length ? changes.map(c => priceChangeHTML(c, fx)).join('') : null,
   };
 }
-const modelUpdatesMsg = st => st.checking ? t('Checking WaveSpeed…') : st.error || (st.initialized ? t('Model list checked.') : t('Model list has not been checked.'));
+const modelUpdatesMsg = st => st.checking ? t('Checking WaveSpeed…') : outboundError(st.error) || (st.initialized ? t('Model list checked.') : t('Model list has not been checked.'));
 // New models from each provider's catalog (BFL's from its release notes, linked by url); WaveSpeed's carry no provider field.
 const MODEL_PAGES = {wavespeed: 'https://wavespeed.ai/models/', fal: 'https://fal.ai/models/'};
 const MODEL_SOURCES = {wavespeed: 'WaveSpeed', fal: 'fal', bfl: 'Black Forest Labs'};
@@ -653,7 +715,7 @@ const providerKeysHTML = rows => rows.map(p => `<div class="provider-key">
 function providerSavedText(r, fx = USD) {
   const n = r.added_models?.length, added = n ? ' ' + tn(n, '{n} model added to the picker.', '{n} models added to the picker.') : '', v = {provider: r.provider};
   return r.check_error
-    ? {text: t('{provider} key saved. The balance check failed: {error}', {...v, error: r.check_error}) + added, bad: true}
+    ? {text: t('{provider} key saved. The balance check failed: {error}', {...v, error: outboundError(r.check_error)}) + added, bad: true}
     : r.balance_unavailable
     ? {text: t('{provider} key verified. Balance is unavailable with this key.', v) + added, bad: false}
     : {text: t('{provider} key saved.', v) + ` ${balanceText(r, fx)}.` + added, bad: false};
@@ -675,7 +737,7 @@ function advancedHTML(advanced) {
     }).join('')}</div></details>`).join('');
 }
 /** Advanced options to save, from the provider inputs ([{provider, option, type, value, checked}]). */
-const advancedValues = (port, entries) => ({listen_port: Number(port), providers: entries.reduce((acc, e) => ({...acc,
+const advancedValues = (port, entries, httpsPort = 9443) => ({listen_port: Number(port), lan_https_port: Number(httpsPort), providers: entries.reduce((acc, e) => ({...acc,
   [e.provider]: {...acc[e.provider], [e.option]: e.type === 'bool' ? e.checked : e.type === 'number' ? (e.value === '' ? null : Number(e.value)) : e.value}}), {})});
 /** Check the "Add prompt to catalog" box: {text, kind} to add, or {error}. */
 function newPrompt(allPrompts, text, kind) {
@@ -1030,7 +1092,7 @@ function batchHTML(models, b, when, saved, faveMark = ' +++', now = Date.now() /
       ? `<div class="tile vid"><video src="${fileURL(f)}" data-result="${encodeURIComponent(f)}" draggable="true" controls preload="metadata" playsinline loop data-tooltip="${esc(t('Drag to an image reference slot for this frame, or to reference videos for the hosted video URL'))}" onloadedmetadata="this.parentNode.style.setProperty('--a',this.videoWidth/this.videoHeight)"></video><div class="acts"><button class="act" data-frame="1" data-tooltip="${esc(t('Use the frame you are paused on as a reference image. Scrub to the end to continue the shot from its last frame.'))}">${esc(t('⧉ Frame'))}</button>${copyBtn}</div></div>`
       : `<div class="tile"><img onload="this.parentNode.style.setProperty('--a',this.naturalWidth/this.naturalHeight)" loading="lazy" decoding="async" src="${fileURL(f)}" data-full="${encodeURIComponent(f)}" data-tooltip="${esc(t('Drag to a reference slot or click to view full size'))}" draggable="true">${(fv => `<button class="act fave${fv?' on':''}" data-fave="${encodeURIComponent(f)}" aria-label="${esc(faveTip(fv, fv ? x.faves[f] : faveMark))}" aria-pressed="${fv}" data-tooltip="${esc(faveTip(fv, fv ? x.faves[f] : faveMark))}">${fv?'★':'☆'}</button>`)(isFave(x, f))}<div class="acts"><button class="act" data-useref="${encodeURIComponent(f)}" data-tooltip="${esc(t('Use as reference image'))}">${esc(t('⧉ Ref'))}</button>${copyBtn}</div></div>`);
     if (x.status === 'done' || x.status === 'saved-only') return files;
-    if (x.status === 'failed') return [...files, `<div class="tile bad"><div>${esc(x.error||t('failed'))}</div><button data-retry="${x.id}" data-tooltip="${esc(x.resumable?t('Continue the existing WaveSpeed request'):t('Submit a new WaveSpeed request'))}">${esc(x.resumable?t('Resume'):t('Retry'))}</button><div class="acts">${copyBtn}</div></div>`];
+    if (x.status === 'failed') return [...files, `<div class="tile bad"><div>${esc(outboundError(x.error)||t('failed'))}</div><button data-retry="${x.id}" data-tooltip="${esc(x.resumable?t('Continue the existing WaveSpeed request'):t('Submit a new WaveSpeed request'))}">${esc(x.resumable?t('Resume'):t('Retry'))}</button><div class="acts">${copyBtn}</div></div>`];
     return [`<div class="tile"><div><div class="spin"></div>${esc(jobStatus(x.status))}${countdownHTML(x, now)}</div></div>`];
   }).reverse();
   const accepted = b.accepted_generations || b.jobs.length;
@@ -1110,13 +1172,15 @@ function networkView(net) {
   if (!net || !net.on) return {on: false, windows: null, ready: false, note: '', devices: []};
   const w = net.windows;
   let windows = null;
-  if (w && w.mode === 'mirrored' && !w.firewall)
+  if (w && w.mode === 'native' && !w.firewall)
+    windows = {text: t('Set up Windows opens the HTTPS port on private networks. Windows asks you to approve it.'), button: true};
+  else if (w && w.mode === 'mirrored' && !w.firewall)
     windows = {text: t('Windows has to let other devices reach WSL. Set up Windows adds a firewall rule for this port. Windows asks you to approve it.'), button: true};
   else if (w && w.stale)
     windows = {text: t('WSL has a new address since it restarted. Set up Windows points the port forward at the new address. Windows asks you to approve it.'), button: true};
   else if (w && !(w.forward && w.firewall))
     windows = {text: t('Windows has to pass connections from other devices on to WSL. Set up Windows adds a port forward and a firewall rule for this port. Windows asks you to approve it.'), button: true};
-  const note = net.error ? net.error
+  const note = net.error ? networkError(net.error)
     : w && w.public ? t('Windows treats this network as public, and the firewall rule covers private networks. Set this network to private in Windows Settings → Network & internet.')
     : !windows && !net.url ? t('This computer is not connected to a network.') : '';
   return {on: true, windows, ready: !!net.url, note,
@@ -1211,7 +1275,7 @@ function workspaceThemeOnSwitch(ws, lastId) {
 }
 
 return deepFreeze({
-  esc, deepFreeze, setAt, t, tn, setLanguage, locale, languageCode, matchLanguage, chosenLanguage, languageLocale, languageOptionsHTML, languageDir,
+  esc, deepFreeze, setAt, t, tn, archiveError, outboundError, networkError, apiError, setLanguage, locale, languageCode, matchLanguage, chosenLanguage, languageLocale, languageOptionsHTML, languageDir,
   USD, localeCurrency, chosenCurrency, fxOf, priceFx, money, countText, currencyOptionsHTML, currencyNote, frameTime, frameDuration, frameStepTime, one, searchExcerpt, fileURL, isVidFile, isModelFile, is3D, isVideoInputFile, isImageFile,
   SOURCE_MODES, FOLLOWS_SOURCE, isV, maxRefs, slotPlan, catalogMode, catalogFields, availableRes, allowedDurations, clampDur,
   providerName, releasedText, modelInfo, pickerVisible, pickerLabel, modelPickerHTML, modelChecksHTML, discTag, providerFilterHTML, modelCountText, cheaperView,
