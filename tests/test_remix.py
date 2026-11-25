@@ -489,11 +489,13 @@ class ImageCatalogTests(Base):
                     "Nano Banana Pro", "Nano Banana 2 Lite", "Nano Banana", "MiniMax H3", "P-H3 Image", "Qwen Image 3.0",
                     "Qwen Image 2.0", "Qwen Image", "WAN 2.7", "WAN 2.6", "WAN 2.5",
                     "FLUX 3 Klein", "FLUX 2 Klein", "Z-Image Turbo",
-                    "Grok Imagine Image 2.0", "Midjourney V8.1", "Ideogram 4.5", "Krea 3", "MiniMax H3 Image"}
+                    "Grok Imagine Image 2.0", "Midjourney V8.1", "Ideogram 4.5", "Krea 3", "MiniMax H3 Image",
+                    "Ideogram 4.6", "MAI Image 2.7", "MAI Image 2.7 Flash", "Bria RMBG 3.0",
+                    "Kling Image 4.0 Edit", "Kling Image 4.0 Image Set"}
         labels = {m["label"] for m in self.s.MODELS.values() if not self.s.is_video(m)}
         self.assertTrue(expected <= labels, expected - labels)
         self.assertEqual(len([m for m in self.s.MODELS.values()
-                              if m.get("remote_price") and m.get('kind') != '3d' and not self.s.is_video(m) and m["provider"] == "wavespeed"]), 30)
+                              if m.get("remote_price") and m.get('kind') != '3d' and not self.s.is_video(m) and m["provider"] == "wavespeed"]), 37)
         self.assertTrue(all(k in self.s.visible_models() for k in self.s.DEFAULT_VISIBLE_MODELS))
         self.assertFalse(any(k in self.s.visible_models() for k, m in self.s.MODELS.items()
                              if m.get("remote_price") and not m.get("default_visible")))
@@ -524,6 +526,34 @@ class ImageCatalogTests(Base):
                     "fal-h3-image", "fal-h3-image-highspeed"):
             self.assertTrue(self.s.MODELS[key]["released"])
             self.assertNotIn(key, self.s.visible_models())
+
+    def test_copycat_and_magi_use_the_selected_endpoints(self):
+        image = "https://example.com/image.png"
+        audio = "https://example.com/audio.mp3"
+        video = "https://example.com/video.mp4"
+        for variant in ("ranking", "podcast", "interview", "talking"):
+            model = "copycat-" + variant
+            meta = self.s.MODELS[model]
+            params = dict(model=model, prompt="A neutral clip", ref_mode="text",
+                          options={opt["key"]: opt["default"] for opt in meta["options"]})
+            path, body = self.s.build_payload(params, [image], 0)
+            self.assertEqual(path, "wavespeed-ai/copycat/" + variant)
+            self.assertEqual((body["resolution"], body["duration"], body["aspect_ratio"], body["reference_images"]),
+                             ("480p", 15, "9:16", [image]))
+            self.assertEqual(self.s.video_aspects(meta, params, 1), ["9:16", "16:9"])
+        base = dict(model="magi-2", prompt="A neutral clip", options={"generate_audio": True})
+        path, body = self.s.build_payload(base, [], 0)
+        self.assertEqual(path, "sand-ai/magi-2/text-to-video")
+        self.assertNotIn("seed", body)
+        self.assertNotIn("resolution", body)
+        path, body = self.s.build_payload(dict(base, ref_mode="frames", aspect="auto", seed=4), [image, image], 1)
+        self.assertEqual((path, body["image"], body["last_image"], body["seed"]),
+                         ("sand-ai/magi-2/image-to-video", image, image, 5))
+        self.assertNotIn("aspect_ratio", body)
+        path, body = self.s.build_payload(dict(base, ref_mode="refs", api_inputs={"videos": [video], "audios": [audio]}), [], 0)
+        self.assertEqual((path, body["videos"], body["audios"]), ("sand-ai/magi-2/reference-to-video", [video], [audio]))
+        with self.assertRaises(self.s.provider.ProviderError):
+            self.s.build_payload(dict(base, ref_mode="refs"), [], 0)
 
     def test_image_endpoint_inputs_are_all_offered(self):
         self.U = ["https://example.com/a.png"]
@@ -982,7 +1012,7 @@ class ReleaseDateTests(Base):
                                    "wan3-prime", "kling4-flash", "meshy-relief"})
         for k, m in self.s.MODELS.items():
             if m.get("released"):
-                self.assertLessEqual(datetime.date.fromisoformat(m["released"]), datetime.date(2026, 11, 10), k)
+                self.assertLessEqual(datetime.date.fromisoformat(m["released"]), datetime.date.today(), k)
 
 
 class AdvancedOptionsTests(Base):
@@ -1453,7 +1483,8 @@ class VideoTests(Base):
                     "WAN 3.0 Prime", "Kling 4.0 Flash", "Kling 3.0", "Kling 3.0 Turbo", "Kling O3",
                     "WAN 2.7", "WAN 2.6", "WAN 2.5", "Happy Horse 1.1", "Happy Horse 1.0",
                     "Kling 2.6", "Gemini Omni 1.2 Flash", "Gemini Omni 1.1 Flash", "Veo 3.1", "Veo 3.1 Lite",
-                    "Vidu Q4", "Vidu Q3", "Hailuo 2.3", "Grok Imagine 1.5", "Grok Imagine", "MiniMax H3 2K"}
+                    "Vidu Q4", "Vidu Q3", "Hailuo 2.3", "Grok Imagine 1.5", "Grok Imagine", "MiniMax H3 2K",
+                    "MAGI-2", "Copycat Ranking", "Copycat Podcast", "Copycat Interview", "Copycat Talking"}
         wavespeed = {k: m for k, m in self.s.MODELS.items() if m["provider"] == "wavespeed"}
         added = {m["label"] for m in wavespeed.values() if m.get("catalog_endpoints") and not m.get("nsfw")}
         self.assertEqual(added, expected)
@@ -1944,6 +1975,154 @@ class PromptOutcomeTests(Base):
 
 
 class CostTests(Base):
+    def test_new_wavespeed_image_models_quote_the_selected_endpoint_and_fields(self):
+        s = self.s
+        models = {
+            "mai-image27": "microsoft/mai-image-2.7",
+            "mai-image27-flash": "microsoft/mai-image-2.7-flash",
+        }
+        for key, endpoint in models.items():
+            s.estimate_cost(key, "2k", {}, 0, 1, aspect="4:1")
+            self.assertEqual(MOCK["quotes"][-1]["model_id"], endpoint + "/text-to-image")
+            self.assertEqual(MOCK["quotes"][-1]["inputs"]["aspect_ratio"], "4:1")
+            s.estimate_cost(key, None, {}, 3, 1, aspect="auto")
+            edit = MOCK["quotes"][-1]
+            self.assertEqual(edit["model_id"], endpoint + "/edit")
+            self.assertEqual(len(edit["inputs"]["images"]), 3)
+            self.assertEqual(set(edit["inputs"]), {"prompt", "images", "enable_content_filter"})
+        s.estimate_cost("bria-rmbg3", None, {}, 1, 1)
+        bria = MOCK["quotes"][-1]
+        self.assertEqual(bria["model_id"], "bria/remove-background-3.0")
+        self.assertEqual(set(bria["inputs"]), {"image", "enable_content_filter"})
+        s.estimate_cost("ideogram46", "4k", {"quality": "medium", "background": "transparent"}, 0, 1)
+        self.assertEqual(MOCK["quotes"][-1]["inputs"]["background"], "transparent")
+        s.estimate_cost("ideogram46", "4k", {"edit_precision": "high", "quality": "medium"}, 4, 1, aspect="16:9")
+        ideogram = MOCK["quotes"][-1]
+        self.assertEqual(ideogram["model_id"], "ideogram-ai/ideogram-v4.6/edit")
+        self.assertNotIn("aspect_ratio", ideogram["inputs"])
+        self.assertEqual(len(ideogram["inputs"]["reference_images"]), 3)
+        self.assertEqual(ideogram["inputs"]["resolution"], "4k")
+        with self.assertRaisesRegex(s.WSError, "supports up to 2K"):
+            s.estimate_cost("ideogram46", "4k", {"quality": "very_low"}, 0, 1)
+
+    # Per-image list prices the provider published when the model was added (2026-11-21), for the settings
+    # that select a price tier: {model: {resolution: USD}}. The order matches the model's resolution menu.
+    IMPORTED_TIER_PRICES = {
+        "ideogram46": {"1k": .06, "2k": .06, "4k": .12},        # medium quality, text to image
+        "mai-image27": {"1k": .035, "2k": .14},                 # text to image
+        "mai-image27-flash": {"1k": .0103, "2k": .041},         # text to image
+        "fal-ideogram46": {"1k": .06, "2k": .06, "4k": .12},    # medium, at or below the 2K area tier
+        "fal-kling4-long": {"1k": .549, "2k": .596},            # webpage page type
+    }
+
+    def test_imported_model_defaults_take_the_best_tier_that_costs_no_more(self):
+        """A bigger tier priced like the smallest one is the default; a tier that costs more stays opt-in."""
+        for key, prices in self.IMPORTED_TIER_PRICES.items():
+            model = self.s.MODELS[key]
+            self.assertEqual(model["resolutions"], list(prices), key)
+            base = prices[model["resolutions"][0]]
+            tied = [res for res in model["resolutions"] if prices[res] == base]
+            self.assertEqual(model["default_resolution"], tied[-1], key)
+        for key in ("bria-rmbg3", "video-merger"):   # one price, no tier to choose
+            self.assertEqual(self.s.MODELS[key]["resolutions"], [])
+
+    def test_ideogram_46_2k_default_reaches_the_quote_and_the_generation(self):
+        s = self.s
+        default = s.MODELS["ideogram46"]["default_resolution"]
+        self.assertEqual(default, "2k")
+        for n_refs, aspect, endpoint in ((0, "1:1", "ideogram-ai/ideogram-v4.6"),
+                                         (1, "auto", "ideogram-ai/ideogram-v4.6/edit")):
+            s.estimate_cost("ideogram46", default, {}, n_refs, 1, aspect=aspect)
+            self.assertEqual(MOCK["quotes"][-1]["model_id"], endpoint)
+            self.assertEqual(MOCK["quotes"][-1]["inputs"]["resolution"], "2k")
+        path, body = s.build_payload(dict(model="ideogram46", prompt="a poster", aspect="1:1", resolution=default,
+                                         format=None, options={}), [], 0)
+        self.assertEqual((path, body["resolution"]), ("ideogram-ai/ideogram-v4.6", "2k"))
+        s.estimate_cost("ideogram46", "1k", {}, 0, 1)   # a draft saved while 1k was the default stays valid
+        self.assertEqual(MOCK["quotes"][-1]["inputs"]["resolution"], "1k")
+
+    def test_kling_image4_quotes_outputs_per_request_and_references(self):
+        s = self.s
+        for model, endpoint, refs, default, maximum in (
+            ("kling-image4-edit", "edit", 1, 1, 9),
+            ("kling-image4-set", "image-set", 0, 4, 10),
+        ):
+            with self.subTest(model=model):
+                quote = s.estimate_cost(model, "2k", {}, refs, 2, output_format="png")
+                request = MOCK["quotes"][-1]
+                self.assertEqual(request["model_id"], f"kwaivgi/kling-image-v4.0/{endpoint}")
+                self.assertEqual(request["inputs"]["num_images"], default)
+                self.assertEqual(len(request["inputs"].get("images", [])), refs)
+                self.assertEqual(quote["total_after_discount_usd"], .09)
+                s.estimate_cost(model, "8k", {"num_images": maximum}, 10, 1, aspect="21:9", output_format="webp")
+                payload = MOCK["quotes"][-1]["inputs"]
+                self.assertEqual((payload["resolution"], payload["num_images"], payload["output_format"]),
+                                 ("8k", maximum, "webp"))
+                self.assertEqual(len(payload["images"]), 10)
+                with self.assertRaisesRegex(s.WSError, "Images per request"):
+                    s.estimate_cost(model, "2k", {"num_images": maximum + 1}, refs, 1)
+        with self.assertRaisesRegex(ValueError, "source image"):
+            s.estimate_cost("kling-image4-edit", "2k", {}, 0, 1)
+        with self.assertRaisesRegex(s.WSError, "Images per request"):
+            s.estimate_cost("kling-image4-set", "2k", {"num_images": 1}, 0, 1)
+        ref = "https://example.com/reference.png"
+        _, payload = s.build_payload(dict(model="kling-image4-edit", prompt="Use @image 2.", refs=[{}, {"url": ref}]),
+                                     [ref], 0)
+        self.assertEqual(payload["prompt"], "Use <<<image_1>>>.")
+        with self.assertRaisesRegex(ValueError, "Prompt is required"):
+            s.start_batch(dict(model="kling-image4-edit", prompt="", refs=[{"url": ref}]))
+
+    def test_video_merger_quotes_ordered_sources_and_streams_media_to_wavespeed(self):
+        import io
+        s = self.s
+        videos = ["https://example.com/clip3.mp4", "https://example.com/clip1.mp4"]
+        quote = s.estimate_cost("video-merger", None, {"transition": "none"}, 0, 2,
+                                api_inputs={"videos": videos, "audio": "https://example.com/track.mp3"})
+        request = MOCK["quotes"][-1]
+        self.assertEqual(request["model_id"], "wavespeed-ai/video-merger")
+        self.assertEqual(request["inputs"], dict(videos=videos, audio="https://example.com/track.mp3",
+                                                keep_original_audio=True, transition="none", audio_volume=.3,
+                                                enable_content_filter=False))
+        self.assertEqual(quote["total_after_discount_usd"], .09)
+        s.estimate_cost("video-merger", None, {"transition": "none", "audio_volume": "0.8"}, 0, 1,
+                        api_inputs={"videos": videos})
+        # Fields that do not apply are not sent, so the free quote asks about exactly what a generation sends:
+        # no crossfade length without a fade, no music volume without music. Billing follows the clips' length.
+        self.assertEqual(set(MOCK["quotes"][-1]["inputs"]),
+                         {"videos", "keep_original_audio", "transition", "enable_content_filter"})
+        with self.assertRaisesRegex(s.WSError, "2 to 20"):
+            s.estimate_cost("video-merger", None, {}, 0, 1, api_inputs={"videos": videos[:1]})
+        upload, hosted = "https://storage.example.com/signed", "https://example.com/hosted.mp4"
+        calls = []
+
+        def upload_http(method, url, **args):
+            if method == "POST":
+                self.assertTrue(url.endswith("/media/uploads"))
+                self.assertEqual(args["body"], dict(filename="input.mp4", size=8, content_type="video/mp4"))
+                self.assertEqual(args["key"], "test-key")
+                return 200, json.dumps(dict(data=dict(download_url=hosted,
+                    upload=dict(url=upload, method="PUT", headers={"Content-Type": "video/mp4"})))).encode()
+            self.assertEqual((method, url), ("PUT", upload))
+            self.assertEqual(args["headers"], {"Content-Type": "video/mp4", "Content-Length": "8"})
+            self.assertNotIn("key", args)
+            calls.extend(args["raw"])
+            return 204, b""
+
+        with patch.object(s, "http", side_effect=upload_http):
+            self.assertEqual(s.upload_merger_media(io.BytesIO(b"fake mp4"), 8, "taken.mp4", "video"), hosted)
+        self.assertEqual(calls, [b"fake mp4"])
+        self.assertEqual(MOCK["submits"], [])
+        MOCK["out_ext"] = ".mp4"
+        batch = self.gen(model="video-merger", prompt="", aspect="auto", resolution=None, format=None,
+                         options={"transition": "none"}, ref_mode="edit", api_inputs={"videos": videos})
+        job = s.JOBS[batch["jobs"][0]]
+        self.assertEqual(job["status"], "done", job.get("error"))
+        route, payload = MOCK["submits"][0]
+        self.assertTrue(route.endswith("/wavespeed-ai/video-merger"))
+        self.assertEqual(payload["videos"], videos)
+        self.assertEqual(Path(job["files"][0]).suffix, ".mp4")
+        self.assertEqual(Path(job["files"][0]).read_bytes(), PNG)  # the mock server's bytes reach disk unchanged
+
     def test_estimates_match_the_gui_button(self):
         e = self.s.estimate_cost
         self.s.save_config({**self.s.load_config(), "discounts": {}})

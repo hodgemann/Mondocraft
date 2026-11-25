@@ -88,8 +88,7 @@ class TimingTests(unittest.TestCase):
             for name, value in dict(BATCHES={}, JOBS={}, ALLOWED_FILES=set(), PROMPT_SUCCESSES={},
                                     IMAGE_PROMPT_USES={}, RECORDED_JOBS=set(), REF_CACHE=Path(td, 'refs')).items():
                 stack.enter_context(patch.object(server, name, value))
-            stack.enter_context(patch.object(server, 'read_history_lines',
-                                             return_value=[json.dumps(e) for e in lines]))
+            stack.enter_context(patch.object(server, 'iter_history_lines', return_value=map(json.dumps, lines)))
             server.load_history()
             self.assertEqual(server.BATCHES['b1']['created'], 420.0)
             self.assertEqual(server.BATCHES['b0']['created'], 300.0)

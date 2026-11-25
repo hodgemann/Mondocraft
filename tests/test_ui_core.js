@@ -406,6 +406,15 @@ test('panel: video modes, hints and duration', () => {
   assert.equal(single.showDuration, false);
 });
 
+test('panel: a video opens at one generation and keeps edits on the same model', () => {
+  const server = {models: {a: vid()}, max_generations: 8};
+  const previous = form({count: '8'});
+  const fresh = C.panel(server, previous, [], null, {reset: true});
+  assert.equal(fresh.count.value, '1');
+  assert.equal(fresh.count.label, 'Videos (max 8)');
+  assert.equal(C.panel(server, previous, [], null).count.value, '8');
+});
+
 test('options show with or without reference images', () => {
   const m = img({options: [{key: 'a'}, {key: 'b'}, {key: 'c'}], t2i_only_options: ['a'], edit_only_options: ['b']});
   assert.deepEqual(C.panel({models: {a: m}}, form(), [], null).optionShown, {a: true, b: false, c: true});
@@ -934,7 +943,8 @@ test('translation extraction includes static theme controls after the head scrip
   const {plain} = require('../tools/i18n.js').keys();
   for (const key of ['Colour theme', 'Dark teal', 'Dark purple', 'Charcoal and sage',
     'Midnight blue and slate', 'Random theme at startup', 'Warm graphite and amber',
-    'Ink and muted olive', 'Deep aubergine and pewter', 'Monochrome', 'Espresso and soft copper', 'Garnet and ivory', 'Claret and pearl', 'Scarlet and graphite', 'Crimson and steel', 'Cardinal red', 'Oxblood red']) {
+    'Ink and muted olive', 'Deep aubergine and pewter', 'Monochrome', 'Espresso and soft copper', 'Garnet and ivory', 'Claret and pearl', 'Scarlet and graphite', 'Crimson and steel', 'Cardinal red', 'Oxblood red',
+    'Green phosphor CRT', 'Amber phosphor CRT']) {
     assert.ok(plain.includes(key), `missing static page key: ${key}`);
   }
   assert.ok(!plain.some(key => key.includes('const ') || key.includes('--bg:')));
@@ -1330,13 +1340,13 @@ test('startup theme choices cover the shared palette and viewers never randomize
         setItem: (key, value) => store.set(key, value)}});
     return document.documentElement.dataset.theme;
   };
-  const themes = ['teal', 'purple', 'sage', 'midnight', 'amber', 'olive', 'aubergine', 'monochrome', 'espresso', 'storm', 'abyss', 'galactic', 'garnet', 'claret', 'scarlet', 'crimson', 'cardinal', 'oxblood'];
+  const themes = ['teal', 'purple', 'sage', 'midnight', 'amber', 'olive', 'aubergine', 'monochrome', 'espresso', 'storm', 'abyss', 'galactic', 'garnet', 'claret', 'scarlet', 'crimson', 'cardinal', 'oxblood', 'crtgreen', 'crtamber'];
   for (const [index, theme] of themes.entries()) {
     const store = new Map([['mondocraft-random-theme', 'true'], ['mondocraft-theme', 'purple']]);
     assert.equal(run(store, 'start', (index + 0.5) / themes.length), theme);
     assert.equal(run(store, 'start', 0), theme, 'reload retains the choice');
     assert.equal(run(store, undefined, 0), theme, 'viewer inherits the choice');
-    assert.equal(run(store, 'new-start', 0.99), 'oxblood');
+    assert.equal(run(store, 'new-start', 0.99), 'crtamber');
   }
   assert.equal(run(new Map(), 'start', 0.99), 'teal', 'random defaults off');
   assert.equal(run(new Map(), 'start', 0.99, true), 'teal', 'blocked storage uses the default');
@@ -1359,16 +1369,16 @@ test('polling startup IDs choose once across tabs and keep manual themes when di
   await queue;
   await Promise.all([a.startup('restart'), b.startup('restart')]);
   assert.equal(draws, 1);
-  assert.equal(a.document.documentElement.dataset.theme, 'sage');
-  assert.equal(b.document.documentElement.dataset.theme, 'sage');
+  assert.equal(a.document.documentElement.dataset.theme, 'midnight');
+  assert.equal(b.document.documentElement.dataset.theme, 'midnight');
   await a.startup('restart');
   await a.startup(null);
   assert.equal(draws, 1);
   store.set('mondocraft-random-theme', 'false');
-  store.set('mondocraft-theme', 'midnight');
+  store.set('mondocraft-theme', 'crtgreen');
   await Promise.all([a.startup('disabled'), b.startup('disabled')]);
   assert.equal(draws, 1);
-  assert.equal(a.document.documentElement.dataset.theme, 'midnight');
+  assert.equal(a.document.documentElement.dataset.theme, 'crtgreen');
   store.set('mondocraft-random-theme', 'true');
   await a.startup('next-restart');
   assert.equal(draws, 2);
@@ -1388,7 +1398,7 @@ test('startup themes still apply when the browser refuses Web Locks', async () =
     require('node:vm').runInNewContext(source, {document, window, Math:{random:()=>{draws++;return 0.15;}, floor:Math.floor},
       localStorage:{getItem:key=>store.get(key), setItem:(key,value)=>store.set(key,value)}});
     await window.MondocraftTheme.serverStartup('restart');
-    assert.equal(document.documentElement.dataset.theme, 'sage');
+    assert.equal(document.documentElement.dataset.theme, 'midnight');
     assert.equal(store.get('mondocraft-theme-startup'), 'restart');
     await window.MondocraftTheme.serverStartup('restart');
     assert.equal(draws, 1);

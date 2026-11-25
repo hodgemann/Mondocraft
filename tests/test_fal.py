@@ -7,6 +7,61 @@ from providers import fal
 
 
 class FalTests(unittest.TestCase):
+    def test_kling_long_image_routes_layout_inputs_and_prices(self):
+        key = "fal-kling4-long"
+        model = fal.MODELS[key]
+        ref = "https://example.com/product.png"
+        page = dict(model=key, prompt="A shop", options={"style_image_url": ref})
+        endpoint, body = fal.build_payload(page, [], 0, fal.MODELS)
+        self.assertEqual(endpoint, "kling/v4/long-image")
+        self.assertEqual(body, dict(prompt="A shop", skill="webpage", resolution="1K", style_image_url=ref))
+        self.assertEqual(fal.estimate_cost(None, "", "", model, page, 0, 1)["unit_list_usd"], .552)
+        shop = dict(page, resolution="2k", options={"skill": "ecommerce", "length": "long", "style_image_url": ref})
+        _, body = fal.build_payload(shop, [ref], 0, fal.MODELS)
+        self.assertEqual(body, dict(prompt="A shop", skill="ecommerce", resolution="2K", length="long", image_urls=[ref]))
+        self.assertEqual(fal.estimate_cost(None, "", "", model, shop, 1, 2)["total_list_usd"], 1.73)
+        with self.assertRaisesRegex(ProviderError, "product images"):
+            fal.build_payload(shop, [], 0, fal.MODELS)
+        replies = iter([{"status": "COMPLETED"}, {"image": {"url": ref}}])
+        http = lambda *a, **kw: (200, json.dumps(next(replies)).encode())
+        self.assertEqual(fal.poll(http, "", endpoint + "::request-id", ""), ("completed", [ref]))
+
+    def test_ideogram_46_precise_edit_and_billing_tier(self):
+        image = "https://example.com/source.png"
+        reference = "https://example.com/support.png"
+        box = {"x_min": 10, "y_min": 20, "x_max": 522, "y_max": 532}
+        edit = dict(model="fal-ideogram46-edit", prompt="Change the color", aspect="16:9", resolution="4k",
+                    options={"quality": "high", "edit_precision": "high", "context_window_box": json.dumps(box),
+                             "background": "transparent"}, seed=17)
+        endpoint, body = fal.build_payload(edit, [image, reference], 1, fal.MODELS)
+        self.assertEqual(endpoint, "ideogram/v4.6/edit")
+        self.assertEqual(body, dict(prompt="Change the color", image_url=image, reference_image_urls=[reference],
+                                   edit_precision="high", image_size="auto", context_window_box=box,
+                                   quality="high", num_images=1, enable_safety_checker=True, seed=18))
+        est = fal.estimate_cost(None, "", "", fal.MODELS[edit["model"]], edit, 2, 1)
+        self.assertEqual(est["unit_list_usd"], .60)
+        self.assertTrue(est["upper_bound"])
+        edit["options"] = {"edit_precision": "high", "context_window": "auto"}
+        with self.assertRaisesRegex(ProviderError, "needs a mask"):
+            fal.build_payload(edit, [image], 0, fal.MODELS)
+        edit["options"]["mask_url"] = reference
+        with self.assertRaisesRegex(ProviderError, "three supporting images"):
+            fal.build_payload(edit, [image] * 5, 0, fal.MODELS)
+
+    def test_ideogram_46_2k_rounding_stays_in_provider_price_tier(self):
+        key = "fal-ideogram46"
+        model = fal.MODELS[key]
+        for aspect in model["aspects"][1:]:
+            p = dict(model=key, aspect=aspect, resolution="2k", options={"quality": "very_low"})
+            endpoint, body = fal.build_payload(p, [], 0, fal.MODELS)
+            dimensions = body["image_size"]
+            self.assertEqual(endpoint, "ideogram/v4.6")
+            self.assertTrue(all(256 <= d <= 4096 and d % 32 == 0 for d in dimensions.values()))
+            self.assertLessEqual(dimensions["width"] * dimensions["height"], 2048 ** 2)
+            self.assertEqual(fal.estimate_cost(None, "", "", model, p, 0, 1)["unit_list_usd"], .008)
+        with self.assertRaisesRegex(ProviderError, "supports up to 2K"):
+            fal.build_payload(dict(p, resolution="4k"), [], 0, fal.MODELS)
+
     def test_seedream55_payloads_match_the_three_published_schemas(self):
         for key, operation, refs in (
                 ("fal-seedream55", "text-to-image", []),

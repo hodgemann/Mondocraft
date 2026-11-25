@@ -34,7 +34,7 @@ The 3D viewer provides space to explore form, materials, lighting and stereo vie
 
 The app provides a bare metal API experience, with no middle-man between the prompt and the selected model. Numbered reference tags are translated into the model’s syntax. The inputs and settings follow the selected model, while the surrounding interface stays consistent.
 
-Generation runs through the selected provider’s API and is billed to the account there. Mondocraft currently supports **101 models from three API providers**: WaveSpeed, Black Forest Labs and fal. The MCP knows how to add new providers.
+Generation runs through the selected provider’s API and is billed to the account there. Mondocraft currently supports **117 models from three API providers**: WaveSpeed, Black Forest Labs and fal. The MCP knows how to add new providers.
 
 The price is visible before generating and is calculated from the selected settings and generation count. When the same model costs less from another provider, the user has a visual notification and a one-click switch loads that version. Hourly checks announce new models and discounts. The [models and providers guide](docs/models.md) explains model selection, reference modes, pricing and balances.
 
@@ -42,13 +42,13 @@ Generated files are saved on the computer running the app. Downloaded outputs ke
 
 ## Installation
 
-Download the Windows x64 installer from the [latest release](https://github.com/hodgemann/Mondocraft/releases/latest).
+Download the [Windows x64 installer (1.124.10)](https://github.com/hodgemann/Mondocraft/releases/tag/v1.124.10).
 It bundles the runtime and dependencies. Choose an
 installation folder, then open **Mondocraft** from the Start menu. See
 [Windows installer](docs/windows-installer.md) for requirements, uninstall support
 and the build recipe.
 
-For a source installation:
+For a source installation, use the [latest source release](https://github.com/hodgemann/Mondocraft/releases/latest).
 
 Install Python 3.10 or newer, then clone the repository or unpack the program folder. From that folder:
 
@@ -86,6 +86,7 @@ Video-frame references require ffmpeg. The [setup guide](docs/setup.md) covers d
 2. **[hellonearthis](https://github.com/hellonearthis)** — early testing and code/security reviews that informed the fixes, including the security updates in 1.124.10.
 3. **Codex (OpenAI)** — AI development assistant.
 4. **Claude (Anthropic)** — AI development assistant.
+5. **Qwen Code (Alibaba)** — AI development assistant.
 
 ## License
 

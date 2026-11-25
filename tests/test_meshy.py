@@ -121,7 +121,7 @@ class MeshyTests(unittest.TestCase):
             self.assertTrue(all(e['kind'] == '3d' for e in recorded))
             self.assertEqual(server.public_batch(batch)['kind'], '3d')
             server.BATCHES.clear(); server.JOBS.clear()
-            with patch.object(server, 'read_history_lines', return_value=[json.dumps(e) for e in recorded]):
+            with patch.object(server, 'iter_history_lines', return_value=map(json.dumps, recorded)):
                 server.load_history()
             restored = server.BATCHES['batch']
             self.assertEqual(server.public_batch(restored)['jobs'][0]['files'], job['files'])

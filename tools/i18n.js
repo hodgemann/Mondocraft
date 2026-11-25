@@ -7,6 +7,7 @@
      node tools/i18n.js --check         check locales/*.json: {placeholders} and plural forms must be right (exit 1 if not);
                                         missing keys (shown in English) and keys the page no longer uses are counted
      node tools/i18n.js --prune         remove keys the page no longer uses from every language file
+                                        (obsolete keys are kept for possible later reuse: prune only when the user asks)
      node tools/i18n.js --missing CODE  the keys locales/CODE.json lacks, as JSON, to fill in
      node tools/i18n.js --numbered      every key with a number, for writing a language as numbered lines
      node tools/i18n.js --import CODE FILE
@@ -121,7 +122,7 @@ if (require.main === module) {
     const r = check();
     for (const p of r.problems) console.log(p);
     for (const [c, ks] of Object.entries(r.missing)) console.log(`${c}: ${ks.length} keys show in English (fill with --missing ${c})`);
-    for (const [c, ks] of Object.entries(r.unknown)) console.log(`${c}: ${ks.length} keys the page no longer uses (remove with --prune)`);
+    for (const [c, ks] of Object.entries(r.unknown)) console.log(`${c}: ${ks.length} keys the page no longer uses (kept on purpose; --prune only on request)`);
     console.log(`${r.files} language files, ${r.keys} keys, ${r.problems.length} problems`);
     process.exit(r.problems.length ? 1 : 0);
   } else if (arg === '--prune') {

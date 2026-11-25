@@ -35,10 +35,10 @@ GEN_PROPS = {
     "aspect": {"type": "string", "description": "e.g. '5:4'. Default is the model's default."},
     "resolution": {"type": "string", "description": "e.g. '1k', '2k' for images, '720p', '1080p', '4k' for video. Default is the model's default."},
     "duration": {"type": "integer", "description": "Video only: seconds of output (range per model in mondocraft_list_models). Billed per second."},
-    "ref_mode": {"type": "string", "enum": ["frames", "refs", "edit", "extend", "motion", "avatar"], "description": "Video only. With reference images: 'frames' = first frame (+ last frame; Kling also middle keyframes), 'refs' = characters/products/style to keep consistent. Default 'refs' where the model has it; the spicy models only take 'frames'. Source modes, only on models listing them in ref_modes: 'edit' = edit a source video, 'extend' = continue a source video, 'motion' = apply a source video's motion, each with the video as api_inputs.video (a public URL); 'avatar' = animate the image in reference_images[0] to api_inputs.audio (a public URL). image_limits_by_mode gives how many reference images each mode takes."},
+    "ref_mode": {"type": "string", "enum": ["text", "frames", "refs", "edit", "extend", "motion", "avatar"], "description": "Video only. 'text' selects the text-to-video endpoint when listed. 'frames' uses the first and optional last frame (Kling also takes middle keyframes); 'refs' uses references for characters, products or style. MAGI-2 uses 'text' by default and accepts videos and audios as URL arrays in api_inputs in 'refs' mode. Other models default to 'refs' where offered. Source modes, only on models listing them in ref_modes: 'edit' edits a source video, 'extend' continues one, 'motion' applies its motion, each with the video as api_inputs.video (a public URL); 'avatar' animates the image in reference_images[0] to api_inputs.audio (a public URL). image_limits_by_mode gives the reference image counts."},
     "format": {"type": "string", "description": "png/jpeg/webp where the model supports it."},
     "options": {"type": "object", "description": "Model-specific options, e.g. {\"quality\": \"low\"} for gpt2."},
-    "api_inputs": {"type": "object", "description": "Additional endpoint inputs for catalog video models; inspect catalog_endpoints in mondocraft_list_models."},
+    "api_inputs": {"type": "object", "description": "Additional endpoint inputs for catalog video models. Video Merger takes videos (ordered public URL list) and optional audio (public URL)."},
     "seed": {"type": "integer", "description": "For models that take a seed. Each extra generation uses seed+1, +2…"},
     "count": {"type": "integer", "description": "Generations in this batch. Default 1. The GUI picker limit does not cap MCP batches; Sequential accepts up to 15 images in one request."},
     "reference_images": {"type": "array", "items": {"type": "string"},
@@ -54,7 +54,7 @@ TOOLS = [
     ("mondocraft_estimate_cost", "Price a job without spending anything. Returns list price, the user's current discount and the discounted figure.",
      {k: GEN_PROPS[k] for k in ("model", "aspect", "resolution", "format", "options", "api_inputs", "count", "duration", "ref_mode")} | {"reference_count": {"type": "integer"}}, ["model"]),
     ("mondocraft_generate", "Generate images or videos (SPENDS MONEY). Blocks until the files are saved, then returns their paths.",
-     GEN_PROPS, ["model", "prompt", "max_cost_usd"]),
+     GEN_PROPS, ["model", "max_cost_usd"]),
     ("mondocraft_list_recent", "Recent generations (newest first) with batch id, prompt, model and saved image paths.",
      {"limit": {"type": "integer"}}, []),
     ("mondocraft_get_batch", "Status, errors and image paths of one batch.", {"batch_id": {"type": "string"}}, ["batch_id"]),
@@ -105,13 +105,15 @@ def _params(a: dict) -> dict:
     options = {o["key"]: o["default"] for o in m["options"]}
     options.update(a.get("options") or {})
     return dict(
-        model=a["model"], prompt=a.get("prompt", ""), aspect=a.get("aspect") or m["default_aspect"],
+        model=a["model"], prompt=a.get("prompt", ""),
+        aspect=a.get("aspect") or (m["aspects_edit"][0] if a.get("reference_images") and "resolution" in m.get("edit_omit", ())
+                                   and m.get("aspects_edit") else m["default_aspect"]),
         resolution=a.get("resolution") or m["default_resolution"],
         format=(a.get("format") or m.get("default_format") or (m["formats"][0] if m["formats"] else None)),
         options=options, api_inputs=a.get("api_inputs") or {}, seed=a.get("seed"), count=a.get("count", 1),
         refs=_ref_entries(a.get("reference_images"), m), negative=a.get("negative", ""),
         duration=a.get("duration") or m.get("default_duration"),
-        ref_mode=a.get("ref_mode") or ("refs" if "refs" in m.get("modes", []) else "frames"))
+        ref_mode=a.get("ref_mode") or wc.ref_mode(a))
 
 
 def _check(p: dict, m: dict) -> None:
@@ -119,7 +121,8 @@ def _check(p: dict, m: dict) -> None:
         wc.checked_count(m, p["count"])
     except ValueError as e:
         raise ToolError(str(e)) from None
-    aspects = wc.video_aspects(m, p, len(p["refs"])) if wc.is_video(m) else m["aspects"]
+    aspects = (wc.video_aspects(m, p, len(p["refs"])) if wc.is_video(m)
+               else m.get("aspects_edit", m["aspects"]) if p["refs"] else m["aspects"])
     if wc.is_video(m) and p["aspect"] not in aspects:
         p["aspect"] = aspects[0] if m["default_aspect"] not in aspects else m["default_aspect"]  # e.g. 'auto' with a first frame
     if p["aspect"] not in aspects:
@@ -146,7 +149,7 @@ def _check(p: dict, m: dict) -> None:
         v = p["options"].get(o["key"])
         if o["type"] == "select" and v not in o["choices"]:
             raise ToolError(f"Option {o['key']} must be one of {o['choices']}.")
-    if not str(p["prompt"]).strip() and not m.get("needs_image"):
+    if not str(p["prompt"]).strip() and not m.get("needs_image") and not m.get("prompt_optional"):
         raise ToolError("A prompt is required.")
 
 
@@ -201,10 +204,12 @@ def call_tool(name: str, a: dict):
         return {k: dict(label=m["label"], aspects=m["aspects"], default_aspect=m["default_aspect"], resolutions=m["resolutions"],
                         default_resolution=m["default_resolution"], formats=m["formats"], options=m["options"],
                         max_reference_images=m["max_refs"], takes_seed=m["seed"], sequential=bool(m.get("sequential")),
-                        max_count=wc.model_max_generations(m), discount_pct=disc.get(k, 0),
+                        max_count=wc.model_max_generations(m), discount_pct=disc.get(k, 0), released=m.get("released"),
+                        **({"media_clip_range": m["media_clip_range"]} if m.get("media_clip_range") else {}),
                         **(dict(kind="video", ref_modes=m["modes"], max_frames=m["frames_max"], max_reference_images_refs_mode=m["refs_max"],
                                 aspects_with_frames=m["aspects_frames"], aspects_with_refs=m["aspects_refs"], image_required=bool(m.get("needs_image")),
-                                duration_range=[m["min_duration"], m["max_duration"]], default_duration=m["default_duration"],
+                                duration_range=None if m.get("media_clip_range") else [m["min_duration"], m["max_duration"]],
+                                default_duration=None if m.get("media_clip_range") else m["default_duration"],
                                 price_per_second_usd=wc.PRICES.get(k, {}).get("per_second"),
                                 image_limits_by_mode=m.get("mode_max"),
                                 catalog_endpoints=m.get("catalog_endpoints"), nsfw=bool(m.get("nsfw")))

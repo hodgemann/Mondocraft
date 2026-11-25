@@ -12,6 +12,9 @@ import os
 import re
 import uuid
 from pathlib import Path
+from urllib.parse import urlsplit
+
+from providers import IDEOGRAM_ASPECTS, IDEOGRAM_EDIT_OPTIONS, IDEOGRAM_QUALITY
 
 BASE = os.environ.get("WAVESPEED_BASE_URL", "https://api.wavespeed.ai/api/v3").rstrip("/")
 KEY_ENV = "WAVESPEED_API_KEY"
@@ -159,7 +162,54 @@ _EXPAND = [dict(key="enable_prompt_expansion", label="Prompt expansion", type="b
 CONTENT_FILTER = dict(key="enable_content_filter", label="Content filter", type="bool", default=False,
                       every_endpoint=True)
 
+
+def _mai27(flash=False):
+    # WaveSpeed's edit endpoints follow the source shape and return about 1 MP.
+    # 1k stays the default here: unlike Ideogram 4.6 below, WaveSpeed charges four times more at 2k
+    # ($0.035 / $0.14, Flash $0.0103 / $0.041 per image, model pages read 2026-11-21).
+    tier = "-flash" if flash else ""
+    root = f"microsoft/mai-image-2.7{tier}"
+    return _image("MAI Image 2.7" + (" Flash" if flash else ""), root + "/text-to-image", root + "/edit",
+                  max_refs=5, aspects=IDEOGRAM_ASPECTS + ["21:9", "9:21", "4:1", "1:4"],
+                  aspects_edit=["auto"], resolutions=["1k", "2k"], edit_omit=("aspect_ratio", "resolution"))
+
+
+def _kling_image4(image_set=False):
+    # https://wavespeed.ai/models/kwaivgi/kling-image-v4.0/{edit,image-set}
+    endpoint = "kwaivgi/kling-image-v4.0/" + ("image-set" if image_set else "edit")
+    minimum, maximum, default = (2, 10, 4) if image_set else (1, 9, 1)
+    model = _image(
+        "Kling Image 4.0 " + ("Image Set" if image_set else "Edit"),
+        endpoint if image_set else "", endpoint, max_refs=10,
+        aspects=["auto", "1:1", "3:2", "2:3", "3:4", "4:3", "9:16", "16:9", "21:9"],
+        default_aspect="auto", resolutions=["2k", "4k", "8k"], formats=["png", "jpeg", "webp"],
+        options=[dict(key="num_images", label="Images per request", type="number", step=1,
+                      minimum=minimum, maximum=maximum, default=default, send_default=True)],
+    )
+    return dict(model, needs_image=not image_set, prompt_required=True)
+
+
 MODELS.update({
+    # WaveSpeed's price tables (model pages read 2026-11-21) charge the same for 1k and 2k at every quality
+    # tier on both endpoints: text-to-image $0.008 / $0.03 / $0.06 / $0.10 and edit $0.008 / $0.03 / $0.06 /
+    # $0.22 for very_low / low / medium / high, 4k $0.06 / $0.12 / $0.20 and $0.06 / $0.20 / $0.60. So 2k is
+    # the default; 4k costs more and stays opt-in, and very_low is capped at 2k by the provider.
+    "ideogram46": dict(_image("Ideogram 4.6", "ideogram-ai/ideogram-v4.6", "ideogram-ai/ideogram-v4.6/edit",
+                         max_refs=5, edit_image_field="image", edit_extra_field="reference_images",
+                         aspects=IDEOGRAM_ASPECTS, aspects_edit=["auto"] + IDEOGRAM_ASPECTS,
+                         resolutions=["1k", "2k", "4k"], default_resolution="2k",
+                         options=[dict(key="quality", label="Quality", type="select", choices=IDEOGRAM_QUALITY, default="medium"),
+                                  dict(key="background", label="Background", type="select", choices=["opaque", "transparent"], default="opaque"),
+                                  *_EXPAND, *IDEOGRAM_EDIT_OPTIONS],
+                         t2i_only_options=("enable_prompt_expansion", "background"),
+                         edit_only_options=("edit_precision", "mask_url")), image_style="ideogram46"),
+    "mai-image27": _mai27(),
+    "mai-image27-flash": _mai27(flash=True),
+    "kling-image4-edit": _kling_image4(),
+    "kling-image4-set": _kling_image4(image_set=True),
+    "bria-rmbg3": dict(_image("Bria RMBG 3.0", "", "bria/remove-background-3.0",
+                             max_refs=1, aspects=["auto"], default_aspect="auto", edit_image_field="image"),
+                       needs_image=True, prompt_optional=True, no_prompt=True, no_aspect=True),
     "seedream55": _image("Seedream 5.5", "bytedance/seedream-v5.5", "bytedance/seedream-v5.5/edit",
                           max_refs=10, resolutions=["1k", "1.5k", "2k"], default_resolution="1.5k",
                           default_aspect="3:2", formats=["png", "jpeg"],
@@ -330,6 +380,10 @@ MODELS.update({
     "minimax-h3-image": _image("MiniMax H3 Image", "minimax/h3-image/text-to-image", "minimax/h3-image/edit",
                                 max_refs=16, aspects_edit=["auto"] + A15, resolutions=["1k", "2k", "4k"],
                                 default_resolution="2k", formats=_FMT),
+    # The live quote charges more for 2K in both Highspeed modes.
+    "minimax-h3-image-highspeed": _image(
+        "MiniMax H3 Image Highspeed", "minimax/h3-image-highspeed/text-to-image", "minimax/h3-image-highspeed/edit",
+        max_refs=16, aspects_edit=["auto"] + A15, resolutions=["1k", "2k", "4k"], default_resolution="1k", formats=_FMT),
 })
 
 # Models whose makers document that only the first N reference images get full attention (described as
@@ -380,6 +434,7 @@ _VIDEO_DEFAULT_RESOLUTIONS = {
     "seedance20-mini": "480p", "wan3-prime": "480p", "wan25-video": "480p",
     "happyhorse11": "480p", "gemini-omni12": "360p", "gemini-omni11": "360p", "veo31": "1080p",
     "vidu-q4": "540p", "vidu-q3": "540p", "grok15": "480p",
+    **{f"copycat-{variant}": "480p" for variant in ("ranking", "podcast", "interview", "talking")},
 }
 
 
@@ -415,7 +470,10 @@ def mode_image_limit(m: dict, mode: str | None) -> int:
 def _catalog_video(key: str, spec: dict) -> dict:
     """Expose all fields of each selected WaveSpeed video endpoint to the browser."""
     endpoints = spec["endpoints"]
+    explicit_modes = bool(spec.get("explicit_modes"))
     modes = [mode for mode in MODES if mode in endpoints]
+    if explicit_modes or not modes:
+        modes.insert(0, "text")
     text = endpoints.get("text", {})["fields"] if "text" in endpoints else {}
     frames = endpoints.get("frames", {})["fields"] if "frames" in endpoints else {}
     reference = endpoints.get("refs", {})["fields"] if "refs" in endpoints else {}
@@ -435,7 +493,8 @@ def _catalog_video(key: str, spec: dict) -> dict:
     all_fields = {name: prop for f in fields for name, prop in f.items()}
     controls = []
     for name in ("generate_audio", "enable_web_search", "enable_prompt_expansion", "sound", "bgm",
-                 "movement_amplitude", "style", "shot_type", "cfg_scale", "keep_original_sound"):
+                 "movement_amplitude", "style", "shot_type", "cfg_scale", "keep_original_sound",
+                 "captions", "caption_style", "board_style"):
         if name not in all_fields:
             continue
         prop = all_fields[name]
@@ -445,27 +504,34 @@ def _catalog_video(key: str, spec: dict) -> dict:
         elif prop.get("enum"):
             controls.append(dict(key=name, label=name.replace("_", " ").capitalize(), type="select",
                                  choices=prop["enum"], default=prop.get("default", prop["enum"][0])))
+    if "b_roll" in all_fields:
+        controls.append(dict(key="b_roll", label="B-roll", type="bool", default=False))
     slots = {mode: slot_plan(entry["fields"]) for mode, entry in endpoints.items()}
     if "frames_last" in endpoints:
         slots["frames"] = dict(slots["frames"], max=2, last=True)
     ref_field = slots["refs"]["field"] if "refs" in slots else None
     refs_max = slots["refs"]["max"] if "refs" in slots else 0
     frames_max = slots["frames"]["max"] if "frames" in slots else 0
-    return dict(label=spec["label"], kind="video", modes=modes or ["frames"],
-                t2i=endpoints.get("text", endpoints.get("frames"))["id"], edit=endpoints.get("frames", endpoints.get("refs"))["id"],
+    default_mode = "text" if "text" in modes else None
+    return dict(label=spec["label"], kind="video", modes=modes, default_mode=default_mode, explicit_modes=explicit_modes,
+                duration_price_with_base=key.startswith("copycat-"),
+                t2i=(endpoints.get("text") or endpoints["frames"])["id"],
+                edit=(endpoints.get("frames") or endpoints.get("refs") or endpoints["text"])["id"],
                 t2v=endpoints.get("text", {}).get("id"), i2v=endpoints.get("frames", {}).get("id"),
                 r2v=endpoints.get("refs", {}).get("id"), catalog_endpoints=endpoints,
                 frames_max=frames_max, refs_max=refs_max, refs_field=ref_field, slots=slots,
                 mode_max={mode: slots[mode]["max"] for mode in modes},
                 max_refs=max([frames_max, refs_max] + [slots[mode]["max"] for mode in modes]),
                 aspects=aspects(text) if text else ["auto"], aspects_frames=["auto"] + [a for a in aspects(frames) if a != "auto"],
-                aspects_refs=["auto"] + [a for a in aspects(reference) if a != "auto"],
+                aspects_refs=aspects(reference) if explicit_modes else ["auto"] + [a for a in aspects(reference) if a != "auto"],
                 **{"aspects_" + mode: ["auto"] for mode in FOLLOWS_SOURCE + ("avatar",)},
-                default_aspect="16:9" if "16:9" in aspects(text) else aspects(text)[0],
+                default_aspect=text.get("aspect_ratio", {}).get("default", aspects(text)[0]) if default_mode
+                else "16:9" if "16:9" in aspects(text) else aspects(text)[0],
                 resolutions=resolutions, default_resolution=_VIDEO_DEFAULT_RESOLUTIONS.get(
                     key, "720p" if "720p" in resolutions else (resolutions[0] if resolutions else None)),
                 durations=durations, min_duration=durations[0], max_duration=durations[-1],
-                default_duration=5 if 5 in durations else durations[0], formats=[], seed="seed" in all_fields,
+                default_duration=text.get("duration", {}).get("default", durations[0]) if default_mode
+                else 5 if 5 in durations else durations[0], formats=[], seed="seed" in all_fields,
                 negative="negative_prompt" in all_fields, sequential=False, options=controls,
                 refs_hint="Use image slots in order. Additional endpoint inputs are shown below.",
                 remote_price=True, needs_image="text" not in endpoints, nsfw=bool(spec.get("spicy")),  # the catalog keeps WaveSpeed's "-spicy" marker
@@ -474,6 +540,69 @@ def _catalog_video(key: str, spec: dict) -> dict:
 
 _video_catalog = json.loads((Path(__file__).with_name("video_catalog.json")).read_text())
 MODELS.update({key: _catalog_video(key, spec) for key, spec in _video_catalog.items()})
+
+# https://wavespeed.ai/models/wavespeed-ai/video-merger
+VIDEO_MERGER = "wavespeed-ai/video-merger"
+MERGER_QUOTE_CLIP = "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4"
+MODELS["video-merger"] = dict(
+    label="Video Merger", kind="video", t2i=VIDEO_MERGER, edit=VIDEO_MERGER,
+    modes=["edit"], max_refs=0, frames_max=0, refs_max=0, aspects=["auto"], aspects_edit=["auto"],
+    aspects_frames=["auto"], aspects_refs=["auto"],
+    default_aspect="auto", no_aspect=True, resolutions=[], default_resolution=None, formats=[], seed=False, negative=False,
+    min_duration=1, max_duration=1, default_duration=1, sequential=False, prompt_optional=True,
+    no_prompt=True, remote_price=True, media_clip_range=[2, 20],
+    options=[
+        dict(key="transition", label="Transition", type="select", choices=["fade", "none"], default="fade"),
+        dict(key="transition_duration", label="Crossfade duration (seconds)", type="number",
+             minimum=0.1, maximum=2, step=0.1, default=0.5),
+        dict(key="audio_volume", label="Background music volume", type="number",
+             minimum=0, maximum=1, step=0.1, default=0.3),
+        dict(key="keep_original_audio", label="Keep original audio", type="bool", default=True),
+    ],
+)
+
+
+def _merger_payload(m, p, refs):
+    inputs = p.get("api_inputs") or {}
+    options = p.get("options") or {}
+    if not isinstance(inputs, dict):
+        raise ProviderError("Additional API inputs must be a JSON object.")
+    videos = inputs.get("videos")
+    minimum, maximum = m["media_clip_range"]
+    if refs or not isinstance(videos, list) or not minimum <= len(videos) <= maximum:
+        raise ProviderError(f"Add {minimum} to {maximum} video clips in playing order.")
+    payload = {"videos": [_media_url(url) for url in videos]}
+    if audio := inputs.get("audio"):
+        payload["audio"] = _media_url(audio)
+    transition = options.get("transition", "fade")
+    if transition not in ("fade", "none"):
+        raise ProviderError("Choose a transition offered by Video Merger.")
+    payload["transition"] = transition
+    keep_audio = options.get("keep_original_audio", True)
+    if type(keep_audio) is not bool:
+        raise ProviderError("Keep original audio must be true or false.")
+    payload["keep_original_audio"] = keep_audio
+    for option in m["options"]:
+        key = option["key"]
+        if (key == "transition_duration" and transition == "fade") or (key == "audio_volume" and audio):
+            try:
+                value = float(options.get(key, option["default"]))
+            except (ValueError, TypeError):
+                raise ProviderError(f"{option['label']} must be a number.") from None
+            if not option["minimum"] <= value <= option["maximum"]:
+                raise ProviderError(f"{option['label']} must be from {option['minimum']} to {option['maximum']}.")
+            payload[key] = value
+    return VIDEO_MERGER, payload
+
+
+def _media_url(value):
+    try:
+        url = urlsplit(value.strip())
+        if url.scheme in ("http", "https") and url.hostname and not url.username and not url.password:
+            return value.strip()
+    except (AttributeError, ValueError):
+        pass
+    raise ProviderError("Video clips and background music need HTTP or HTTPS URLs.")
 
 
 def _meshy_models() -> dict:
@@ -551,13 +680,17 @@ def is_video(m: dict) -> bool:
 
 def ref_mode(p: dict, models: dict) -> str:
     """How reference images are used on a video model; References is the default wherever the model has it."""
-    modes = models.get(p.get("model"), {}).get("modes", ["refs", "frames"])
-    want = p.get("ref_mode") or "refs"
+    m = models.get(p.get("model"), {})
+    modes = m.get("modes", ["refs", "frames"])
+    default = m.get("default_mode") or ("refs" if "refs" in modes else modes[0])
+    want = p.get("ref_mode") or default
     return want if want in modes else modes[0]
 
 
 def video_aspects(m: dict, p: dict, n_refs: int, models: dict) -> list[str]:
     mode = ref_mode(p, models)
+    if m.get("explicit_modes") or mode == "text":
+        return m.get("aspects_" + mode, m["aspects"])
     if mode in SOURCE_MODES and m.get("aspects_" + mode):
         return m["aspects_" + mode]   # follows the source video (or the avatar image)
     return m["aspects"] if not n_refs else m["aspects_" + mode]
@@ -607,8 +740,8 @@ def build_video_payload(m: dict, p: dict, refs: list[str], job_index: int, model
 def build_catalog_video_payload(m: dict, p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
     endpoints = m["catalog_endpoints"]
     chosen = ref_mode(p, models)
-    if chosen in SOURCE_MODES and chosen in endpoints:
-        mode = chosen   # the source video (or avatar audio) comes from the endpoint's own inputs
+    if m.get("default_mode") or (chosen in SOURCE_MODES and chosen in endpoints):
+        mode = chosen
     else:
         mode = "text" if not refs else (chosen if chosen in endpoints else "frames")
     if mode == "text" and mode not in endpoints:
@@ -649,7 +782,10 @@ def build_catalog_video_payload(m: dict, p: dict, refs: list[str], job_index: in
         payload["negative_prompt"] = p["negative"].strip()
     if "seed" in fields:
         seed = p.get("seed")
-        payload["seed"] = int(seed) + job_index if seed not in (None, "", -1, "-1") else -1
+        if seed not in (None, "", -1, "-1"):
+            payload["seed"] = int(seed) + job_index
+        elif fields["seed"].get("minimum", -1) <= -1:
+            payload["seed"] = -1
     for option in m["options"]:
         name = option["key"]
         if name in fields and name in p.get("options", {}):
@@ -673,12 +809,22 @@ def build_catalog_video_payload(m: dict, p: dict, refs: list[str], job_index: in
         if name not in fields:
             raise ProviderError(f"{m['label']} {mode} does not accept {name}.")
         payload[name] = value
+    if m.get("explicit_modes") and mode == "refs" and not any(payload.get(name) for name in ("images", "videos", "audios")):
+        raise ProviderError("Add a reference image, video or audio clip.")
     for name, value in payload.items():
         prop = fields[name]
         if prop.get("enum") and value not in prop["enum"]:
             raise ProviderError(f"{name} must be one of {prop['enum']}.")
         if prop.get("type") == "array" and (not isinstance(value, list) or len(value) > prop.get("maxItems", 10**9)):
             raise ProviderError(f"{name} needs a list of at most {prop.get('maxItems', 'the supported number of')} items.")
+        if prop.get("minItems") and len(value) < prop["minItems"]:
+            raise ProviderError(f"{name} needs at least {prop['minItems']} items.")
+        if prop.get("items_type") == "string" and any(not isinstance(item, str) or not item.strip() for item in value):
+            raise ProviderError(f"{name} needs a list of nonempty strings.")
+        if "maxLength" in prop and (not isinstance(value, str) or len(value) > prop["maxLength"]):
+            raise ProviderError(f"{name} must be text up to {prop['maxLength']} characters.")
+        if "item_max_length" in prop and any(not isinstance(item, str) or len(item) > prop["item_max_length"] for item in value):
+            raise ProviderError(f"Each {name} item must be text up to {prop['item_max_length']} characters.")
         if prop.get("type") in ("integer", "number") and not isinstance(value, (int, float)):
             raise ProviderError(f"{name} must be a number.")
         if isinstance(value, (int, float)) and (value < prop.get("minimum", value) or value > prop.get("maximum", value)):
@@ -695,7 +841,8 @@ def build_catalog_video_payload(m: dict, p: dict, refs: list[str], job_index: in
     return endpoint["id"], payload
 
 
-REF_FIELDS = ("images", "image", "last_image", "keyframes", "reference_images")
+REF_FIELDS = ("images", "image", "last_image", "keyframes", "reference_images", "mask_url", "videos", "audio",
+              "audios", "presenter_image", "presenter_audio", "guest_image", "guest_audio", "background_music")
 MODE_NAMES = {"text": "text-to-video", "frames": "frames", "frames_last": "frames", "refs": "references",
               "edit": "video edit", "extend": "video extend", "motion": "motion control", "avatar": "talking avatar"}
 
@@ -711,6 +858,8 @@ def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tup
 
 def _model_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
     m = models[p["model"]]
+    if m.get("media_clip_range"):
+        return _merger_payload(m, p, refs)
     if m.get('kind') == '3d':
         return build_mesh_payload(m, p, refs, job_index)
     if is_video(m):
@@ -737,7 +886,7 @@ def _model_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tu
         payload["output_format"] = p["format"]
     if p.get("options", {}).get("background") == "transparent" and payload.get("output_format") not in (None, "png"):
         raise ProviderError("Transparent background requires PNG output.")
-    if prompt or not m.get("prompt_optional"):
+    if not m.get("no_prompt") and (prompt or not m.get("prompt_optional")):
         payload["prompt"] = prompt
     if m.get("negative") and p.get("negative", "").strip():
         payload["negative_prompt"] = p["negative"].strip()
@@ -769,8 +918,23 @@ def _model_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tu
         elif opt["type"] == "select" and opt["choices"] and isinstance(opt["choices"][0], int):
             value = int(value)
         payload[opt["key"]] = value
+    if m.get("prompt_required"):
+        if not prompt.strip():
+            raise ProviderError("Prompt is required.")
+        if len(refs) > m["max_refs"]:
+            raise ProviderError(f"{m['label']} accepts at most {m['max_refs']} reference images.")
     if m.get("needs_image") and not refs:
         raise ProviderError(f"{m['label']} needs an image in reference slot 1.")
+    if p["model"] == "ideogram46":
+        quality = payload.get("quality", "medium")
+        if quality not in IDEOGRAM_QUALITY:
+            raise ProviderError("Choose a quality offered by Ideogram 4.6.")
+        if quality == "very_low" and payload.get("resolution") == "4k":
+            raise ProviderError("Very low quality supports up to 2K.")
+        if payload.get("mask_url") and len(refs) > 4:
+            raise ProviderError("With a mask, Ideogram 4.6 accepts up to three supporting images.")
+        if payload.get("mask_url") or payload.get("edit_precision") == "high":
+            payload.pop("aspect_ratio", None)
     if refs:
         field = m.get("edit_image_field") or "images"
         single = field in ("image", "sref")
@@ -852,6 +1016,36 @@ def upload_bytes(http, base: str, blob: bytes, name: str, mime: str, key: str) -
     if not url:
         raise ProviderError("Reference upload returned no URL.")
     return url
+
+
+def upload_media_stream(http, base, stream, size, name, mime, key):
+    """WaveSpeed direct upload, https://wavespeed.ai/docs/upload-files-api."""
+    body = {"filename": name, "size": size}
+    if mime:
+        body["content_type"] = mime
+    status, raw = http("POST", f"{base}/media/uploads", key=key, body=body, timeout=30)
+    if status != 200:
+        raise ProviderError(f"WaveSpeed refused the media upload (HTTP {status}): {raw[:300].decode(errors='replace')}")
+    try:
+        data = json.loads(raw)["data"]
+        ticket = data["upload"]
+        url = _media_url(ticket["url"])
+        download = _media_url(data["download_url"])
+        if ticket["method"] != "PUT" or urlsplit(url).scheme != "https":
+            raise ValueError
+        headers = {name.title(): value for name, value in ticket["headers"].items()}
+    except (KeyError, AttributeError, TypeError, ValueError, ProviderError):
+        raise ProviderError("WaveSpeed returned an invalid media upload ticket.") from None
+    headers["Content-Length"] = str(size)
+    chunks = iter(lambda: stream.read(1 << 20), b"")
+    try:
+        status, _ = http("PUT", url, headers=headers, raw=chunks, ctype=headers.get("Content-Type"), timeout=900)
+    except (OSError, ProviderError, ValueError):
+        # Network errors from the HTTP transport can include the signed upload URL.
+        raise ProviderError("The media upload to WaveSpeed storage failed.") from None
+    if not 200 <= status < 300:
+        raise ProviderError(f"WaveSpeed storage refused the media upload (HTTP {status}).")
+    return download
 
 
 def submit(http, base: str, path: str, payload: dict, key: str) -> str:
@@ -967,6 +1161,17 @@ MODELS["flux2-klein"].update(family="flux-2-klein", base_price=0.01)   # 9B
 # Researched 2026-11-06 from the makers' announcements and launch coverage. A model whose launch day could not
 # be confirmed has no date (P-H3 Image, Seedance 2.5 Turbo, Seedance 2.0 Turbo, Kling 4.0 Flash, WAN 3.0 Prime).
 RELEASED = {
+    # Sand AI's launch, MiniMax H3 Image Highspeed's first public API availability,
+    # and WaveSpeed's public Copycat model records (created_at, release_stage=release).
+    "magi-2": "2026-11-24", "minimax-h3-image-highspeed": "2026-11-10",
+    "copycat-ranking": "2026-11-23", "copycat-podcast": "2026-11-23",
+    "copycat-interview": "2026-11-23", "copycat-talking": "2026-11-23",
+    # https://ideogram.ai/models/4.6/ and https://microsoft.ai/news/introducing-mai-image-2-7/
+    "ideogram46": "2026-11-19", "mai-image27": "2026-11-17", "mai-image27-flash": "2026-11-17",
+    # Public model records (created_at, release_stage=release) on the WaveSpeed model pages.
+    "bria-rmbg3": "2026-11-16", "video-merger": "2026-11-20",
+    # https://kling.ai/blog/kling-image-4-stunningly-realistic-sharp-precise
+    "kling-image4-edit": "2026-11-18", "kling-image4-set": "2026-11-18",
     # Maker sources checked 2026-11-10:
     # https://docs.meshy.ai/en/api/changelog (T2: Jul 13; T2.5: Oct 15)
     # https://www.meshy.ai/blog/meshy-n1-texture (available to all users Oct 30)
@@ -1014,8 +1219,8 @@ for _m in MODELS.values():
 _REF_TAG_FAMILIES = {
     "@Image {n}": ("seedance25", "seedance25-turbo", "seedance25-spicy", "seedance20", "seedance20-turbo",
                    "seedance20-mini", "seedance20-spicy"),
-    "@Image{n}": ("kling4", "kling4-flash"),
-    "<<<image_{n}>>>": ("kling3", "kling3-turbo", "kling-o3"),
+    "@Image{n}": ("kling4", "kling4-flash", "magi-2"),
+    "<<<image_{n}>>>": ("kling3", "kling3-turbo", "kling-o3", "kling-image4-edit", "kling-image4-set"),
     "<Picture {n}>": ("minimax-h3", "p-h3", "minimax-h3-video", "minimax-h3-spicy"),
     "Image {n}": ("wan3", "wan3-prime", "wan3-spicy", "wan27-video", "wan27-spicy"),
     "character{n}": ("wan26-video", "wan26-spicy"),

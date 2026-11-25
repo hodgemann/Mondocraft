@@ -5850,5 +5850,567 @@
       }
     },
     "spicy": true
+  },
+  "magi-2": {
+    "label": "MAGI-2",
+    "endpoints": {
+      "text": {
+        "id": "sand-ai/magi-2/text-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4",
+              "21:9"
+            ],
+            "default": "16:9"
+          },
+          "duration": {
+            "type": "integer",
+            "enum": [
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24,
+              25,
+              26,
+              27,
+              28,
+              29,
+              30
+            ],
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 15000
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "frames": {
+        "id": "sand-ai/magi-2/image-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4"
+            ]
+          },
+          "duration": {
+            "type": "integer",
+            "enum": [
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24,
+              25,
+              26,
+              27,
+              28,
+              29,
+              30
+            ],
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "image": {
+            "type": "string"
+          },
+          "last_image": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 15000
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        },
+        "required": [
+          "image",
+          "prompt"
+        ]
+      },
+      "refs": {
+        "id": "sand-ai/magi-2/reference-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4",
+              "21:9"
+            ],
+            "default": "16:9"
+          },
+          "audios": {
+            "type": "array",
+            "maxItems": 5,
+            "items_type": "string"
+          },
+          "duration": {
+            "type": "integer",
+            "enum": [
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              20,
+              21,
+              22,
+              23,
+              24,
+              25,
+              26,
+              27,
+              28,
+              29,
+              30
+            ],
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "images": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 15000
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "videos": {
+            "type": "array",
+            "maxItems": 5,
+            "items_type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      }
+    },
+    "explicit_modes": true
+  },
+  "copycat-ranking": {
+    "label": "Copycat Ranking",
+    "endpoints": {
+      "text": {
+        "id": "wavespeed-ai/copycat/ranking",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "9:16",
+              "16:9"
+            ],
+            "default": "9:16"
+          },
+          "background_music": {
+            "type": "string"
+          },
+          "board_style": {
+            "type": "string",
+            "enum": [
+              "pastel",
+              "classic",
+              "vivid",
+              "soft",
+              "mono"
+            ],
+            "default": "pastel"
+          },
+          "caption_style": {
+            "type": "string",
+            "enum": [
+              "bold",
+              "highlight",
+              "clean",
+              "boxed"
+            ],
+            "default": "bold"
+          },
+          "captions": {
+            "type": "boolean",
+            "default": true
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 60,
+            "default": 15
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "presenter_audio": {
+            "type": "string"
+          },
+          "presenter_image": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 6,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          },
+          "script": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "tier_labels": {
+            "type": "array",
+            "minItems": 5,
+            "maxItems": 5,
+            "items_type": "string",
+            "item_max_length": 24
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      }
+    }
+  },
+  "copycat-podcast": {
+    "label": "Copycat Podcast",
+    "endpoints": {
+      "text": {
+        "id": "wavespeed-ai/copycat/podcast",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "9:16",
+              "16:9"
+            ],
+            "default": "9:16"
+          },
+          "b_roll": {
+            "type": "boolean",
+            "default": false
+          },
+          "background_music": {
+            "type": "string"
+          },
+          "caption_style": {
+            "type": "string",
+            "enum": [
+              "bold",
+              "highlight",
+              "clean",
+              "boxed"
+            ],
+            "default": "bold"
+          },
+          "captions": {
+            "type": "boolean",
+            "default": true
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 60,
+            "default": 15
+          },
+          "guest_audio": {
+            "type": "string"
+          },
+          "guest_image": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "presenter_audio": {
+            "type": "string"
+          },
+          "presenter_image": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 6,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          },
+          "script": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      }
+    }
+  },
+  "copycat-interview": {
+    "label": "Copycat Interview",
+    "endpoints": {
+      "text": {
+        "id": "wavespeed-ai/copycat/interview",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "9:16",
+              "16:9"
+            ],
+            "default": "9:16"
+          },
+          "background_music": {
+            "type": "string"
+          },
+          "caption_style": {
+            "type": "string",
+            "enum": [
+              "bold",
+              "highlight",
+              "clean",
+              "boxed"
+            ],
+            "default": "bold"
+          },
+          "captions": {
+            "type": "boolean",
+            "default": true
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 60,
+            "default": 15
+          },
+          "guest_audio": {
+            "type": "string"
+          },
+          "guest_image": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "presenter_audio": {
+            "type": "string"
+          },
+          "presenter_image": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 6,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          },
+          "script": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      }
+    }
+  },
+  "copycat-talking": {
+    "label": "Copycat Talking",
+    "endpoints": {
+      "text": {
+        "id": "wavespeed-ai/copycat/talking",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "9:16",
+              "16:9"
+            ],
+            "default": "9:16"
+          },
+          "background_music": {
+            "type": "string"
+          },
+          "caption_style": {
+            "type": "string",
+            "enum": [
+              "bold",
+              "highlight",
+              "clean",
+              "boxed"
+            ],
+            "default": "bold"
+          },
+          "captions": {
+            "type": "boolean",
+            "default": true
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 8,
+            "maximum": 60,
+            "default": 15
+          },
+          "language": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "presenter_audio": {
+            "type": "string"
+          },
+          "presenter_image": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 6,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          },
+          "script": {
+            "type": "string",
+            "maxLength": 5000
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      }
+    }
   }
 }

@@ -11,7 +11,7 @@ import math
 import re
 from urllib.parse import quote
 
-from providers import ProviderError
+from providers import IDEOGRAM_ASPECTS, IDEOGRAM_EDIT_OPTIONS, IDEOGRAM_QUALITY, ProviderError
 
 KEY_NAME = "fal"
 DISPLAY_NAME = "fal"
@@ -21,11 +21,180 @@ KEY_PAGE = "https://fal.ai/dashboard/keys"
 MODEL_OVERRIDES_FILE = "models_override_fal.json"
 DEFAULT_DISCOUNTS = {}
 ADVANCED_OPTIONS = {}
-REF_FIELDS = ("image_urls", "image_url", "end_image_url", "keyframes", "video_url")
+REF_FIELDS = ("image_urls", "image_url", "end_image_url", "keyframes", "video_url",
+              "reference_image_urls", "style_image_url", "subject_image_url", "mask_url")
 URL_TTL = None
 
 IMAGE_ASPECTS = ["21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3", "9:16", "1:2"]
 VIDEO_ASPECTS = ["auto", "21:9", "2:1", "16:9", "4:3", "1:1", "3:4", "9:16"]
+
+# https://fal.ai/models/ideogram/v4.6 and /edit, https://ideogram.ai/models/4.6/
+def _ideogram46(edit=False):
+    endpoint = "ideogram/v4.6" + ("/edit" if edit else "")
+    options = [
+        dict(key="quality", label="Quality", type="select", choices=IDEOGRAM_QUALITY, default="medium"),
+        dict(key="background", label="Background", type="select", choices=["auto", "opaque", "transparent"], default="auto"),
+        dict(key="enable_safety_checker", label="Safety checker", type="bool", default=True),
+    ]
+    if edit:
+        options += IDEOGRAM_EDIT_OPTIONS + [
+            dict(key="context_window", label="Context window", type="select", choices=["none", "auto"], default="none"),
+            dict(key="context_window_box", label="Context window box", type="text", default="",
+                 placeholder='{"x_min":0,"y_min":0,"x_max":1024,"y_max":1024}'),
+        ]
+    else:
+        options.append(dict(key="enable_prompt_expansion", label="Prompt expansion", type="bool", default=True))
+    return dict(label="Ideogram 4.6" + (" Edit" if edit else "") + " by fal", provider=KEY_NAME,
+                kind="image", image_style="ideogram46", endpoint=endpoint, edit_endpoint=endpoint if edit else "",
+                released="2026-11-19", max_refs=5 if edit else 0, needs_image=edit,
+                aspects=["auto"] + IMAGE_ASPECTS, default_aspect="auto" if edit else "1:1", resolutions=["1k", "2k", "4k"],
+                default_resolution="2k", formats=[], seed=True, negative=False, sequential=False,
+                count_per_request=1, remote_price=True, default_visible=False, options=options, ref_tag="image {n}")
+
+
+# https://fal.ai/models/kling/v4/long-image and https://fal.ai/learn/tools/kling-image-4-prompting-guide
+_KLING_LONG = dict(label="Kling Image V4 Long Image by fal", provider=KEY_NAME, kind="image",
+                   image_style="kling-long", endpoint="kling/v4/long-image", edit_endpoint="",
+                   released="2026-11-17", max_refs=3, aspects=["auto"], default_aspect="auto", no_aspect=True,
+                   resolutions=["1k", "2k"], default_resolution="1k", formats=[], seed=False, negative=False,
+                   sequential=False, count_per_request=1, remote_price=True, default_visible=False, ref_tag="@Image{n}",
+                   options=[
+                       dict(key="skill", label="Page type", type="select", choices=["webpage", "ecommerce"], default="webpage"),
+                       dict(key="length", label="Page length", type="select", choices=["short", "medium", "long"], default="medium"),
+                       dict(key="style_image_url", label="Style image URL", type="text", default=""),
+                       dict(key="subject_image_url", label="Subject image URL", type="text", default=""),
+                   ])
+_KLING_LONG_PRICES = {"webpage": (.549, .596), "short": (.235, .282), "medium": (.470, .549), "long": (.784, .862)}
+
+
+def _kling_long_payload(m, p, refs):
+    opts = p.get("options") or {}
+    skill = opts.get("skill", "webpage")
+    res = p.get("resolution") or m["default_resolution"]
+    if skill not in ("webpage", "ecommerce") or res not in m["resolutions"]:
+        raise ProviderError("Choose a page type and resolution offered by Kling Long Image.")
+    payload = dict(prompt=p.get("prompt") or "", skill=skill, resolution=res.upper())
+    if skill == "ecommerce":
+        if not 1 <= len(refs) <= m["max_refs"]:
+            raise ProviderError("Add 1 to 3 product images for an ecommerce page.")
+        length = opts.get("length", "medium")
+        if length not in ("short", "medium", "long"):
+            raise ProviderError("Choose a page length offered by Kling Long Image.")
+        payload.update(length=length, image_urls=[_data_uri(ref) for ref in refs])
+    else:
+        if refs:
+            raise ProviderError("Use the style and subject URL fields for a webpage.")
+        for name in ("style_image_url", "subject_image_url"):
+            if value := str(opts.get(name) or "").strip():
+                payload[name] = _data_uri(value)
+    return m["endpoint"], payload
+
+
+def _ideogram46_payload(m, p, refs, job_index):
+    opts = p.get("options") or {}
+    edit = m["needs_image"]
+    if not int(edit) <= len(refs) <= m["max_refs"]:
+        raise ProviderError(f"{m['label']} needs one source image and accepts up to four supporting images." if edit
+                            else f"{m['label']} does not take reference images.")
+    aspect = p.get("aspect") or m["default_aspect"]
+    res = p.get("resolution") or m["default_resolution"]
+    quality = opts.get("quality", "medium")
+    if aspect not in m["aspects"] or res not in m["resolutions"] or quality not in IDEOGRAM_QUALITY:
+        raise ProviderError("Choose an aspect ratio, resolution and quality offered by Ideogram 4.6.")
+    background = opts.get("background", "auto")
+    if background not in ("auto", "opaque", "transparent"):
+        raise ProviderError("Choose a background offered by Ideogram 4.6.")
+    payload = dict(prompt=p.get("prompt") or "", image_size="auto", quality=quality, num_images=1,
+                   enable_safety_checker=bool(opts.get("enable_safety_checker", True)))
+    if edit:
+        refs = [_data_uri(ref) for ref in refs]
+        payload["image_url"] = refs[0]
+        if len(refs) > 1:
+            payload["reference_image_urls"] = refs[1:]
+        mask = str(opts.get("mask_url") or "").strip()
+        if mask:
+            if len(refs) > 4:
+                raise ProviderError("With a mask, Ideogram 4.6 accepts up to three supporting images.")
+            payload["mask_url"] = _data_uri(mask)
+        precision = opts.get("edit_precision", "regular")
+        if precision not in ("regular", "high"):
+            raise ProviderError("Choose an edit precision offered by Ideogram 4.6.")
+        payload["edit_precision"] = precision
+        if precision == "high":
+            _ideogram_context(payload, opts)
+        else:
+            if background != "auto":
+                payload["background"] = background
+        explicit_size = not mask and precision == "regular"
+    else:
+        payload["enable_prompt_expansion"] = bool(opts.get("enable_prompt_expansion", True))
+        if background != "auto":
+            payload["background"] = background
+        explicit_size = True
+    if explicit_size and aspect != "auto":
+        a, b = map(int, aspect.split(":"))
+        side = {"1k": 1024, "2k": 2048, "4k": 4096}[res]
+        if res == "4k" and quality == "very_low":
+            raise ProviderError("Very low quality supports up to 2K.")
+        # fal requires multiples of 32 and bills by area. Round down to stay within the selected tier.
+        payload["image_size"] = dict(width=min(4096, int(side * math.sqrt(a / b) // 32) * 32),
+                                     height=min(4096, int(side * math.sqrt(b / a) // 32) * 32))
+    if p.get("seed") not in (None, ""):
+        payload["seed"] = int(p["seed"]) + job_index
+    return m["endpoint"], payload
+
+
+def _ideogram_context(payload, opts):
+    context = opts.get("context_window", "none")
+    raw_box = opts.get("context_window_box")
+    if context == "auto":
+        if not payload.get("mask_url") or raw_box:
+            raise ProviderError("Auto context needs a mask and cannot be combined with a context window box.")
+        payload["context_window"] = context
+    elif context != "none":
+        raise ProviderError("Choose a context window offered by Ideogram 4.6.")
+    if raw_box:
+        names = ("x_min", "y_min", "x_max", "y_max")
+        try:
+            box = json.loads(raw_box) if isinstance(raw_box, str) else raw_box
+            if not isinstance(box, dict) or set(box) != set(names) or any(type(box[k]) is not int for k in names):
+                raise ValueError
+            x, y, right, bottom = (box[k] for k in names)
+            w, h = right - x, bottom - y
+            if min(x, y) < 0 or min(w, h) < 256 or w * h > 2048**2 or max(w, h) > min(w, h) * 6:
+                raise ValueError
+        except ValueError:
+            raise ProviderError("Enter a valid context window box.") from None
+        payload["context_window_box"] = box
+
+
+def _new_image_estimate(m, p, n_refs, count):
+    if n_refs < 0 or n_refs > m["max_refs"]:
+        raise ValueError("Reference count is outside the model's limits.")
+    refs = ["https://example.com/reference.png"] * n_refs
+    upper_bound = False
+    if m["image_style"] == "kling-long":
+        _, payload = _kling_long_payload(m, p, refs)
+        tier = payload.get("length", "webpage")
+        references = len(payload.get("image_urls", [])) + sum(k in payload for k in ("style_image_url", "subject_image_url"))
+        unit = _KLING_LONG_PRICES[tier][payload["resolution"] == "2K"] + .003 * references
+        note = "fal list price for the selected page settings and references."
+    else:
+        _, payload = _ideogram46_payload(m, p, refs, 0)
+        size = payload["image_size"]
+        quality = payload["quality"]
+        source_size = size == "auto" and m["needs_image"]
+        large = ((source_size and quality != "very_low") or
+                 isinstance(size, dict) and size["width"] * size["height"] > 2048**2)
+        small_prices = (.008, .03, .06, .22 if m["needs_image"] else .10)
+        large_prices = (None, .06, .20 if m["needs_image"] else .12, .60 if m["needs_image"] else .20)
+        unit = (large_prices if large else small_prices)[IDEOGRAM_QUALITY.index(quality)]
+        upper_bound = source_size and large
+        note = ("Upper bound: source-sized edits are quoted at the highest rate for this quality."
+                if source_size and large else "fal list price for the selected size and quality.")
+    return dict(unit_list_usd=round(unit, 6), count=count, total_list_usd=round(unit * count, 6),
+                discount_pct=0, total_after_discount_usd=round(unit * count, 6), note=note,
+                upper_bound=upper_bound)
 
 
 def _image(label, text, edit, released, *, klein=False, family=None):
@@ -222,6 +391,9 @@ def _ltx_payload(m, p, refs):
 
 
 MODELS = {
+    "fal-kling4-long": _KLING_LONG,
+    "fal-ideogram46": _ideogram46(),
+    "fal-ideogram46-edit": _ideogram46(edit=True),
     "fal-seedream55": _seedream55("text-to-image"),
     "fal-seedream55-edit": _seedream55("edit"),
     "fal-seedream55-layers": _seedream55("layerize"),
@@ -267,6 +439,10 @@ def _dimensions(aspect: str, tier: str, max_side: int = 4096) -> dict:
 
 def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
     m = models[p["model"]]
+    if m.get("image_style") == "kling-long":
+        return _kling_long_payload(m, p, refs)
+    if m.get("image_style") == "ideogram46":
+        return _ideogram46_payload(m, p, refs, job_index)
     if m.get("video_style") == "ltx25":
         return _ltx_payload(m, p, refs)
     if m.get("image_style") == "seedream55":
@@ -451,6 +627,8 @@ def recent_models(http, base: str, key: str) -> list[dict]:
 
 
 def estimate_cost(http, base: str, key: str, m: dict, p: dict, n_refs: int, count: int) -> dict:
+    if m.get("image_style") in ("kling-long", "ideogram46"):
+        return _new_image_estimate(m, p, n_refs, count)
     if m.get("video_style") == "ltx25":
         raise ProviderError("Pricing requires the source video duration and dimensions.")
     if m.get("image_style") == "seedream55":
@@ -564,7 +742,7 @@ def poll(http, base: str, rid: str, key: str) -> tuple[str, list[str]]:
                             rejected=state in ("FAILED", "CANCELED"))
     status, raw = http("GET", url, headers=_auth(key), timeout=30)
     data = _json_response(status, raw, "result")
-    media = data.get("images") or [data[name] for name in ("video", "exr_frames", "matte_video", "cutout_video") if data.get(name)]
+    media = data.get("images") or [data[name] for name in ("image", "video", "exr_frames", "matte_video", "cutout_video") if data.get(name)]
     urls = [item.get("url") for item in media if isinstance(item, dict) and item.get("url")]
     if not urls:
         raise ProviderError("fal result contained no downloadable images or video.")

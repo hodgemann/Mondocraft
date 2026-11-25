@@ -53,6 +53,9 @@ FAMILIES = {
     "minimax-h3-spicy": ("MiniMax H3 Spicy", "wavespeed-ai/minimax-h3", "-spicy"),
     "wan27-spicy": ("Wan 2.7 Spicy", "alibaba/wan-2.7", "-spicy"),
     "wan26-spicy": ("Wan 2.6 Spicy", "alibaba/wan-2.6", "-spicy"),
+    "magi-2": ("MAGI-2", "sand-ai/magi-2", ""),
+    **{f"copycat-{format}": (f"Copycat {format.title()}", "wavespeed-ai/copycat", "")
+       for format in ("ranking", "podcast", "interview", "talking")},
 }
 
 
@@ -62,6 +65,10 @@ def main(path):
     for key, (label, base, suffix) in FAMILIES.items():
         endpoints = {}
         for mode, part in MODES:
+            if key.startswith("copycat-"):
+                if mode != "text":
+                    continue
+                part = key.removeprefix("copycat-")
             endpoint = base + "/" + ("t2v" if key == "hailuo23" and mode == "text" else
                                       "i2v" if key == "hailuo23" and mode == "frames" else
                                       EDIT_PART.get(key, part) if mode == "edit" else part) + suffix
@@ -70,9 +77,12 @@ def main(path):
             schema = catalog[endpoint]["api_schema"]["api_schemas"][0]["request_schema"]
             fields = {}
             for name, prop in schema["properties"].items():
-                fields[name] = {k: prop[k] for k in ("type", "enum", "minimum", "maximum", "minItems", "maxItems", "default") if k in prop}
+                keys = ("type", "enum", "minimum", "maximum", "minItems", "maxItems", "default", "maxLength")
+                fields[name] = {k: prop[k] for k in keys if k in prop}
                 if prop.get("items", {}).get("type"):
                     fields[name]["items_type"] = prop["items"]["type"]
+                if "maxLength" in prop.get("items", {}):
+                    fields[name]["item_max_length"] = prop["items"]["maxLength"]
             endpoints[mode] = {"id": endpoint, "fields": fields, "required": schema.get("required", [])}
         if key == "veo31-lite":
             endpoint = base + "/start-end-to-video"
@@ -85,7 +95,8 @@ def main(path):
         if not endpoints:
             raise ValueError(f"No endpoints for {label}")
         result[key] = {"label": label, "endpoints": endpoints, **({"spicy": True} if suffix == "-spicy" else {}),
-                       **({"default_visible": True} if key in DEFAULT_VISIBLE else {})}
+                       **({"default_visible": True} if key in DEFAULT_VISIBLE else {}),
+                       **({"explicit_modes": True} if key == "magi-2" else {})}
     dest = ROOT / "providers" / "video_catalog.json"
     dest.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
     print(f"Wrote {len(result)} video families to {dest}")

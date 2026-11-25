@@ -1,5 +1,7 @@
-/* Colour only: native controls, dimensions and interaction remain shared by every skin.
-   Stereo rendering and model/material/light colours retain their physical meaning. */
+/* Colour only, with one exception recorded in UI_STYLE_BIBLE.md: the two retro CRT skins also
+   set a monospace page font, a faint sidebar scanline texture and a phosphor heading glow, both
+   off under prefers-reduced-motion. Native controls, dimensions and interaction remain shared by
+   every skin. Stereo rendering and model/material/light colours retain their physical meaning. */
 html :is(label.h,#reftoggle,.phead,.tabs button.on) {
   color:var(--heading-accent,var(--secondary,var(--accent)));
 }
@@ -536,4 +538,111 @@ html[data-theme="oxblood"] #dropzone {
 }
 html[data-theme="oxblood"] #dropzone.hover {
   background:radial-gradient(ellipse 60% 50% at 50% 40%, #f9ebe624, transparent 70%),var(--bg);
+}
+
+/* Pure black with one green phosphor hue for every surface, edge, text and fill. */
+html[data-theme="crtgreen"] {
+  --generation-idle:#276127;
+  --bg:#000000; --sidebar:#071507; --panel:#0a1f0a; --panel2:#0f2a0f;
+  --line:#276127; --text:#33ff33; --dim:#1fae1f;
+  --accent:#66ff66; --accent2:#154415; --bad:#8aff8a; --ok:#55f455;
+  /* Stereo Bench names, including aliases used by the shared tooltip. */
+  --panel-2:var(--panel2); --ink:var(--text); --ink-dim:var(--dim); --ink-faint:#1da81d;
+  --warn:#71f671; --err:var(--bad);
+  /* These are interface channel labels only; the stereo renderer is unchanged. */
+  --eyeL:#66ff66; --eyeR:#1fae1f;
+  accent-color:var(--accent); caret-color:var(--text);
+  scrollbar-color:var(--line) var(--bg); color-scheme:dark;
+}
+html[data-theme="crtgreen"] button.primary:hover { color:var(--bg) }
+html[data-theme="crtgreen"] .slot.prime .drop:not(.over) {
+  border-color:#66ff6666; box-shadow:0 0 6px #66ff6640;
+}
+html[data-theme="crtgreen"] #refclear:hover:not(:disabled), html[data-theme="crtgreen"] #promptclear:hover:not(:disabled) { color:var(--bad) }
+html[data-theme="crtgreen"] #refbox.closed.untagged .fold {
+  border-color:#8aff8a8c; box-shadow:0 0 6px #8aff8a59;
+}
+html[data-theme="crtgreen"] #warn { background:#0f2a0f; border-color:#1da81d }
+html[data-theme="crtgreen"] .tile.bad { border-color:#1da81d }
+html[data-theme="crtgreen"] #cheaperflag { color:var(--warn) }
+
+/* Darker than the selected fill: #154415 would leave the row's secondary text at 3.8:1. */
+html[data-theme="crtgreen"] .prow:hover, html[data-theme="crtgreen"] .prow.active { background:#10300f }
+html[data-theme="crtgreen"] ::selection { background:#154415; color:#33ff33 }
+html[data-theme="crtgreen"] option:checked { background:#154415; color:#33ff33 }
+html[data-theme="crtgreen"] #dropzone {
+  background:radial-gradient(ellipse 60% 50% at 50% 40%, #66ff660f, transparent 70%),var(--bg);
+}
+html[data-theme="crtgreen"] #dropzone.hover {
+  background:radial-gradient(ellipse 60% 50% at 50% 40%, #66ff6624, transparent 70%),var(--bg);
+}
+/* Only the price-marker emoji is neutralized; native menus keep their green text, and the
+   discount tag beside it keeps its own colour. Never filter a container holding references,
+   results, canvases or colour swatches. */
+html[data-theme="crtgreen"] .modelgrid .chk > span[aria-label] { filter:grayscale(1) }
+
+/* Pure black with one amber phosphor hue for every surface, edge, text and fill. */
+html[data-theme="crtamber"] {
+  --generation-idle:#614409;
+  --bg:#000000; --sidebar:#150e00; --panel:#1f1500; --panel2:#2a1d00;
+  --line:#614409; --text:#ffb000; --dim:#c78a00;
+  --accent:#ffc94d; --accent2:#473100; --bad:#ffd57d; --ok:#ffbf2b;
+  /* Stereo Bench names, including aliases used by the shared tooltip. */
+  --panel-2:var(--panel2); --ink:var(--text); --ink-dim:var(--dim); --ink-faint:#b37d00;
+  --warn:#ffca55; --err:var(--bad);
+  /* These are interface channel labels only; the stereo renderer is unchanged. */
+  --eyeL:#ffc94d; --eyeR:#c78a00;
+  accent-color:var(--accent); caret-color:var(--text);
+  scrollbar-color:var(--line) var(--bg); color-scheme:dark;
+}
+html[data-theme="crtamber"] button.primary:hover { color:var(--bg) }
+html[data-theme="crtamber"] .slot.prime .drop:not(.over) {
+  border-color:#ffc94d66; box-shadow:0 0 6px #ffc94d40;
+}
+html[data-theme="crtamber"] #refclear:hover:not(:disabled), html[data-theme="crtamber"] #promptclear:hover:not(:disabled) { color:var(--bad) }
+html[data-theme="crtamber"] #refbox.closed.untagged .fold {
+  border-color:#ffd57d8c; box-shadow:0 0 6px #ffd57d59;
+}
+html[data-theme="crtamber"] #warn { background:#2a1d00; border-color:#b37d00 }
+html[data-theme="crtamber"] .tile.bad { border-color:#b37d00 }
+html[data-theme="crtamber"] #cheaperflag { color:var(--warn) }
+
+/* Darker than the selected fill: #473100 would leave the row's secondary text at 4.1:1. */
+html[data-theme="crtamber"] .prow:hover, html[data-theme="crtamber"] .prow.active { background:#3a2800 }
+html[data-theme="crtamber"] ::selection { background:#473100; color:#ffb000 }
+html[data-theme="crtamber"] option:checked { background:#473100; color:#ffb000 }
+html[data-theme="crtamber"] #dropzone {
+  background:radial-gradient(ellipse 60% 50% at 50% 40%, #ffc94d0f, transparent 70%),var(--bg);
+}
+html[data-theme="crtamber"] #dropzone.hover {
+  background:radial-gradient(ellipse 60% 50% at 50% 40%, #ffc94d24, transparent 70%),var(--bg);
+}
+html[data-theme="crtamber"] .modelgrid .chk > span[aria-label] { filter:grayscale(1) }
+
+/* The retro skins keep the arcade's look: a monospace page in both documents, faint
+   scanlines on the sidebar and a phosphor glow on the shared heading selectors. Control
+   sizes, native controls, interaction and stereo data stay shared; the texture and glow
+   switch off with reduced motion. */
+html:is([data-theme="crtgreen"], [data-theme="crtamber"]) {
+  --mono-page:ui-monospace,"SF Mono","JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
+  --sans:var(--mono-page);
+  font-family:var(--mono-page);
+}
+html:is([data-theme="crtgreen"], [data-theme="crtamber"]) body { font-family:inherit }
+html:is([data-theme="crtgreen"], [data-theme="crtamber"]) #left {
+  background-image:repeating-linear-gradient(transparent 0 3px,#0002 3px 4px);
+}
+html:is([data-theme="crtgreen"], [data-theme="crtamber"]) :is(label.h,#reftoggle,.phead,.tabs button.on) {
+  text-shadow:0 0 3px color-mix(in srgb,currentColor 22%,transparent);
+}
+/* Shared chrome that keeps a hue of its own: the browser's dark-mode link colour, and the
+   viewer's near-black ink on its accent fills. Colour-only overrides, no metric changes. */
+html:is([data-theme="crtgreen"], [data-theme="crtamber"]) a { color:var(--accent) }
+html:is([data-theme="crtgreen"], [data-theme="crtamber"]) :is(.mark .chip,.btn.primary) { color:var(--bg) }
+/* The viewer's 9.5px subheadings sit at 75% opacity, which drops them under 4.5:1 on a
+   single-hue panel. Full opacity keeps the faint colour and clears the bar. */
+html:is([data-theme="crtgreen"], [data-theme="crtamber"]) .subhead { opacity:1 }
+@media (prefers-reduced-motion: reduce) {
+  html:is([data-theme="crtgreen"], [data-theme="crtamber"]) #left { background-image:none }
+  html:is([data-theme="crtgreen"], [data-theme="crtamber"]) :is(label.h,#reftoggle,.phead,.tabs button.on) { text-shadow:none }
 }

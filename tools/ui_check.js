@@ -37,6 +37,11 @@ const ROOT = path.resolve(__dirname, '..');
 
 // [model, video mode or null]: each is selected in the page and its controls reported.
 const CASES = [
+  ['minimax-h3-image-highspeed', null], ['magi-2', 'text'], ['magi-2', 'frames'], ['magi-2', 'refs'],
+  ...['ranking', 'podcast', 'interview', 'talking'].map(variant => ['copycat-' + variant, 'text']),
+  ['ideogram46', null], ['fal-ideogram46', null], ['fal-ideogram46-edit', null], ['fal-kling4-long', null],
+  ['mai-image27', null], ['mai-image27-flash', null], ['bria-rmbg3', null], ['video-merger', 'edit'],
+  ['kling-image4-edit', null], ['kling-image4-set', null],
   ['seedream55', null], ['seedream55-layers', null], ['gpt2', null], ['gpt25', null], ['z-image-turbo', null], ['nano-banana-pro-multi', null],
   ['seedance25', 'frames'], ['seedance25', 'refs'], ['seedance25', 'edit'], ['seedance25', 'extend'],
   ['seedance25', 'motion'], ['seedance25', 'avatar'], ['kling4', 'frames'], ['kling4', 'extend'],
@@ -198,13 +203,25 @@ function startServer(port) {
 }
 /** The throwaway server reads the app's own model_updates.json, so the real app's undismissed "New models" dialog
  *  would cover the page. The page's own fetch answers that one GET with nothing pending; the file is never touched (main
- *  prints what is pending). An init script, not page.route: a route on the page delayed every request past the price checks. */
+ *  prints what is pending). An init script, not page.route: a route on the page delayed every request past the price checks.
+ *  The "Price changes" dialog arrives inside the page's own state payload rather than one endpoint, so it is closed in the
+ *  page instead. Neither check writes config.json or model_updates.json: the user's own "Got it" button still posts the
+ *  dismissal, and the pending lists stay in the app. */
 const quietAnnouncements = target => target.addInitScript(() => {
   const real = window.fetch;
   window.fetch = (url, opts) => String(url).endsWith('/api/model-updates') && !(opts && opts.method === 'POST')
     ? Promise.resolve(new Response(JSON.stringify({ checking: false, error: '', initialized: true, pending: [] }),
       { headers: { 'Content-Type': 'application/json' } }))
     : real(url, opts);
+  const hidePriceChanges = () => {
+    const box = document.getElementById('discchanges');
+    if (!box) return;
+    if (box.style.display !== 'none') box.style.display = 'none';
+    new MutationObserver(() => { if (box.style.display !== 'none') box.style.display = 'none'; })
+      .observe(box, { attributes: true, attributeFilter: ['style'] });
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', hidePriceChanges);
+  else hidePriceChanges();
 });
 const isUp = url => fetch(url + 'api/batches').then(r => r.ok, () => false);
 const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -2778,19 +2795,124 @@ async function reportMonochrome(target) {
   });
 }
 
+// The retro skins keep one phosphor hue: every UI colour, including hidden panels and
+// pseudo-elements, must be a palette colour or black. They also carry their own type and
+// texture, which reduced motion switches off.
+async function reportCrt(target, palette) {
+  return target.evaluate(palette => {
+    const failures = [], seen = new Set(), fixtures = [];
+    // Cover results and references even when the isolated server has no history.
+    for (const [selector, markup] of [
+      ['#out', '<div class="tile"><img><video></video><canvas></canvas></div>'],
+      ['#slots', '<div class="slot prime"><div class="drop"><img></div></div>'],
+    ]) {
+      const parent = document.querySelector(selector);
+      if (!parent) continue;
+      const fixture = document.createElement('div');
+      fixture.hidden = true; fixture.innerHTML = markup;
+      parent.appendChild(fixture); fixtures.push(fixture);
+    }
+    // The allowed colours are pinned here rather than read back from the page's own variables,
+    // so an edit that moves a variable off the hue fails instead of widening its own allowlist.
+    const allowed = new Set(['0,0,0']);
+    for (const hex of palette) allowed.add(hex.slice(1).match(/../g).map(n => parseInt(n, 16)).join(','));
+    const properties = ['color','backgroundColor','backgroundImage','borderTopColor','borderRightColor',
+      'borderBottomColor','borderLeftColor','outlineColor','boxShadow','textShadow','accentColor','caretColor','fill','stroke'];
+    function inspect(el, pseudo) {
+      const style = getComputedStyle(el, pseudo);
+      for (const property of properties) {
+        for (const match of style[property]?.matchAll(/rgba?\(([^)]+)\)/g) || []) {
+          const [r,g,b] = match[1].split(/[, /]+/).map(Number);
+          // Neutral chrome is shared by every skin; only a colour with a hue of its own can
+          // break a single-hue screen, and that colour must be one of this theme's own.
+          if (r === g && g === b) continue;
+          if (!allowed.has(`${r},${g},${b}`)) seen.add(`${el.id || el.tagName}${pseudo || ''} ${property}: ${match[0]}`);
+        }
+      }
+    }
+    for (const el of document.querySelectorAll('*')) {
+      // A native slider paints its track from the colour scheme and its thumb from
+      // accent-color, which is scanned here like any other property, so the browser's
+      // default form-control `color` never reaches the screen.
+      if (!el.matches('input[type=color],input[type=range]')) { inspect(el); inspect(el, '::before'); inspect(el, '::after'); }
+      if (el.matches('img,video,canvas,input[type=color]')) {
+        for (let parent = el; parent; parent = parent.parentElement) {
+          if (getComputedStyle(parent).filter !== 'none') failures.push('retro filters content: ' + (el.id || el.tagName));
+        }
+      }
+    }
+    // The viewer's 9.5px subheadings are its smallest text, so they need 4.5:1 on their
+    // own panel once any opacity is folded into the colour.
+    const luminance = rgb => rgb.map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; })
+      .reduce((n, v, i) => n + v * [.2126, .7152, .0722][i], 0);
+    for (const el of document.querySelectorAll('.subhead')) {
+      const style = getComputedStyle(el);
+      const parts = style.color.match(/\d+/g);
+      if (!parts) continue;
+      let background = [0, 0, 0];
+      for (let node = el; node; node = node.parentElement) {
+        const fill = getComputedStyle(node).backgroundColor.match(/rgba?\(([^)]+)\)/);
+        if (!fill) continue;
+        const channels = fill[1].split(/[, /]+/).map(Number);
+        if (channels.length > 3 && channels[3] === 0) continue;
+        background = channels.slice(0, 3); break;
+      }
+      const alpha = Math.min(1, Math.max(0, parseFloat(style.opacity) || 1));
+      const ink = parts.slice(0, 3).map(Number).map((v, i) => v * alpha + background[i] * (1 - alpha));
+      const high = Math.max(luminance(ink), luminance(background)), low = Math.min(luminance(ink), luminance(background));
+      const ratio = (high + .05) / (low + .05);
+      if (ratio < 4.5) failures.push(`retro viewer subhead contrast ${ratio.toFixed(2)}:1`);
+    }
+    if (!getComputedStyle(document.body).fontFamily.startsWith('ui-monospace')) failures.push('retro page font is not monospace');
+    const sidebar = document.querySelector('#left');
+    if (sidebar && getComputedStyle(sidebar).backgroundImage === 'none') failures.push('retro sidebar scanlines');
+    const heading = document.querySelector('label.h,#reftoggle,.phead,.tabs button.on');
+    if (heading && getComputedStyle(heading).textShadow === 'none') failures.push('retro heading glow');
+    fixtures.forEach(el => el.remove());
+    return failures.concat([...seen].map(value => 'retro coloured UI: ' + value));
+  }, palette);
+}
+
+// The scanlines and phosphor glow are decoration, so reduced motion must remove them.
+async function reportCrtReducedMotion(page) {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const failures = await page.evaluate(() => {
+    const failures = [], sidebar = document.querySelector('#left');
+    if (sidebar && getComputedStyle(sidebar).backgroundImage !== 'none') failures.push('retro scanlines with reduced motion');
+    for (const el of document.querySelectorAll('label.h,#reftoggle'))
+      if (getComputedStyle(el).textShadow !== 'none') failures.push('retro heading glow with reduced motion');
+    return failures;
+  });
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  return failures;
+}
+
 // Exercise the real native theme menu in its own page so model fixtures stay independent.
 async function reportThemes(browser, cfg) {
   const context = await browser.newContext({viewport:{width:1400,height:900}});
+  // The init script belongs on the context: this check opens extra tabs of its own, and an
+  // undismissed announcement on any of them covers the control the next step clicks.
+  await quietAnnouncements(context);
   const page = await context.newPage(), failures = [];
   page.on('pageerror', e => failures.push('theme page error: ' + String(e)));
-  await quietAnnouncements(page);
   try {
     const headingColours = {
       teal:'#2ea9bf', purple:'#b49aef', sage:'#a5bfa1', midnight:'#8ac5ff', amber:'#d0ad75',
       olive:'#b3bc84', aubergine:'#bbbfc6', monochrome:'#eeeeee', espresso:'#cfaa8e',
       storm:'#a9cbe6', abyss:'#9fdcc8', galactic:'#ed86d5', garnet:'#f28d82', claret:'#e8a59a',
       scarlet:'#dcc58a', crimson:'#dcc58a', cardinal:'#ffdc8a', oxblood:'#ffd88a',
+      crtgreen:'#66ff66', crtamber:'#ffc94d',
     };
+    // Every colour the retro skins may paint, pinned here and checked against the rendered page.
+    const crtPalettes = {
+      crtgreen: ['#000000','#071507','#0a1f0a','#0f2a0f','#276127','#33ff33','#1fae1f','#66ff66',
+        '#154415','#8aff8a','#55f455','#71f671','#1da81d','#10300f'],
+      crtamber: ['#000000','#150e00','#1f1500','#2a1d00','#614409','#ffb000','#c78a00','#ffc94d',
+        '#473100','#ffd57d','#ffbf2b','#ffca55','#b37d00','#3a2800'],
+    };
+    // The focus ring follows --accent, so it is compared as the rendered rgb string;
+    // headingColours holds hex values for the contrast helper above.
+    const retroFocus = { crtgreen: 'rgb(102, 255, 102)', crtamber: 'rgb(255, 201, 77)' };
     // Read actual headings in both documents; small text needs 4.5:1 on its surfaces.
     const headings = (doc, selector, expected) => doc.locator(selector).evaluateAll((els, hex) => {
       const rgb = hex.match(/\w\w/g).map(n => parseInt(n,16));
@@ -2831,7 +2953,10 @@ async function reportThemes(browser, cfg) {
       ['crimson', 'rgb(15, 20, 26)', 'rgb(40, 50, 63)', 'rgb(28, 36, 46)'],
       ['cardinal', 'rgb(92, 10, 18)', 'rgb(146, 26, 38)', 'rgb(122, 17, 28)'],
       ['oxblood', 'rgb(61, 7, 13)', 'rgb(108, 18, 32)', 'rgb(86, 12, 21)'],
+      ['crtgreen', 'rgb(0, 0, 0)', 'rgb(15, 42, 15)', 'rgb(10, 31, 10)'],
+      ['crtamber', 'rgb(0, 0, 0)', 'rgb(42, 29, 0)', 'rgb(31, 21, 0)'],
     ]) {
+      const retro = theme === 'crtgreen' || theme === 'crtamber';
       await page.goto(cfg.url);
       await page.waitForFunction(() => document.getElementById('gear')?.onclick);
       await page.click('#gear');
@@ -2848,7 +2973,9 @@ async function reportThemes(browser, cfg) {
       await page.selectOption('#theme', theme);
       const headingAfter = await headings(page, 'label.h,#reftoggle', headingColours[theme]);
       if (!headingAfter.length || headingAfter.some(h => !h.colour || h.contrast < 4.5)) failures.push(theme + ' heading colour or contrast');
-      if (JSON.stringify(headingBefore.map(h => h.size)) !== JSON.stringify(headingAfter.map(h => h.size))) failures.push(theme + ' heading dimensions');
+      // The retro skins set their own type on purpose, so their text metrics are not
+      // compared against the shared sans-serif skin; the reload check below keeps them stable.
+      if (!retro && JSON.stringify(headingBefore.map(h => h.size)) !== JSON.stringify(headingAfter.map(h => h.size))) failures.push(theme + ' heading dimensions');
       const versionAccent = await page.locator('#version').evaluate(el => {
         const probe = document.createElement('span');
         probe.style.color = 'var(--accent)'; el.append(probe);
@@ -2856,7 +2983,7 @@ async function reportThemes(browser, cfg) {
         probe.remove(); return matches;
       });
       if (!versionAccent) failures.push(theme + ' version accent');
-      if (JSON.stringify(versionBefore) !== JSON.stringify(await versionBox())) failures.push(theme + ' version size or position');
+      if (!retro && JSON.stringify(versionBefore) !== JSON.stringify(await versionBox())) failures.push(theme + ' version size or position');
       if (await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor) !== surface) failures.push(theme + ' page surface');
       const panel = await page.locator('#modal .box').evaluate(el => getComputedStyle(el).backgroundColor);
       if (panel !== dialog) failures.push(theme + ' options dialog');
@@ -2864,6 +2991,12 @@ async function reportThemes(browser, cfg) {
         failures.push(...await reportMonochrome(page));
         await page.focus('#theme');
         if (await page.locator('#theme').evaluate(el => getComputedStyle(el).outlineColor) !== 'rgb(238, 238, 238)') failures.push('monochrome focus');
+      }
+      if (retro) {
+        failures.push(...await reportCrt(page, crtPalettes[theme]));
+        failures.push(...await reportCrtReducedMotion(page));
+        await page.focus('#theme');
+        if (await page.locator('#theme').evaluate(el => getComputedStyle(el).outlineColor) !== retroFocus[theme]) failures.push(theme + ' focus');
       }
       if (JSON.stringify(before) !== JSON.stringify(await dimensions())) failures.push('theme changed control size');
       if (cfg.shotDir) {
@@ -2889,7 +3022,7 @@ async function reportThemes(browser, cfg) {
         if (colours.join('|') !== 'rgb(101, 220, 232)|rgb(237, 134, 213)|rgb(237, 134, 213)|rgb(237, 134, 213)|#ed86d5') failures.push('galactic cyan actions and magenta secondary accents');
         if (cfg.shotDir) await page.screenshot({path:path.join(cfg.shotDir,'galactic-panel.png')});
       }
-      if (theme === 'garnet' || theme === 'claret' || theme === 'scarlet' || theme === 'crimson' || theme === 'cardinal' || theme === 'oxblood') {
+      if (theme === 'garnet' || theme === 'claret' || theme === 'scarlet' || theme === 'crimson' || theme === 'cardinal' || theme === 'oxblood' || retro) {
         const [accent, fill, text] = {
           garnet: ['rgb(242, 141, 130)', 'rgb(130, 56, 62)', 'rgb(245, 237, 223)'],
           claret: ['rgb(232, 165, 154)', 'rgb(109, 53, 73)', 'rgb(243, 238, 232)'],
@@ -2897,6 +3030,8 @@ async function reportThemes(browser, cfg) {
           crimson: ['rgb(255, 47, 64)', 'rgb(176, 28, 51)', 'rgb(238, 241, 245)'],
           cardinal: ['rgb(255, 64, 64)', 'rgb(212, 24, 42)', 'rgb(255, 244, 242)'],
           oxblood: ['rgb(255, 82, 72)', 'rgb(179, 25, 42)', 'rgb(249, 235, 230)'],
+          crtgreen: ['rgb(102, 255, 102)', 'rgb(21, 68, 21)', 'rgb(51, 255, 51)'],
+          crtamber: ['rgb(255, 201, 77)', 'rgb(71, 49, 0)', 'rgb(255, 176, 0)'],
         }[theme];
         await page.evaluate(selectInPage, ['gpt2', null]);
         const chip = await page.locator('#aspects .chip:not(.on)').first().elementHandle();
@@ -2957,6 +3092,7 @@ async function reportThemes(browser, cfg) {
       await frame.locator('.mc-tooltip').waitFor({state:'visible'});
       if (await frame.locator('.mc-tooltip').evaluate(el => getComputedStyle(el).backgroundColor) !== tooltip) failures.push(theme + ' viewer tooltip');
       if (theme === 'monochrome') failures.push(...await reportMonochrome(frame));
+      if (retro) failures.push(...await reportCrt(frame, crtPalettes[theme]));
       if (cfg.shotDir) await page.screenshot({path:path.join(cfg.shotDir,theme + '-viewer.png')});
       const editorColours = () => frame.locator('input[type=color]').evaluateAll(els => els.map(el => [el.id, el.value]));
       const beforeColours = await editorColours();
@@ -2970,7 +3106,7 @@ async function reportThemes(browser, cfg) {
       await page.waitForFunction(() => document.documentElement.dataset.theme === 'teal');
       await frame.waitForFunction(() => document.documentElement?.dataset.theme === 'teal', null, {polling:50});
       const viewerAfter = await headings(frame, '.phead,.tabs button.on', '#35d0e6');
-      if (JSON.stringify(viewerHeadings.map(h => h.size)) !== JSON.stringify(viewerAfter.map(h => h.size))) failures.push(theme + ' viewer heading dimensions');
+      if (!retro && JSON.stringify(viewerHeadings.map(h => h.size)) !== JSON.stringify(viewerAfter.map(h => h.size))) failures.push(theme + ' viewer heading dimensions');
       if (await page.locator('body').evaluate(el => getComputedStyle(el).backgroundColor) !== 'rgb(9, 18, 22)') failures.push('original teal not restored');
       if (JSON.stringify(beforeColours) !== JSON.stringify(await editorColours())) failures.push('theme changed editor colour data');
       await tab.close();
@@ -3007,9 +3143,9 @@ async function reportThemes(browser, cfg) {
       await route.fulfill({response, headers:{...response.headers(), 'x-mondocraft-startup':startup}});
     });
     await Promise.all([page.evaluate(() => poll()), tab.evaluate(() => poll())]);
-    await page.waitForFunction(() => document.documentElement.dataset.theme === 'sage');
-    await frame.waitForFunction(() => document.documentElement?.dataset.theme === 'sage', null, {polling:50});
-    await tab.waitForFunction(() => document.documentElement.dataset.theme === 'sage');
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'midnight');
+    await frame.waitForFunction(() => document.documentElement?.dataset.theme === 'midnight', null, {polling:50});
+    await tab.waitForFunction(() => document.documentElement.dataset.theme === 'midnight');
     await Promise.all([page.evaluate(() => poll()), tab.evaluate(() => poll())]);
     const draws = await page.evaluate(() => window.themeDraws) + await tab.evaluate(() => window.themeDraws);
     if (draws !== 1) failures.push('startup theme chosen more than once: ' + draws);
@@ -3039,8 +3175,8 @@ async function reportThemes(browser, cfg) {
     });
     startup = 'refused-lock-start';
     await page.evaluate(() => poll());
-    await page.waitForFunction(() => document.documentElement.dataset.theme === 'oxblood');
-    if (await page.inputValue('#theme') !== 'oxblood') failures.push('refused browser lock left theme selector unchanged');
+    await page.waitForFunction(() => document.documentElement.dataset.theme === 'crtamber');
+    if (await page.inputValue('#theme') !== 'crtamber') failures.push('refused browser lock left theme selector unchanged');
     // Plain HTTP network origins have no Web Locks. Re-enter an existing tab with a stalled poll.
     await page.keyboard.press('Escape');
     await page.fill('#prompt', 'A ceramic bowl on a table');
@@ -3063,11 +3199,164 @@ async function reportThemes(browser, cfg) {
     });
     startup = 'network-restart';
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await page.waitForFunction(() => window.stalledPollAborted && document.documentElement.dataset.theme === 'sage');
+    await page.waitForFunction(() => window.stalledPollAborted && document.documentElement.dataset.theme === 'midnight');
     if (await page.inputValue('#prompt') !== 'A ceramic bowl on a table') failures.push('foreground reconnect lost page state');
 
 
   } finally { await context.close(); }
+  return failures;
+}
+
+async function reportNovemberModels(page) {
+  const failures = [];
+  const dates = {
+    'minimax-h3-image-highspeed': 'WaveSpeed · Released November 10, 2026',
+    'magi-2': 'WaveSpeed · Released November 24, 2026',
+    ...Object.fromEntries(['ranking', 'podcast', 'interview', 'talking'].map(variant =>
+      ['copycat-' + variant, 'WaveSpeed · Released November 23, 2026'])),
+    'ideogram46': 'WaveSpeed · Released November 19, 2026',
+    'fal-ideogram46': 'fal · Released November 19, 2026',
+    'fal-ideogram46-edit': 'fal · Released November 19, 2026',
+    'fal-kling4-long': 'fal · Released November 17, 2026',
+    'mai-image27': 'WaveSpeed · Released November 17, 2026',
+    'mai-image27-flash': 'WaveSpeed · Released November 17, 2026',
+    'bria-rmbg3': 'WaveSpeed · Released November 16, 2026',
+    'video-merger': 'WaveSpeed · Released November 20, 2026',
+    'kling-image4-edit': 'WaveSpeed · Released November 18, 2026',
+    'kling-image4-set': 'WaveSpeed · Released November 18, 2026',
+  };
+  if (!await page.locator('#modal').isVisible()) await page.click('#gear');
+  for (const [key, expected] of Object.entries(dates)) {
+    const row = page.locator(`[data-model-visible="${key}"]`).locator('..');
+    await row.scrollIntoViewIfNeeded();
+    await page.mouse.move(1390, 890);
+    await page.waitForTimeout(150);
+    await row.hover();
+    await page.waitForFunction(text => {
+      const tip = document.querySelector('.mc-tooltip');
+      return tip?.textContent === text && !!tip.getClientRects().length;
+    }, expected);
+  }
+  await page.click('#close');
+  failures.push(...await page.evaluate(() => {
+    const failures = [], $ = id => document.getElementById(id);
+    const choose = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('change', {bubbles:true})); };
+    const visible = id => !!$(id).getClientRects().length;
+    const quote = () => Core.quoteRequest(state.server, readForm(), state.refs, state.aspect);
+    for (const [key, model] of Object.entries(state.server.models)) {
+      if (!Core.isV(model)) continue;
+      $('count').value = '8';
+      selectInPage([key, null]);
+      if ($('count').value !== '1') failures.push(key + ': built-in video count must be one');
+    }
+    const defaults = state.server.model_defaults;
+    try {
+      setServer({model_defaults: {...defaults, 'magi-2': {count: 3}}});
+      selectInPage(['magi-2', null]);
+      if ($('count').value !== '3') failures.push('MAGI-2 must restore an explicitly saved count');
+    } finally {
+      setServer({model_defaults: defaults});
+    }
+    clearSlots(); selectInPage(['minimax-h3-image-highspeed', null]);
+    if (quote().body?.resolution !== '1k' || quote().body?.format !== 'png' || quote().body?.reference_count !== 0)
+      failures.push('H3 Image Highspeed text defaults');
+    fillSlotUrl(0);
+    if (quote().body?.resolution !== '1k' || quote().body?.format !== 'png' || quote().body?.reference_count !== 1)
+      failures.push('H3 Image Highspeed edit defaults');
+    for (const variant of ['ranking', 'podcast', 'interview', 'talking']) {
+      clearSlots(); selectInPage(['copycat-' + variant, null]);
+      fillSlotUrl(0);
+      const body = quote().body;
+      const input = name => document.querySelector(`[data-api-input="${name}"]`);
+      if (body?.duration !== 15 || body?.resolution !== '480p' || body?.aspect !== '9:16'
+          || body?.ref_mode !== 'text' || body?.reference_count !== 1 || !body?.options.captions
+          || input('script')?.tagName !== 'TEXTAREA' || !input('presenter_audio') || !input('background_music'))
+        failures.push('Copycat defaults or shared inputs: ' + variant);
+      if (!!input('guest_image') !== ['podcast', 'interview'].includes(variant)
+          || !!$('opt_b_roll') !== (variant === 'podcast')
+          || !!input('tier_labels') !== (variant === 'ranking'))
+        failures.push('Copycat variant inputs: ' + variant);
+    }
+    clearSlots(); selectInPage(['magi-2', null]);
+    if (!visible('rmode') || quote().body?.ref_mode !== 'text' || quote().body?.duration !== 5
+        || !quote().body?.options.generate_audio || visible('resbox')) failures.push('MAGI-2 text defaults');
+    choose('rmode', 'frames');
+    if (!quote().error || state.aspect !== 'auto' || document.querySelector('[data-a="21:9"]'))
+      failures.push('MAGI-2 first frame and aspect rules');
+    fillSlotUrl(0); fillSlotUrl(1);
+    if (quote().body?.reference_count !== 2) failures.push('MAGI-2 end frame');
+    clearSlots(); choose('rmode', 'refs');
+    const audio = document.querySelector('[data-api-input="audios"]');
+    if (!audio || !quote().error) failures.push('MAGI-2 reference controls');
+    else {
+      audio.value = '["https://example.com/reference.mp3"]';
+      if (quote().body?.ref_mode !== 'refs' || quote().body?.reference_count !== 0
+          || quote().body?.api_inputs.audios?.length !== 1) failures.push('MAGI-2 audio-only references');
+    }
+    for (const key of ['mai-image27', 'mai-image27-flash']) {
+      clearSlots(); selectInPage([key, null]);
+      if (!visible('resbox')) failures.push(key + ': missing text resolution');
+      fillSlotUrl(0);
+      if (visible('resbox') || quote().body?.aspect !== 'auto') failures.push(key + ': edit sizing');
+    }
+    clearSlots(); selectInPage(['kling-image4-edit', null]);
+    if (!quote().error) failures.push('Kling Image 4.0 Edit must require one input image');
+    fillSlotUrl(0);
+    const edit = quote().body;
+    if (edit?.resolution !== '2k' || edit.format !== 'png' || edit.options.num_images !== '1' || edit.reference_count !== 1)
+      failures.push('Kling Image 4.0 Edit quote defaults');
+    clearSlots(); selectInPage(['kling-image4-set', null]);
+    const set = quote().body;
+    if (set?.resolution !== '2k' || set.format !== 'png' || set.options.num_images !== '4' || set.reference_count !== 0)
+      failures.push('Kling Image 4.0 Image Set quote defaults');
+    choose('res', '8k'); choose('opt_num_images', '10'); fillSlotUrl(0);
+    const largerSet = quote().body;
+    if (largerSet?.resolution !== '8k' || largerSet.options.num_images !== '10' || largerSet.reference_count !== 1)
+      failures.push('Kling Image 4.0 Image Set larger quote settings');
+    clearSlots(); selectInPage(['bria-rmbg3', null]);
+    if (visible('promptbox') || !quote().error) failures.push('Bria prompt and source requirement');
+    fillSlotUrl(0);
+    if (quote().body?.reference_count !== 1) failures.push('Bria source input');
+    clearSlots(); selectInPage(['fal-kling4-long', null]);
+    if (!visible('opt_style_image_url') || visible('refbox')) failures.push('Kling webpage inputs');
+    choose('opt_skill', 'ecommerce');
+    if (visible('opt_style_image_url') || !visible('opt_length') || !visible('refbox')) failures.push('Kling ecommerce inputs');
+    choose('opt_skill', 'webpage');
+    if (quote().body?.reference_count !== 0) failures.push('Kling webpage image count');
+    selectInPage(['fal-ideogram46-edit', null]);
+    fillSlotUrl(0);
+    choose('opt_edit_precision', 'high');
+    if (visible('opt_background') || !visible('opt_context_window_box') || visible('resbox')) failures.push('fal Ideogram precise edit controls');
+    clearSlots(); selectInPage(['ideogram46', null]);
+    if ($('res').value !== '2k' || quote().body?.resolution !== '2k') failures.push('Ideogram 4.6 default tier');
+    choose('opt_quality', 'very_low');
+    if ([...$('res').options].some(o => o.value === '4k')) failures.push('Ideogram very low offers 4K');
+    selectInPage(['video-merger', 'edit']);
+    if (visible('promptbox') || visible('durbox') || visible('refbox') || !quote().error) failures.push('Video Merger controls');
+    const videos = ['https://example.com/3.mp4', 'https://example.com/1.mp4'];
+    $('merger-videos').value = videos.join('\n');
+    choose('opt_transition', 'none');
+    if (visible('opt_transition_duration') || JSON.stringify(quote().body?.api_inputs.videos) !== JSON.stringify(videos))
+      failures.push('Video Merger order and cut controls');
+    return failures;
+  }));
+  const uploadOrder = [];
+  await page.route('**/api/merger-media', async route => {
+    const name = route.request().headers()['x-file-name'];
+    uploadOrder.push(name);
+    await route.fulfill({json:{url:'https://example.com/' + name}});
+  });
+  try {
+    const chosen = page.waitForEvent('filechooser');
+    await page.locator('[data-pick-merger-media="video"]').click();
+    await (await chosen).setFiles(['local-z.mp4', 'local-a.mp4'].map(name => ({
+      name, mimeType:'video/mp4', buffer:Buffer.from('local test fixture'),
+    })));
+    await page.waitForFunction(() => document.getElementById('merger-videos').value.endsWith('local-a.mp4'));
+    if (uploadOrder.join(',') !== 'local-z.mp4,local-a.mp4') failures.push('Video Merger local upload order');
+  } finally {
+    await page.unroute('**/api/merger-media');
+  }
   return failures;
 }
 
@@ -3425,11 +3714,13 @@ async function main(cfg, env) {
       if (cfg.onlyModels) {
         const report = await page.evaluate(reportCases, CASES), picker = await page.evaluate(reportPicker);
         const seedream = await reportSeedream55(page);
+        const november = await reportNovemberModels(page);
         console.log('Model controls:', JSON.stringify(report));
         console.log('Options picker:', JSON.stringify(picker));
         console.log('fal Seedream 5.5 controls and rendered release popups:', JSON.stringify(seedream));
+        console.log('November models, media inputs and rendered release popups:', JSON.stringify(november));
         return [...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...seedream55Failures(report),
-          ...pickerFailures(picker), ...seedream, ...errors];
+          ...pickerFailures(picker), ...seedream, ...november, ...errors];
       }
       if (cfg.onlyTransfer) {
         const failures = await reportPromptTransfer(page, cfg.shotDir);

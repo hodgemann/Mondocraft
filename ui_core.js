@@ -236,6 +236,7 @@ const slotPlan = (m, mode) => m.slots?.[mode] || null;
 /** Which catalog endpoint's fields apply: the source mode, text (no images yet), refs, or frames. */
 function catalogMode(m, {mode, n}) {
   const e = m.catalog_endpoints; if (!e) return null;
+  if (m.default_mode) return e[mode] ? mode : m.default_mode;
   if (SOURCE_MODES.includes(mode) && e[mode]) return mode;
   if (!n && e.text) return 'text';   // image-only models (the NSFW group) show their image endpoint's fields before an image is added
   if (mode === 'refs' && e.refs) return 'refs';
@@ -324,6 +325,7 @@ function modelCountText(server, selected) {
 /** Parse the "Additional model inputs" boxes ([{name, type, value}]) into {value} or {error}. */
 function parseApiInputs(entries) {
   const parse = ({name, type, value}) => {
+    if (type === 'media-list') return {value: value.split(/\r?\n/).map(s => s.trim()).filter(Boolean)};
     if (type === 'array' || type === 'object') { try { return {value: JSON.parse(value)}; } catch { return {error: t('{name} needs valid JSON', {name})}; } }
     if (type === 'integer' || type === 'number') return {value: Number(value)};
     if (type === 'boolean') return {value: value === 'true'};
@@ -336,6 +338,16 @@ function parseApiInputs(entries) {
 /** The extra catalog inputs the panel does not already cover; previous: {name: typed value} to keep. */
 function apiInputsHTML(m, ctx, previous) {
   if (is3D(m)) return Object.entries(m.api_fields || {}).map(([name]) => `<div><label class="h">${esc(t('Source 3D model'))}</label><input type="text" data-api-input="${name}" data-type="string" data-model-source value="${esc(previous[name] || '')}" placeholder="https://…"><button type="button" data-pick-model>${esc(t('Choose model file'))}</button></div>`).join('');
+  if (m.media_clip_range) {
+    const [min, max] = m.media_clip_range;
+    return `<div><label class="h" for="merger-videos">${esc(t('Video clips'))}</label>
+      <textarea id="merger-videos" data-api-input="videos" data-type="media-list" data-merger-media="video" placeholder="https://…">${esc(previous.videos || '')}</textarea>
+      <small class="dim">${esc(t('Add {min} to {max} clips in playing order. Enter one URL per line.', {min, max}))}</small>
+      <button type="button" data-pick-merger-media="video">${esc(t('Choose video files'))}</button></div>
+      <div><label class="h" for="merger-audio">${esc(t('Background music'))}</label>
+      <input id="merger-audio" type="text" data-api-input="audio" data-type="string" data-merger-media="audio" placeholder="https://…" value="${esc(previous.audio || '')}">
+      <button type="button" data-pick-merger-media="audio">${esc(t('Choose audio file'))}</button></div>`;
+  }
   if (!m.catalog_endpoints) return '';
   const mode = catalogMode(m, ctx), endpoint = m.catalog_endpoints[mode] || m.catalog_endpoints.frames;
   const plan = m.slots?.[mode] || (mode === 'frames_last' ? m.slots?.frames : null);   // fields filled from the image slots
@@ -344,20 +356,28 @@ function apiInputsHTML(m, ctx, previous) {
     ...(FOLLOWS_SOURCE.includes(mode) ? [] : ['aspect_ratio']),
     ...(['edit','motion'].includes(mode) ? [] : ['duration']),
     ...(plan && plan.field ? [plan.field, ...(plan.kind === 'frames' ? ['last_image','keyframes'] : [])] : [])]);
+  const labels = {script: t('Script'), language: t('Language'), presenter_image: t('Presenter image URL'),
+    presenter_audio: t('Presenter audio URL'), guest_image: t('Guest image URL'), guest_audio: t('Guest audio URL'),
+    background_music: t('Background music URL'), tier_labels: t('Tier labels')};
   return Object.entries(endpoint.fields).filter(([name]) => !handled.has(name)).map(([name, prop]) => {
     const type = prop.type || 'string', required = endpoint.required.includes(name);
-    const label = `${name.replaceAll('_',' ')}${required?' *':''}`;
+    const videoList = name === 'reference_videos' || (m.explicit_modes && name === 'videos');
+    const displayName = labels[name] || (m.explicit_modes && name === 'videos' ? t('Reference videos')
+      : m.explicit_modes && name === 'audios' ? t('Reference audio clips') : name.replaceAll('_',' '));
+    const label = displayName + (required ? ' *' : '');
     const value = previous[name] ?? '';
     const attr = `data-api-input="${esc(name)}" data-type="${esc(type)}"`;
     const control = prop.enum ? `<select ${attr}><option value="">${esc(t('Default'))}</option>${prop.enum.map(v => `<option value="${esc(v)}" ${String(v)===value?'selected':''}>${esc(v)}</option>`).join('')}</select>`
       : type === 'boolean' ? `<select ${attr}><option value="">${esc(t('Default'))}</option><option value="true" ${value==='true'?'selected':''}>${esc(t('Yes'))}</option><option value="false" ${value==='false'?'selected':''}>${esc(t('No'))}</option></select>`
-      : type === 'array' || type === 'object' ? `<textarea ${attr} ${name==='reference_videos'?'data-video-refs="1"':''} ${prop.maxItems?`data-max-items="${prop.maxItems}"`:''} placeholder='${type==='array'?'["https://…"]':'{}'}' style="min-height:58px">${esc(value)}</textarea>`
+      : type === 'array' || type === 'object' ? `<textarea ${attr} ${videoList?'data-video-refs="1"':''} ${prop.maxItems?`data-max-items="${prop.maxItems}"`:''} placeholder='${name==='tier_labels'?'["S","A","B","C","D"]':type==='array'?'["https://…"]':'{}'}' style="min-height:58px">${esc(value)}</textarea>`
+      : name === 'script' ? `<textarea ${attr} maxlength="${prop.maxLength}">${esc(value)}</textarea>`
       : name === 'video' ? `<input ${attr} type="text" data-video-refs="1" data-single="1" placeholder="https://…" value="${esc(value)}">`
       : name === 'audio' ? `<input ${attr} type="text" placeholder="https://…/audio.mp3" value="${esc(value)}">`
-      : `<input ${attr} type="${type==='integer'||type==='number'?'number':'text'}" ${type==='number'?'step="any"':''} value="${esc(value)}">`;
+      : `<input ${attr} type="${type==='integer'||type==='number'?'number':'text'}" ${type==='number'?'step="any"':''} ${prop.maxLength?`maxlength="${prop.maxLength}"`:''} value="${esc(value)}">`;
     const note = name === 'video' ? (m.local_media ? t('Drop a result video here, or paste a video URL.') : t('Drop a result video here to use its hosted URL, or paste a video URL.'))
       : name === 'audio' ? t('Paste a public audio URL.')
-      : name === 'reference_videos' ? t('Drop a result video here to add its hosted URL.')
+      : name === 'tier_labels' ? t('Enter five tier names in a JSON array, best to worst.')
+      : videoList ? t('Drop a result video here to add its hosted URL.')
       : prop.maxItems ? t('Up to {n} items; enter a JSON array.', {n: prop.maxItems}) : '';
     const help = note ? `<small class="dim">${esc(note)}</small>` : '';
     return `<div><label class="h">${esc(label)}</label>${control}${help}</div>`;
@@ -434,7 +454,8 @@ function slotLabel(m, mode, i) {
   const n = {n: i+1};
   if (is3D(m) && m.priority_refs) return i === 0 ? t('Front view') : t('View {n}', n);
   if (is3D(m) && !m.needs_image) return t('Texture image');
-  if (!isV(m)) return m.no_aspect && m.needs_image ? t('Source image') : t('Ref {n}', n);
+  if (!isV(m)) return (m.no_aspect && m.needs_image) || (m.image_style === 'ideogram46' && i === 0 && m.max_refs)
+    ? t('Source image') : t('Ref {n}', n);
   const plan = slotPlan(m, mode);
   if (mode === 'refs' || plan?.kind === 'list') return t('Image {n}', n);
   if (plan?.kind === 'last') return t('Last frame');
@@ -483,11 +504,19 @@ function sourceHint(m, mode) {
   return join(video, imgs);
 }
 const optionLabel = o => t(o.label_key || o.label, o.label_vars);   // label_key: one translation key for a label that varies
+function optionChoice(m, key, choice) {
+  if (key === 'caption_style' || key === 'board_style') {
+    const labels = {bold: t('Bold'), highlight: t('Highlight'), clean: t('Clean'), boxed: t('Boxed'),
+      pastel: t('Pastel'), classic: t('Classic'), vivid: t('Vivid'), soft: t('Soft'), mono: t('Monochrome')};
+    return labels[choice] || choice;
+  }
+  return is3D(m) ? t(String(choice)) : choice;
+}
 const optionsHTML = m => m.options.map(o => is3D(m) ? {...o, label:optionLabel(o), help:o.help ? t(o.help) : ''} : {...o, label:optionLabel(o)}).map(o => o.type === 'bool'
   ? `<div class="chk"><input type="checkbox" id="opt_${o.key}" ${o.default?'checked':''}><label for="opt_${o.key}">${esc(o.label)}</label></div>`
-  : o.type === 'text' ? `<div><label class="h">${esc(o.label)}</label><input type="text" id="opt_${o.key}" placeholder="https://…" value="${esc(o.default||'')}">${o.help?`<small class="dim">${esc(o.help)}</small>`:''}</div>`
+  : o.type === 'text' ? `<div><label class="h" for="opt_${o.key}">${esc(o.label)}</label><input type="text" id="opt_${o.key}" placeholder="${esc(o.placeholder ?? 'https://…')}" value="${esc(o.default||'')}">${o.help?`<small class="dim">${esc(o.help)}</small>`:''}</div>`
   : o.type === 'number' ? `<div><label class="h">${esc(o.label)}</label><input type="number" id="opt_${o.key}" value="${o.default}" ${o.minimum!=null?`min="${o.minimum}"`:''} ${o.maximum!=null?`max="${o.maximum}"`:''} step="${o.step||'any'}">${o.help?`<small class="dim">${esc(o.help)}</small>`:''}</div>`
-  : `<div><label class="h">${esc(o.label)}</label><select id="opt_${o.key}">${o.choices.map(c => `<option value="${esc(c)}" ${c===o.default?'selected':''}>${esc(is3D(m)?t(String(c)):c)}</option>`).join('')}</select>${o.help?`<small class="dim">${esc(o.help)}</small>`:''}</div>`).join('');
+  : `<div><label class="h">${esc(o.label)}</label><select id="opt_${o.key}">${o.choices.map(c => `<option value="${esc(c)}" ${c===o.default?'selected':''}>${esc(optionChoice(m,o.key,c))}</option>`).join('')}</select>${o.help?`<small class="dim">${esc(o.help)}</small>`:''}</div>`).join('');
 /** Whether each model option is shown: some only apply with or without reference images, or to the current endpoint. */
 function optionShown(m, ctx, key) {
   if (m.options.some(o => o.key === key && o.every_endpoint)) return true;   // accepted by every endpoint
@@ -495,6 +524,31 @@ function optionShown(m, ctx, key) {
   if ((m.edit_only_options || []).includes(key)) return ctx.n > 0;
   if ((m.t2i_only_options || []).includes(key)) return !ctx.n;
   return true;
+}
+
+const webpageLayout = (m, form) => m.image_style === 'kling-long' && form.opts.skill?.value !== 'ecommerce';
+const ideogramSourceShape = (m, form) => m.image_style === 'ideogram46' &&
+  (form.opts.edit_precision?.value === 'high' || !!form.opts.mask_url?.value.trim());
+const modelResolutionChoices = (m, form, ctx) => {
+  if (ctx.n && m.edit_omit?.includes('resolution')) return [];
+  const resolutions = availableRes(m, ctx);
+  return m.image_style === 'ideogram46' && form.opts.quality?.value === 'very_low'
+    ? resolutions.filter(r => r !== '4k') : resolutions;
+};
+function optionVisibility(m, form, ctx) {
+  const shown = Object.fromEntries(m.options.map(o => [o.key, optionShown(m, ctx, o.key)]));
+  if (m.image_style === 'kling-long') {
+    shown.length = !webpageLayout(m, form);
+    shown.style_image_url = shown.subject_image_url = !shown.length;
+  }
+  if (m.image_style === 'ideogram46' && m.provider === 'fal' && m.needs_image) {
+    const precise = form.opts.edit_precision?.value === 'high';
+    shown.context_window = shown.context_window_box = precise;
+    shown.background = !precise;
+  }
+  if (m.media_clip_range) shown.transition_duration = form.opts.transition?.value !== 'none';
+  if ('caption_style' in shown) shown.caption_style = form.opts.captions?.checked ?? m.options.find(o => o.key === 'captions').default;
+  return shown;
 }
 /** A resolution as the menu shows it: the delivered size where the model lists one (FLUX 3 Video). With Auto
  *  the size follows the input's shape, so the 16:9 size is shown with its ratio. */
@@ -536,9 +590,11 @@ function countView(server, m, isVideo, selected, optionCount) {
     value: String(m.sequential ? Math.min(selected, max) : selected),
     label: m.sequential ? t('Images from one request (max {n})', {n: max}) : isVideo ? t('Videos (max {n})', {n: max}) : t('Generations (max {n})', {n: max}),
     hint: m.sequential ? t('One API call returns all the images.')
-      : isVideo ? join(m.needs_image && t('Needs a first-frame image.'), (m.no_prompt ? t('Each video is its own paid request, billed per second of input.') : t('Each video is its own paid request, billed per second of output.')), seedNote)
+      : isVideo ? join(m.needs_image && t('Needs a first-frame image.'), (m.duration_price_with_base
+        ? t('Each video has a base charge plus a rate per requested second.')
+        : m.no_prompt ? t('Each video is its own paid request, billed per second of input.') : t('Each video is its own paid request, billed per second of output.')), seedNote)
       : is3D(m) ? t('Each generation returns 3D files.')
-      : m.no_aspect && m.needs_image ? t('One request splits the source into a base image and transparent PNG layers. Each output image is billed separately.')
+      : m.no_aspect && m.needs_image && !m.no_prompt ? t('One request splits the source into a base image and transparent PNG layers. Each output image is billed separately.')
       : join(m.count_per_request > 1 && t('Each generation returns {n} images.', {n: m.count_per_request}), t('Several generations run as parallel API calls.'), seedNote),
   };
 }
@@ -547,47 +603,68 @@ function countView(server, m, isVideo, selected, optionCount) {
     aspect: the aspect chosen before. Returns the values to show, with the chosen video mode and aspect. */
 function panel(server, form, refs, aspect, {reset = false, draftMode} = {}) {
   const m = server.models[form.model], video = isV(m);
-  const mode0 = reset && video ? (m.modes.includes(draftMode) ? draftMode : m.modes.includes('refs') ? 'refs' : 'frames') : form.rmode;
+  const mode0 = reset && video ? (m.modes.includes(draftMode) ? draftMode : m.default_mode || (m.modes.includes('refs') ? 'refs' : 'frames')) : form.rmode;
   const mode = video && !m.modes.includes(mode0) ? m.modes[0] : mode0;
+  if (reset) form = {...form, opts: {}};
   const n = usedCount(refs), hasRefs = n > 0, ctx = {mode, n};
   const editing = video && SOURCE_MODES.includes(mode);
-  const aspects = video ? (editing || hasRefs ? m['aspects_'+mode] : m.aspects) : ((hasRefs && m.aspects_edit) || m.aspects);
+  const fixedShape = ideogramSourceShape(m, form) && (m.needs_image || hasRefs);
+  const modeAspects = video && (m.explicit_modes || editing || hasRefs) ? m['aspects_'+mode] : null;
+  const aspects = fixedShape ? ['auto'] : video ? (modeAspects || m.aspects) : ((hasRefs && m.aspects_edit) || m.aspects);
   const prev = !reset && aspect;
   const chosen = aspects.includes(prev) ? prev : aspects.includes(m.default_aspect) ? m.default_aspect : aspects[0];
-  const auto = editing ? (mode === 'avatar' ? t('Auto (follows the image)') : t('Auto (follows the source video)')) : t('Auto (follows the first frame)');
+  const auto = !video ? t('Auto') : editing ? (mode === 'avatar' ? t('Auto (follows the image)') : t('Auto (follows the source video)')) : t('Auto (follows the first frame)');
   const allowed = video ? allowedDurations(m, ctx) : null;
   const durMin = allowed?.[0] ?? m.min_duration, durMax = allowed?.[allowed.length-1] ?? m.max_duration;
-  const resolutions = availableRes(m, ctx);
+  const resolutions = modelResolutionChoices(m, form, ctx);
   return {
     model: form.model, mode, aspect: chosen,
     showPrompt: !m.no_prompt && (!is3D(m) || !!m.mesh_schema?.prompt),
     promptPlaceholder: is3D(m) ? t('Describe the 3D model…') : t('Describe the image…'),
-    modes: video ? Object.fromEntries(['frames','refs','edit','extend','motion','avatar'].map(x => [x, m.modes.includes(x)])) : null,
+    modes: video ? Object.fromEntries(['frames','refs','edit','extend','motion','avatar',
+      ...(m.modes.includes('text') ? ['text'] : [])].map(x => [x, m.modes.includes(x)])) : null,
     showModes: video && m.modes.length > 1,
-    modeHint: !video ? null : editing ? sourceHint(m, mode) : mode === 'refs' ? m.refs_hint
+    modeHint: !video ? null : mode === 'text' ? '' : editing ? sourceHint(m, mode) : mode === 'refs' ? m.refs_hint
       : m.frames_max > 2 ? t('Slot 1 is the first frame and the last filled slot is the last frame; any in between are keyframes, in order.')
       : m.frames_max === 2 ? t('Slot 1 is the first frame; slot 2 is an optional last frame.') : t('The image is the first frame.'),
     aspectsHTML: aspectChipsHTML(aspects, chosen, auto),
     showDuration: video && !['edit','motion','avatar'].includes(mode) && (!m.catalog_endpoints || !!catalogFields(m, ctx).duration),
+    hideRefs: !!m.media_clip_range || webpageLayout(m, form),
     duration: video ? {min: durMin, max: durMax, label: mode === 'extend' ? t('Added length ({min}–{max} s)', {min: durMin, max: durMax}) : t('Duration ({min}–{max} s)', {min: durMin, max: durMax}),
       value: form.dur === '' ? m.default_duration : clampDur(m, ctx, form.dur)} : null,
-    apiInputsHTML: ((m.catalog_endpoints || is3D(m)) && apiInputsHTML(m, ctx, reset ? {} : form.apiInputs)) || null,   // no inputs left: no box
+    apiInputsHTML: ((m.catalog_endpoints || m.media_clip_range || is3D(m)) && apiInputsHTML(m, ctx, reset ? {} : form.apiInputs)) || null,
     resolutions, resolution: !reset && resolutions.includes(form.res) ? form.res : resolutions.includes(m.default_resolution) ? m.default_resolution : resolutions[0],
     formats: m.formats, format: !reset && m.formats.includes(form.fmt) ? form.fmt : (m.default_format || m.formats[0]),
     showNegative: !!m.negative, showSeed: !!m.seed,
     optionsHTML: reset ? optionsHTML(m) : null,
-    optionShown: Object.fromEntries(m.options.map(o => [o.key, optionShown(m, ctx, o.key)])),
-    count: countView(server, m, video, +form.count || 1, form.countOptions),
+    optionShown: optionVisibility(m, form, ctx),
+    count: countView(server, m, video, reset && video ? 1 : +form.count || 1, form.countOptions),
   };
 }
 
 // ---- prices ----
 const optionValues = (m, opts) => Object.fromEntries(m.options.map(o => [o.key, o.type === 'bool' ? opts[o.key]?.checked : opts[o.key]?.value]));
 const durationFor = (m, form, refs) => isV(m) ? clampDur(m, {mode: form.rmode, n: usedCount(refs)}, form.dur) : null;
+const modelRefs = (m, form, refs) => webpageLayout(m, form) ? [] : refs;
+function mediaInputError(m, inputs) {
+  if (!m.media_clip_range) return null;
+  const [min, max] = m.media_clip_range, n = inputs.videos?.length || 0;
+  return n >= min && n <= max ? null : t('Add {min} to {max} video clips in playing order.', {min, max});
+}
+function explicitModeError(m, mode, refs, inputs) {
+  if (!m.explicit_modes) return null;
+  if (mode === 'frames' && !occupied(refs[0])) return t('Add a source image in reference slot 1.');
+  if (mode === 'refs' && !usedCount(refs) && !inputs.videos?.length && !inputs.audios?.length)
+    return t('Add a reference image, video or audio clip.');
+  return null;
+}
 /** The /api/estimate request for a model priced by its provider's price API ({body}), or {error} for bad inputs. */
 function quoteRequest(server, form, refs, aspect) {
   const m = server.models[form.model], inputs = parseApiInputs(form.apiInputList);
   if (inputs.error) return {error: inputs.error};
+  const mediaError = mediaInputError(m, inputs.value) || explicitModeError(m, form.rmode, refs, inputs.value);
+  if (mediaError) return {error: mediaError};
+  refs = modelRefs(m, form, refs);
   if (m.needs_image && !usedCount(refs)) return {error: t('Add a source image in reference slot 1 to see the price.')};
   if (m.api_fields?.model && !inputs.value.model) return {error: t('Choose a source 3D model.')};
   return {body: {model: form.model, aspect, resolution: form.res || null, format: m.formats.length ? form.fmt : null,
@@ -595,12 +672,12 @@ function quoteRequest(server, form, refs, aspect) {
     duration: durationFor(m, form, refs), ref_mode: isV(m) ? form.rmode : null, api_inputs: inputs.value}};
 }
 const quoteButton = (quote, fx = USD) => ({text: t('Generate · {price}', {price: money(quote.total_after_discount_usd, fx)}),
-  title: ''});
+  title: quote.upper_bound ? t('Upper bound: source-sized edits are quoted at the highest rate for this quality.') : ''});
 /** Sum independently priced aspect ratios without rounding each displayed price first. */
 function aspectQuoteButton(entries, fx = USD) {
   if (entries.length === 1) return quoteButton(entries[0].quote, fx);
   const total = entries.reduce((n, e) => n + e.quote.total_after_discount_usd, 0);
-  return {text: t('Generate · {price}', {price: money(total, fx)}), title: ''};
+  return quoteButton({total_after_discount_usd: total, upper_bound: entries.some(e => e.quote.upper_bound)}, fx);
 }
 /** The Generate button for a model priced from the local tables, less WaveSpeed's discount. */
 function localPrice(server, form, refs, aspectCount = 1) {
@@ -624,6 +701,9 @@ function localPrice(server, form, refs, aspectCount = 1) {
 function generateRequest(server, form, refs, aspect) {
   const m = server.models[form.model], inputs = parseApiInputs(form.apiInputList);
   if (inputs.error) return {error: inputs.error};
+  const mediaError = mediaInputError(m, inputs.value) || explicitModeError(m, form.rmode, refs, inputs.value);
+  if (mediaError) return {error: mediaError};
+  refs = modelRefs(m, form, refs);
   if (m.needs_image && !usedCount(refs)) return {error: t('Add a source image in reference slot 1.')};
   if (m.api_fields?.model && !inputs.value.model) return {error: t('Choose a source 3D model.')};
   const takesPrompt = !m.no_prompt && (!is3D(m) || !!m.mesh_schema?.prompt);
@@ -1157,7 +1237,8 @@ function draftValues(m, d, aspects, countOptions) {
     resolution: d.resolution && m.resolutions.includes(d.resolution) ? d.resolution : null,
     format: d.format && m.formats.includes(d.format) ? d.format : null,
     options: m.options.flatMap(o => { const v = (d.options || {})[o.key]; return v === undefined ? [] : [{key: o.key, bool: o.type === 'bool', value: o.type === 'bool' ? !!v : v}]; }),
-    apiInputs: Object.fromEntries(Object.entries(d.api_inputs || {}).map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : String(v)])),
+    apiInputs: Object.fromEntries(Object.entries(d.api_inputs || {}).map(([k, v]) =>
+      [k, m.media_clip_range && k === 'videos' && Array.isArray(v) ? v.join('\n') : typeof v === 'object' ? JSON.stringify(v) : String(v)])),
     negative: typeof d.negative === 'string' ? d.negative : null,
     seed: d.seed === null || d.seed === undefined || d.seed === -1 ? '' : d.seed,
     extraCount: !m.sequential && draftCount > countOptions ? String(draftCount) : null,

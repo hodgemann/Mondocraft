@@ -4,7 +4,7 @@
   'use strict';
   const key = 'mondocraft-theme';
   const randomKey = 'mondocraft-random-theme', startupKey = 'mondocraft-theme-startup';
-  const choices = ['teal', 'purple', 'sage', 'midnight', 'amber', 'olive', 'aubergine', 'monochrome', 'espresso', 'storm', 'abyss', 'galactic', 'garnet', 'claret', 'scarlet', 'crimson', 'cardinal', 'oxblood'];
+  const choices = ['teal', 'purple', 'sage', 'midnight', 'amber', 'olive', 'aubergine', 'monochrome', 'espresso', 'storm', 'abyss', 'galactic', 'garnet', 'claret', 'scarlet', 'crimson', 'cardinal', 'oxblood', 'crtgreen', 'crtamber'];
   const valid = value => choices.includes(value) ? value : 'teal';
   let startup = document.currentScript?.dataset.startup;
   let observedStartup;

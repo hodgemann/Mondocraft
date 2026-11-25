@@ -1,5 +1,13 @@
 """API provider definitions and adapters for mondocraft."""
 
+# Shared by the WaveSpeed and fal Ideogram 4.6 adapters.
+IDEOGRAM_QUALITY = ("very_low", "low", "medium", "high")
+IDEOGRAM_ASPECTS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]
+IDEOGRAM_EDIT_OPTIONS = [
+    dict(key="edit_precision", label="Edit precision (edit)", type="select", choices=["regular", "high"], default="regular"),
+    dict(key="mask_url", label="Mask image URL (edit)", type="text", default=""),
+]
+
 
 class ProviderError(Exception):
     """A provider refused or failed a request. rejected=True: the provider definitively refused this request

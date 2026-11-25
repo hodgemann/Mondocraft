@@ -231,7 +231,7 @@ span.mini[role=button]{display:inline-block;background:var(--panel2);color:var(-
 #modelprovider{width:auto;margin-bottom:6px}#modelprovider[hidden]{display:none}
 #advanced .h{margin-bottom:8px}#advanced summary{cursor:pointer}#advanced .provider-panel{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:6px}
 
-#apiinputs [data-video-refs].over{border-color:var(--accent);outline:1px solid var(--accent)}
+#apiinputs :is([data-video-refs],[data-merger-media]).over{border-color:var(--accent);outline:1px solid var(--accent)}
 hr{border:0;border-top:1px solid var(--line);width:100%}
 @media(max-width:800px){#app{grid-template-columns:1fr;height:auto}#left{border-right:0}.bh{flex-wrap:wrap}.prompt-wrap{flex-basis:100%;order:1}.prompt-popover{width:min(600px,calc(100vw - 32px))}.optionslayout{grid-template-columns:1fr}}
 </style>
@@ -251,7 +251,7 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
     <div id="promptfoot"><span id="promptchecks"><label class="chk"><input type="checkbox" id="saveprompt"> Save prompt when I generate</label><label class="chk" data-tooltip="Each remix keeps the prompt in this box as one of its two prompts, so you can remix a remix. With fewer than 12 words here, Remix uses two saved prompts."><input type="checkbox" id="remixanchor"> Remix from this prompt</label></span><button id="rejectremix" type="button" hidden data-tooltip="Never suggest this remix again, and show a new one">Reject remix</button></div></div>
   <div id="negbox" style="display:none"><label class="h">Negative prompt</label><textarea id="neg" dir="auto" style="min-height:60px"></textarea></div>
   <div id="refbox"><div class="h fold" id="reftoggle" data-tooltip="Show / hide reference images. Tip: Ctrl+V pastes a copied image or screenshot into the next free slot."><span class="caret">▾</span> Reference images <span id="refcount" class="dim"></span><button id="refclear" type="button" data-tooltip="Remove all reference images" aria-label="Remove all reference images" disabled><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M3.8 4l.8 9.5h6.8l.8-9.5M6.6 6.5v5M9.4 6.5v5"/></svg></button></div><div class="refbody">
-    <div id="rmodebox" style="display:none"><select id="rmode"><option value="frames">Use images as frames (first → last)</option><option value="refs">Use images as references (characters, products, style)</option><option value="edit">Edit a video (source video below)</option><option value="extend">Extend a video (source video below)</option><option value="motion">Motion control (copy a source video's motion)</option><option value="avatar">Talking avatar (image + audio)</option></select><small class="dim" id="rmodehint"></small></div>
+    <div id="rmodebox" style="display:none"><select id="rmode"><option value="text">Text to video</option><option value="frames">Use images as frames (first → last)</option><option value="refs">Use images as references (characters, products, style)</option><option value="edit">Edit a video (source video below)</option><option value="extend">Extend a video (source video below)</option><option value="motion">Motion control (copy a source video's motion)</option><option value="avatar">Talking avatar (image + audio)</option></select><small class="dim" id="rmodehint"></small></div>
     <div id="slots"></div></div></div>
   <div id="aspectbox"><label class="h">Aspect ratio</label><div class="chips" id="aspects"></div>
     <label class="chk" id="multiaspectbox"><input type="checkbox" id="multiaspect"> Multiple aspect ratios</label></div>
@@ -358,7 +358,7 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
 </div></details>
       <hr>
       <details class="options-section" id="options-preferences"><summary>Preferences</summary>
-<div class="options-body">      <div><label class="h" for="theme">Colour theme</label><select id="theme"><option value="teal">Dark teal</option><option value="purple">Dark purple</option><option value="sage">Charcoal and sage</option><option value="midnight">Midnight blue and slate</option><option value="amber">Warm graphite and amber</option><option value="olive">Ink and muted olive</option><option value="aubergine">Deep aubergine and pewter</option><option value="monochrome">Monochrome</option><option value="espresso">Espresso and soft copper</option><option value="storm">Storm grey and ice blue</option><option value="abyss">Abyss and seafoam</option><option value="galactic">Galactic</option><option value="garnet">Garnet and ivory</option><option value="claret">Claret and pearl</option><option value="scarlet">Scarlet and graphite</option><option value="crimson">Crimson and steel</option><option value="cardinal">Cardinal red</option><option value="oxblood">Oxblood red</option></select>
+<div class="options-body">      <div><label class="h" for="theme">Colour theme</label><select id="theme"><option value="teal">Dark teal</option><option value="purple">Dark purple</option><option value="sage">Charcoal and sage</option><option value="midnight">Midnight blue and slate</option><option value="amber">Warm graphite and amber</option><option value="olive">Ink and muted olive</option><option value="aubergine">Deep aubergine and pewter</option><option value="monochrome">Monochrome</option><option value="espresso">Espresso and soft copper</option><option value="storm">Storm grey and ice blue</option><option value="abyss">Abyss and seafoam</option><option value="galactic">Galactic</option><option value="garnet">Garnet and ivory</option><option value="claret">Claret and pearl</option><option value="scarlet">Scarlet and graphite</option><option value="crimson">Crimson and steel</option><option value="cardinal">Cardinal red</option><option value="oxblood">Oxblood red</option><option value="crtgreen">Green phosphor CRT</option><option value="crtamber">Amber phosphor CRT</option></select>
         <label class="chk" style="margin-top:8px"><input type="checkbox" id="randomtheme"> Random theme at startup</label></div>
 <hr>
       <div><label class="h" for="language" data-tooltip="Sets the program's text and the format of numbers, dates and prices. Messages from providers and model settings stay in English." tabindex="0">Language</label><select id="language"></select><div class="msg dim" id="languagemsg"></div>
@@ -636,17 +636,19 @@ function applyModel(reset=false,draftMode){
   if(reset)renderPrompts();
   const r=$('rmode');
   for(const o of r.options)o.hidden=!!v.modes&&!v.modes[o.value];
+  r.querySelector('[value="refs"]').textContent=M().explicit_modes?t('Use images, videos or audio as references'):t('Use images as references (characters, products, style)');
   if(v.modes)r.value=v.mode;
   $('aspects').innerHTML=v.aspectsHTML;
   orderChips();paintAspects();$('multiaspect').checked=multi;$('multiaspectbox').hidden=!!M().no_aspect;
   $('aspectbox').style.display=M().no_aspect?'none':'';
+  $('refbox').hidden=v.hideRefs;
   $('promptlabel').textContent=M().prompt_optional?t('Prompt (optional)'):t('Prompt');
   $('rmodebox').style.display=v.showModes?'':'none';
   if(v.modeHint!==null)$('rmodehint').textContent=v.modeHint;
   $('durbox').style.display=v.showDuration?'':'none';
   if(v.duration){const d=$('dur');d.min=v.duration.min;d.max=v.duration.max;$('durlabel').textContent=v.duration.label;d.value=v.duration.value}
   $('apiinputsbox').style.display=v.apiInputsHTML===null?'none':'';
-  $('apiinputs').innerHTML=v.apiInputsHTML??'';
+  if(reset||!M().media_clip_range||!$('merger-videos'))$('apiinputs').innerHTML=v.apiInputsHTML??'';
   $('resbox').style.display=v.resolutions.length?'':'none';
   $('res').innerHTML=Core.resolutionOptionsHTML(M(),v.resolutions,state.aspect);$('res').value=v.resolution;
   $('fmtbox').style.display=v.formats.length?'':'none';
@@ -657,6 +659,7 @@ function applyModel(reset=false,draftMode){
   $('prompt').placeholder=v.promptPlaceholder;
   if(v.optionsHTML!==null)$('opts').innerHTML=v.optionsHTML;
   for(const [key,shown] of Object.entries(v.optionShown))$('opt_'+key).parentElement.style.display=shown?'':'none';
+  showModelResolution();
   const c=$('count');
   if(v.count.options!==null)c.innerHTML=Array.from({length:v.count.options},(_,i)=>`<option>${i+1}</option>`).join('');
   c.value=v.count.value;$('countlabel').textContent=v.count.label;$('hint').textContent=v.count.hint;
@@ -665,8 +668,9 @@ function applyModel(reset=false,draftMode){
 /** Choose a model's settings afresh: its saved defaults where it has them, else its built-in ones. */
 function loadModel(){
   const d=(state.server.model_defaults||{})[$('model').value];
-  if(M().needs_image)$('refbox').classList.remove('closed');
+  if(M().needs_image||M().explicit_modes)$('refbox').classList.remove('closed');
   if(d?.duration!=null&&d.duration!=='')$('dur').value=d.duration;
+  else if(M().default_mode)$('dur').value=M().default_duration;
   applyModel(true,d?.ref_mode);
   if(d)applyValues(d,true);
 }
@@ -684,6 +688,7 @@ function applyValues(d,preserveAspects=false){
   $('seed').value=v.seed;
   if(v.extraCount)$('count').add(new Option(v.extraCount));
   $('count').value=v.count;
+  if(M().image_style==='kling-long'||M().image_style==='ideogram46'||M().media_clip_range||$('opt_captions'))applyModel();
   return v;
 }
 function renderDefaults(){$('cleardefaults').hidden=!(state.server.model_defaults||{})[$('model').value]}
@@ -719,7 +724,15 @@ $('cheaperswitch').addEventListener('click',e=>takeCheaper(e.currentTarget));
 $('cheaperflag').addEventListener('click',e=>takeCheaper(e.currentTarget));
 $('cheaperflag').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();takeCheaper(e.currentTarget)}});
 $('model').addEventListener('change',()=>{loadModel();refreshBalance(true)});
-$('rmode').addEventListener('change',()=>applyModel());
+$('rmode').addEventListener('change',()=>{
+  if(M().explicit_modes&&rmode()==='frames')commit({aspect:'auto',aspects:['auto']});
+  applyModel();
+});
+$('opts').addEventListener('change',e=>{
+  if(e.target.id==='opt_captions')applyModel();
+  if(['opt_skill','opt_edit_precision','opt_mask_url','opt_quality','opt_transition'].includes(e.target.id)
+     &&(M().image_style==='kling-long'||M().image_style==='ideogram46'||M().media_clip_range))applyModel();
+});
 $('dur').addEventListener('change',()=>{const m=M();if(Core.isV(m))$('dur').value=Core.clampDur(m,{mode:rmode(),n:Core.usedCount(state.refs)},$('dur').value);updateCost()});
 function paintAspects(){for(const c of $('aspects').children)c.classList.toggle('on',state.aspects.includes(c.dataset.a))}
 /** Put the chips in the user's order and make them draggable. */
@@ -762,13 +775,17 @@ $('aspects').addEventListener('click',e=>{
   lsSet('aspects:'+$('model').value,JSON.stringify(aspects));paintAspects();relabelRes();updateCost();
 });
 // resolutions shown as delivered sizes follow the chosen shape
-function relabelRes(){const res=$('res').value,list=[...$('res').options].map(o=>o.value);$('res').innerHTML=Core.resolutionOptionsHTML(M(),list,state.aspect);$('res').value=res}
+function relabelRes(){const res=$('res').value,list=[...$('res').options].map(o=>o.value);$('res').innerHTML=Core.resolutionOptionsHTML(M(),list,state.aspect);$('res').value=res;showModelResolution()}
+function showModelResolution(){
+  const m=M(),explicit=m.provider!=='fal'||m.image_style!=='ideogram46'||state.aspects.some(a=>a!=='auto');
+  $('resbox').style.display=$('res').options.length&&explicit?'':'none';
+}
 
 // ---- reference slots ----
 function renderSlots(){
   const m=M(),refs=Core.fitSlots(state.refs,Core.maxRefs(m,rmode()));commit({refs});setTimeout(updateCost,0);
   $('slots').innerHTML=Core.slotsHTML(m,rmode(),refs);
-  $('refcount').textContent=Core.refCountText(refs);$('refclear').disabled=!Core.usedCount(refs);
+  $('refcount').textContent=m.explicit_modes&&!refs.length?'':Core.refCountText(refs);$('refclear').disabled=!Core.usedCount(refs);
   renderPromptTags();
 }
 // keep a slot's thumbnail in step with its URL box while typing/pasting (no re-render, so focus stays put)
@@ -1029,6 +1046,10 @@ setInterval(checkModelUpdatesStatus,60000);  // the server checks the model list
 const showPrice=(text,title,disabled,msg='')=>{const btn=$('go');btn.textContent=text;btn.dataset.tooltip=title;btn.disabled=disabled;$('pricemsg').textContent=msg};
 function updateCost(){
   const form=readForm(),m=state.server.models[form.model];if(!m)return;
+  if(m.media_clip_range&&$('apiinputs').querySelector('[data-merger-media]:disabled')){
+    cancel('price');patchIn('price',{request:state.price.request+1,pendingKey:null});
+    showPrice(t('Uploading media…'),'',true);return;
+  }
   const aspects=state.multiAspect&&!m.no_aspect?state.aspects:[state.aspect];
   if(!m.remote_price){
     patchIn('price',{request:state.price.request+1,pendingKey:null});cancel('price');
@@ -1382,6 +1403,49 @@ $('apiinputs').addEventListener('drop',async e=>{
     el.value=r.value;updateCost();
   }catch(err){alert(err.message)}
 });
+$('apiinputs').addEventListener('click',e=>{
+  const kind=e.target.closest('[data-pick-merger-media]')?.dataset.pickMergerMedia;if(!kind)return;
+  const box=$('apiinputs').querySelector(`[data-merger-media="${kind}"]`);
+  const input=document.createElement('input');input.type='file';input.accept=kind+'/*';input.multiple=kind==='video';
+  input.onchange=()=>addMergerMedia(box,[...input.files]);input.click();
+});
+$('apiinputs').addEventListener('dragover',e=>{
+  const box=e.target.closest('[data-merger-media]');
+  if(box&&(e.dataTransfer.types.includes('Files')||(box.dataset.mergerMedia==='video'&&state.dragged?.kind==='video'))){
+    e.preventDefault();box.classList.add('over');
+  }
+});
+$('apiinputs').addEventListener('dragleave',e=>e.target.closest('[data-merger-media]')?.classList.remove('over'));
+$('apiinputs').addEventListener('drop',e=>{
+  const box=e.target.closest('[data-merger-media]');if(!box)return;
+  box.classList.remove('over');
+  const result=box.dataset.mergerMedia==='video'&&state.dragged?.kind==='video'?state.dragged.file:null;
+  const files=[...e.dataTransfer.files];if(!result&&!files.length)return;
+  e.preventDefault();addMergerMedia(box,files,result);
+});
+async function addMergerMedia(box,files,result){
+  if(box.disabled||(!result&&!files.length))return;
+  const kind=box.dataset.mergerMedia, button=$('apiinputs').querySelector(`[data-pick-merger-media="${kind}"]`);
+  const links=()=>box.value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+  if(kind==='video'&&links().length+(result?1:files.length)>M().media_clip_range[1]){
+    alert(t('This model accepts at most {n} reference videos.',{n:M().media_clip_range[1]}));return;
+  }
+  box.disabled=button.disabled=true;
+  updateCost();
+  try{
+    for(const file of result?[null]:kind==='video'?files:files.slice(0,1)){
+      if(!box.isConnected)break;
+      const headers={'X-Media-Kind':kind};
+      if(file)headers['X-File-Name']=encodeURIComponent(file.name);
+      else headers['X-Result-Path']=encodeURIComponent(result);
+      const response=await fetch('/api/merger-media',{method:'POST',headers,body:file||''});
+      const data=await response.json();
+      if(!response.ok)throw Error(data.error);
+      if(box.isConnected)box.value=kind==='video'?[...links(),data.url].join('\n'):data.url;
+    }
+  }catch(err){alert(err.message)}
+  finally{box.disabled=button.disabled=false;if(box.isConnected)updateCost()}
+}
 $('apiinputs').addEventListener('click',e=>{
   if(!e.target.closest('[data-pick-model]'))return;
   const input=document.createElement('input');input.type='file';input.accept='.glb,.gltf,.fbx,.obj,.stl';

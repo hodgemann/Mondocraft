@@ -30,7 +30,9 @@ def catalog_data(path):
 
 
 def cases(model):
-    if server.provider.is_video(model):
+    if model.get("media_clip_range"):
+        yield "merger", [], "edit"
+    elif server.provider.is_video(model):
         if model.get("t2v"):
             yield "text", [], None
         if model.get("i2v"):
@@ -50,7 +52,8 @@ def main():
     parser.add_argument("--models", nargs="+", help="Mondocraft model IDs; default: models using remote prices")
     parser.add_argument("--quote", action="store_true", help="Also call the free WaveSpeed price API")
     args = parser.parse_args()
-    selected = args.models or [key for key, model in server.MODELS.items() if model.get("remote_price")]
+    selected = args.models or [key for key, model in server.MODELS.items()
+                               if model.get("remote_price") and server.model_provider(model) is server.provider]
     unknown = set(selected) - server.MODELS.keys()
     if unknown:
         parser.error("Unknown model ID: " + ", ".join(sorted(unknown)))
@@ -77,6 +80,8 @@ def main():
                               duration=model.get("default_duration"), ref_mode=ref_mode, options=options)
                 if model.get('api_fields', {}).get('model'):
                     params['api_inputs'] = {'model': 'https://example.com/model.glb'}
+                if model.get("media_clip_range"):
+                    params["api_inputs"] = {"videos": [server.provider.MERGER_QUOTE_CLIP] * 2}
                 try:
                     endpoint, payload = server.build_payload(params, refs, 0)
                     schema = catalog[endpoint]["api_schema"]["api_schemas"][0]["request_schema"]

@@ -29,6 +29,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections import Counter, deque
+from collections.abc import Iterable
 from contextlib import ExitStack, contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -1855,7 +1856,7 @@ WSError = provider.ProviderError
 
 
 def http(method: str, url: str, *, key: str | None = None, body: dict | None = None,
-         raw: bytes | None = None, ctype: str | None = None, timeout: float = 60,
+         raw: bytes | Iterable[bytes] | None = None, ctype: str | None = None, timeout: float = 60,
          headers: dict | None = None) -> tuple[int, bytes]:
     protected = bool(key or headers)
     headers = {"User-Agent": "mondocraft/1.0", **(headers or {})}
@@ -1936,6 +1937,39 @@ def inline_source_video(p: dict, mod) -> dict:
     if hasattr(mod, "upload_bytes") or not isinstance(video, str) or not video.strip():
         return p
     return {**p, "api_inputs": {**p["api_inputs"], "video": inline_ref(video.strip(), "video")}}
+
+
+def upload_merger_media(stream, size: int, name: str, kind: str, result: str = "") -> str:
+    """Host a selected input on WaveSpeed without buffering a video in memory."""
+    if kind not in ("video", "audio") or (result and (kind != "video" or size)):
+        raise ValueError("Choose a video or audio file.")
+    if result:
+        real = safe_image_path(result)
+        if not real or real.suffix.lower() not in VIDEO_EXT:
+            raise ValueError("That video is no longer available.")
+        if url := cached_url("file:" + result):
+            return url
+        with real.open("rb") as source:
+            url = _upload_merger_stream(source, os.fstat(source.fileno()).st_size, real.name, kind)
+        remember_url("file:" + result, url)
+        return url
+    if not size:
+        raise ValueError("The media upload was empty.")
+    key = get_key()
+    with tempfile.TemporaryFile() as source:
+        copy_body(stream, size, source)
+        source.seek(0)
+        return _upload_merger_stream(source, size, name, kind, key=key)
+
+
+def _upload_merger_stream(source, size, name, kind, *, key=None):
+    ext = Path(name).suffix.lower()
+    mime = mimetypes.guess_type(name)[0]
+    # Use only a safe suffix in the multipart header. The provider validates the media itself.
+    suffix = ext if re.fullmatch(r"\.[a-z0-9]+", ext) else ""
+    return provider.upload_media_stream(http, BASE, source, size, "input" + suffix,
+                                        mime if mime and mime.startswith(kind + "/") else None,
+                                        key or get_key())
 
 
 def mesh_source(p: dict, *, upload=False) -> dict:
@@ -2232,13 +2266,18 @@ def start_batch(p: dict) -> dict:
         if len(p.get("refs") or []) > limit:
             raise ValueError(f"{m['label']} takes no images in {provider.MODE_NAMES[mode]} mode." if not limit else
                              f"{m['label']} accepts at most {limit} images in {provider.MODE_NAMES[mode]} mode.")
+        if m.get("explicit_modes") and mode == "frames" and 0 not in ref_tags.sent_slots(p.get("refs"), limit):
+            raise ValueError("Add a source image in reference slot 1.")
     if m.get("needs_image"):
         if not any((r.get("url") or "").strip() or r.get("file") or r.get("data") for r in p.get("refs") or []):
             place = "first-frame image" if is_video(m) else "source image"
             raise ValueError(f"{m['label']} needs a {place}: put one in the first reference slot.")
         if not is_video(m) and len(p.get("refs") or []) > m["max_refs"]:
-            raise ValueError(f"{m['label']} accepts exactly one source image.")
-    elif not m.get("prompt_optional") and not p.get("prompt", "").strip():
+            if m["max_refs"] == 1:
+                raise ValueError(f"{m['label']} accepts exactly one source image.")
+            raise ValueError(f"{m['label']} accepts at most {m['max_refs']} reference images.")
+    requires_prompt = not m.get("needs_image") or m.get("image_style") == "ideogram46" or m.get("prompt_required")
+    if requires_prompt and not m.get("prompt_optional") and not (p.get("prompt") or "").strip():
         raise ValueError("Prompt is required.")
     missing = ref_tags.missing_tags(p.get("prompt") or "", ref_tags.sent_slots(p.get("refs"), m["max_refs"]))
     if missing:
@@ -2247,9 +2286,13 @@ def start_batch(p: dict) -> dict:
                          f"{'s' if len(missing) > 1 else ''} {join([str(n) for n in missing])} "
                          f"{'have' if len(missing) > 1 else 'has'} no image.")
     n = checked_count(m, p.get("count", 1))
-    if m.get('kind') == '3d' or m.get('no_prompt'):
+    if (m.get('kind') == '3d' or m.get('no_prompt') or m.get("prompt_required") or m.get("default_mode")
+            or m.get("image_style") in ("kling-long", "ideogram46")):
         # Validate before uploads, queueing and any paid request.
-        build_payload(mesh_source(p), ['https://example.com/reference.png'] * len(p.get('refs') or []), 0)
+        placeholder_refs = ["https://example.com/reference.png"] * len(p.get("refs") or [])
+        build_payload(mesh_source(p), placeholder_refs, 0)
+        if m.get("explicit_modes") and n > 1 and p.get("seed") not in (None, "", -1, "-1"):
+            build_payload(p, placeholder_refs, n - 1)
     provider_access(model_provider(m))
     bid = uuid.uuid4().hex[:8]
     n_jobs = 1 if m.get("sequential") else n
@@ -3930,7 +3973,7 @@ class BodyError(Exception):
 def body_limit(path: str) -> int | None:
     return {"/api/frame-source": FRAME_SOURCE_LIMIT, "/api/model-source": MODEL_SOURCE_LIMIT,
             "/api/generate": GENERATE_BODY_LIMIT, "/api/backup/restore": None,
-            "/api/workspaces/import": None}.get(path, JSON_BODY_LIMIT)
+            "/api/workspaces/import": None, "/api/merger-media": None}.get(path, JSON_BODY_LIMIT)
 
 
 def content_length(headers, limit: int | None) -> int:
@@ -4134,16 +4177,18 @@ def estimate_cost(model: str, resolution: str | None, options: dict, n_refs: int
                          note=f"{mod.DISPLAY_NAME} list price per second of video.")
         return quote
     if m.get("remote_price"):
-        mode = ref_mode if ref_mode in m.get("modes", []) else ("refs" if "refs" in m.get("modes", []) else "frames")
+        mode = provider.ref_mode({"model": model, "ref_mode": ref_mode}, MODELS) if is_video(m) else None
         max_refs = provider.mode_image_limit(m, mode) if is_video(m) else m["max_refs"]
         if n_refs < 0 or n_refs > max_refs:
             raise ValueError(f"{m['label']} accepts at most {max_refs} reference images.")
         if m.get("needs_image") and not n_refs:
             raise ValueError(f"Add a source image in reference slot 1 to see the price for {m['label']}.")
-        aspect = aspect or m["default_aspect"]
         aspects = (video_aspects(m, {"model": model, "ref_mode": mode}, n_refs) if is_video(m)
                    else m.get("aspects_edit", m["aspects"]) if n_refs else m["aspects"])
-        if (aspect not in aspects or (m["resolutions"] and resolution not in m["resolutions"])
+        aspect = aspect or (m["default_aspect"] if m["default_aspect"] in aspects else aspects[0])
+        hides_resolution = n_refs and "resolution" in m.get("edit_omit", ())
+        if (aspect not in aspects or (m["resolutions"] and resolution not in m["resolutions"]
+                                      and not (hides_resolution and resolution in (None, "")))
                 or (not m["resolutions"] and resolution not in (None, ""))):
             raise ValueError("Choose an aspect ratio and resolution offered by this model.")
         if output_format and output_format not in m["formats"]:
@@ -4648,6 +4693,8 @@ def _discount_quote_params(model_id: str, m: dict) -> tuple[dict, list[str]]:
                   options={o["key"]: o["default"] for o in m["options"]})
     if m.get('api_fields', {}).get('model'):
         params['api_inputs'] = {'model': 'https://example.com/model.glb'}
+    if m.get("media_clip_range"):
+        params["api_inputs"] = {"videos": [provider.MERGER_QUOTE_CLIP] * 2}
     return params, refs
 
 
@@ -5151,6 +5198,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({'file': store_model_source(self.rfile, n, unquote(self.headers.get('X-File-Name', '')))})
                 except ValueError as e:
                     return self._json({'error': str(e)}, 400)
+            if path == "/api/merger-media":
+                try:
+                    url = upload_merger_media(self.rfile, n, unquote(self.headers.get("X-File-Name", "")),
+                                              self.headers.get("X-Media-Kind", ""),
+                                              unquote(self.headers.get("X-Result-Path", "")))
+                    return self._json({"url": url})
+                except (ValueError, WSError, RuntimeError) as e:
+                    return self._json({"error": str(e)}, 400)
             if path in ("/api/backup/restore", "/api/workspaces/import"):
                 try:
                     with archive_operation(), tempfile.TemporaryDirectory(prefix="mondocraft-upload-") as tmp:
