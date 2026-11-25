@@ -4,8 +4,8 @@
 
 ## Setup on a new computer
 
-On Windows, the [1.124.10 Windows x64 installer](https://github.com/hodgemann/Mondocraft/releases/tag/v1.124.10) includes
-the runtime and dependencies. Choose its installation folder, then open
+On Windows, the [1.128.0 Windows x64 installer](https://github.com/hodgemann/Mondocraft/releases/download/v1.128.0/Mondocraft-1.128.0-windows-x64-setup.exe) includes
+the runtime and dependencies. A [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.128.0/Mondocraft-1.128.0-windows-x64-setup.exe.sha256) is available. Choose its installation folder, then open
 **Mondocraft** from the Start menu. See [Windows installer](windows-installer.md)
 for compatibility, uninstall behavior and the local build recipe.
 
