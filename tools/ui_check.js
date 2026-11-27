@@ -2341,7 +2341,8 @@ const exportDragFailures = r => [
   ...(JSON.stringify(r.key) !== '{"batch":"ex0"}' || r.count !== 3 ? ['Enter on Export .txt did not save the .txt: ' + JSON.stringify(r)] : []),
 ];
 /** ☆ fave star: shown on hover, a click asks to make a fave with on:true; a fave's ★ (from the job's faves record, not the name) shows
- *  without hover and asks to undo; videos have none. The Options fave mark is saved, and the stars' tooltips follow it. */
+ *  without hover and asks to undo; videos have one too, under their Copy button. In the result viewer * toggles the fave of the result
+ *  on screen, and its corner star follows it. The Options fave mark is saved, and the stars' tooltips follow it. */
 async function reportFave(page) {
   const now = Math.floor(Date.now() / 1000);
   let files = ['/x/fv-1.png', '/x/fv-2 +++.png', '/x/fv-3.mp4', '/x/fv-4 +++.png'], faves = { '/x/fv-2 +++.png': ' +++' };
@@ -2350,7 +2351,7 @@ async function reportFave(page) {
   const asked = [];
   await page.route(BATCHES_URL, r => r.fulfill({ contentType: 'application/json', body: JSON.stringify(fake()) }));
   await page.route('**/api/fave', r => { const q = JSON.parse(r.request().postData()); asked.push(q);
-    const path = q.on ? q.file.replace(/\.png$/, ' +++.png') : q.file.replace(' +++.png', '.png'); files = files.map(f => f === q.file ? path : f);
+    const path = q.on ? q.file.replace(/\.(png|mp4)$/, ' +++.$1') : q.file.replace(/ \+\+\+\.(png|mp4)$/, '.$1'); files = files.map(f => f === q.file ? path : f);
     delete faves[q.file]; if (q.on) faves[path] = ' +++';
     r.fulfill({ contentType: 'application/json', body: JSON.stringify({ path }) }); });
   await page.evaluate(() => poll()); await page.waitForTimeout(300);
@@ -2377,6 +2378,30 @@ async function reportFave(page) {
   r.options = [...options]; r.markAfter = await page.$eval('#favemark', x => x.value);
   await page.$eval('#favemark', x => { x.value = ' +++'; x.dispatchEvent(new Event('change')); }); await page.waitForTimeout(200);
   await page.unroute('**/api/options');
+  // the video's star sits under its Copy button, clear of the Frame and Copy row; a click makes the video a fave
+  r.vidTop = await page.$eval(star('/x/fv-3.mp4'), b => { const c = b.closest('.tile').querySelector('[data-copy]').getBoundingClientRect();
+    return Math.round(b.getBoundingClientRect().top - c.bottom); });
+  await page.hover(`#out .tile:has([data-fave="${encodeURIComponent('/x/fv-3.mp4')}"])`); r.vidHovered = await look(star('/x/fv-3.mp4'));
+  await page.click(star('/x/fv-3.mp4')); await page.waitForTimeout(400); r.vidClick = asked.at(-1); r.vidAfter = await look(star('/x/fv-3 +++.mp4'));
+  // the viewer: * marks the image on screen and its corner star lights; * again unmarks it; the video keeps its place as it is renamed
+  await page.click(`#out img[data-full="${encodeURIComponent('/x/fv-2.png')}"]`); await page.waitForTimeout(500);
+  const lb = () => page.$eval('#lbfave', b => ({ text: b.textContent, pressed: b.getAttribute('aria-pressed'), hidden: b.hidden,
+    top: Math.round(b.getBoundingClientRect().top), file: decodeURIComponent(document.getElementById('lbimg').dataset.file) }));
+  r.lb = [await lb()];
+  await page.keyboard.press('*'); await page.waitForTimeout(400); r.lbKey = asked.at(-1); r.lb.push(await lb());
+  await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(200); r.lb.push(await lb());
+  await page.keyboard.press('*'); await page.waitForTimeout(400); r.lbKey2 = asked.at(-1); r.lb.push(await lb());
+  // stepping right after * while the results refresh is still on its way keeps the viewing order: the neighbour, not the first result
+  let release; const held = new Promise(ok => { release = ok; });
+  const hold = async r2 => { await held; r2.fulfill({ contentType: 'application/json', body: JSON.stringify(fake()) }).catch(() => {}); };
+  await page.route(BATCHES_URL, hold);
+  await page.keyboard.press('*'); await page.waitForTimeout(300); r.lbRace = [asked.at(-1)];
+  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(100); r.lbRace.push((await lb()).file);
+  await page.keyboard.press('ArrowLeft'); await page.waitForTimeout(100); r.lbRace.push((await lb()).file);
+  release(); await page.unroute(BATCHES_URL, hold); await page.evaluate(() => poll()); await page.waitForTimeout(300);
+  await page.keyboard.press('*'); await page.waitForTimeout(400);   // unmarked again for the click below
+  await page.click('#lbfave'); await page.waitForTimeout(400); r.lbClick = asked.at(-1); r.lbOpen = await page.$eval('#lb', x => x.style.display);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   await page.unroute('**/api/fave'); await page.unroute(BATCHES_URL); await page.evaluate(() => poll()); await page.waitForTimeout(300);
   return r;
 }
@@ -2440,7 +2465,17 @@ const countdownFailures = r => [
   ...(/~|estimat/i.test(r.text) ? ['the running tile hedges its countdown: ' + r.text] : []),
 ];
 const faveFailures = r => [
-  ...(r.stars !== 3 ? ['the fave star is not on each image (and only images): ' + JSON.stringify(r)] : []),
+  ...(r.stars !== 4 ? ['the fave star is not on each image and video: ' + JSON.stringify(r)] : []),
+  ...(r.vidTop < 2 || r.vidTop > 8 || r.vidHovered.opacity !== '1' ? ['the video\'s star is not just under its Copy button, shown on hover: ' + JSON.stringify(r)] : []),
+  ...(JSON.stringify(r.vidClick) !== '{"file":"/x/fv-3.mp4","on":true}' || r.vidAfter.text !== '★' ? ['a click on a video\'s ☆ did not make it a fave: ' + JSON.stringify(r)] : []),
+  ...(r.lb[0].hidden || r.lb[0].text !== '☆' || r.lb[0].top < 8 ? ['the viewer\'s star is missing or flush with the top edge: ' + JSON.stringify(r.lb)] : []),
+  ...(JSON.stringify(r.lbKey) !== '{"file":"/x/fv-2.png","on":true}' || r.lb[1].text !== '★' || r.lb[1].pressed !== 'true' || r.lb[1].file !== '/x/fv-2 +++.png'
+    ? ['* in the viewer did not make the image on screen a fave: ' + JSON.stringify([r.lbKey, r.lb])] : []),
+  ...(r.lb[2].text !== '★' || r.lb[2].file !== '/x/fv-2 +++.png' ? ['stepping away and back lost the renamed fave in the viewer: ' + JSON.stringify(r.lb)] : []),
+  ...(JSON.stringify(r.lbRace) !== JSON.stringify([{ file: '/x/fv-2.png', on: true }, '/x/fv-1 +++.png', '/x/fv-2 +++.png'])
+    ? ['stepping right after * (before the results refreshed) lost the viewing order: ' + JSON.stringify(r.lbRace)] : []),
+  ...(JSON.stringify(r.lbKey2) !== '{"file":"/x/fv-2 +++.png","on":false}' || r.lb[3].text !== '☆' ? ['* on a fave in the viewer did not unmark it: ' + JSON.stringify([r.lbKey2, r.lb])] : []),
+  ...(JSON.stringify(r.lbClick) !== '{"file":"/x/fv-2.png","on":true}' || r.lbOpen !== 'flex' ? ['a click on the viewer\'s star did not mark the fave, or closed the viewer: ' + JSON.stringify(r)] : []),
   ...(r.named.text !== '☆' || r.named.pressed !== 'false' ? ['a " +++" file name alone showed as a fave: ' + JSON.stringify(r.named)] : []),
   ...(r.markShown !== ' +++' || JSON.stringify(r.options) !== '[{"fave_mark":"_pick"},{"fave_mark":"  "}]' || r.markAfter !== '' ? ['the Fave mark option did not save: ' + JSON.stringify(r)] : []),
   ...(JSON.stringify(r.tips) !== JSON.stringify(['Fave. Click to remove +++ from the file name.', 'Mark as a fave: adds +++ to the file name',

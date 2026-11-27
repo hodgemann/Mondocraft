@@ -1,4 +1,4 @@
-"""The fave star records a generated image as a fave on its history line and adds the Options fave mark (default
+"""The fave star records a generated image or video as a fave on its history line and adds the Options fave mark (default
 " +++") to its name before the extension, and back, keeping every record of its path in step. No network. Run: python3 -m unittest tests.test_fave"""
 import json
 import sys
@@ -112,9 +112,26 @@ class FaveTests(unittest.TestCase):
             self.assertNotIn("faves", server.JOBS["j10"])
             self.assertEqual(server.public_batch(server.BATCHES["b9"])["jobs"][0]["faves"], {str(self.img): "_old"})
 
+    def test_video_star_and_unstar(self):
+        old = str(self.vid)
+        server.REFURLS.write_text(json.dumps({"keys": {"file:" + old: "https://h/v"}, "urls": {"https://h/v": {"key": "file:" + old, "ts": 1}}}))
+        with patch.object(server, "load_config", lambda: {"fave_mark": " +++"}):
+            new = server.set_fave(old, True)
+        self.assertEqual(new, str(self.dir / "clip +++.mp4"))
+        self.assertEqual(Path(new).read_bytes(), b"video")
+        self.assertFalse(self.vid.exists())
+        self.assertEqual(server.JOBS["j2"]["files"], [new])
+        self.assertEqual(server.JOBS["j2"]["faves"], {new: " +++"})
+        self.assertIn(new, server.ALLOWED_FILES)
+        self.assertEqual(self.lines()[1], {"job": "j2", "batch": "b2", "path": new, "fave": True, "fave_mark": " +++"})
+        self.assertEqual(json.loads(server.REFURLS.read_text())["keys"], {"file:" + new: "https://h/v"})
+        with patch.object(server, "load_config", lambda: {"fave_mark": " +++"}):
+            self.assertEqual(server.set_fave(new, False), old)
+        self.assertTrue(self.vid.is_file())
+        self.assertEqual(server.JOBS["j2"]["faves"], {})
+        self.assertEqual(self.lines()[1], {"job": "j2", "batch": "b2", "path": old})
+
     def test_refusals(self):
-        with self.assertRaises(ValueError):
-            server.set_fave(str(self.vid), True)
         with self.assertRaises(ValueError):
             server.set_fave("/etc/passwd", True)
         with self.assertRaises(ValueError):

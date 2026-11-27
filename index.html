@@ -123,7 +123,7 @@ span.mini[role=button]{display:inline-block;background:var(--panel2);color:var(-
 .acts{position:absolute;left:6px;right:6px;bottom:6px;display:flex;justify-content:space-between;gap:6px;z-index:2;pointer-events:none}
 .act{font-size:11px;padding:2px 7px;background:#000b;border-color:#fff3;pointer-events:auto}
 .fave{position:absolute;top:6px;right:6px;z-index:2;font-size:14px;line-height:1;padding:3px 6px;color:#fff;opacity:0}
-.tile:hover .fave,.fave:focus-visible,.fave.on{opacity:1}.fave.on{color:var(--accent)}
+.tile:hover .fave,.fave:focus-visible,.fave.on{opacity:1}.fave.on{color:var(--accent)}.tile.vid .fave{top:32px}
 .eta{display:block;margin-top:2px;font-variant-numeric:tabular-nums}
 .spin{width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;margin:0 auto 6px}
 @keyframes s{to{transform:rotate(360deg)}}
@@ -211,6 +211,7 @@ span.mini[role=button]{display:inline-block;background:var(--panel2);color:var(-
 #viewer3d iframe{display:block;width:100%;flex:1;min-height:0;border:0}
 .tile .model-open{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;width:100%;height:100%;padding:16px;background:transparent;border:0;color:var(--accent);overflow:hidden}.model-open span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#nav3d{display:flex;align-items:center;gap:8px}#nav3d[hidden]{display:none}
 #lb{flex-direction:column;gap:6px}#lb img,#lb video{max-width:94vw;max-height:calc(94vh - 28px);box-shadow:0 0 40px #000}#lb [hidden]{display:none}
+#lbfave{position:absolute;top:14px;right:16px;z-index:1;font-size:20px;line-height:1;padding:4px 8px;background:#000b;border-color:#fff3;color:#fff;opacity:.55}#lbfave:hover,#lbfave:focus-visible{opacity:1}#lbfave.on{opacity:1;color:var(--accent)}#lb.full #lbfave:not(.on):not(:hover):not(:focus-visible){opacity:0}
 #lbfull{color:#bbb;opacity:.55}#lbfull:hover,#lbfull:focus-visible{opacity:1;color:#fff}
 #lb.full{background:#000;gap:0}#lb.full img,#lb.full video{width:100vw;height:100vh;max-width:none;max-height:none;object-fit:contain;box-shadow:none}#lb.full #lbfull{display:none}
 #lb img{transform:translate(var(--x,0px),var(--y,0px)) scale(var(--z,1));user-select:none;-webkit-user-drag:none}#lb.zoomed img{cursor:grab}#lb.panning img{cursor:grabbing}
@@ -418,7 +419,7 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
   <button id="dismissdiscchanges" type="button">Got it</button>
 </div></div>
 <dialog id="viewer3d" aria-labelledby="viewer3dtitle"><header><b id="viewer3dtitle">3D viewer</b><span id="nav3d" hidden><button id="prev3d" type="button" aria-label="Previous result">←</button><span id="name3d"></span><button id="next3d" type="button" aria-label="Next result">→</button></span><button id="close3d" type="button" autofocus>Close</button></header></dialog>
-<div id="lb"><img id="lbimg" alt="" draggable="false"><video id="lbvid" controls playsinline loop hidden></video><button id="lbfull" class="linkish" type="button" data-tooltip="Show the result on the whole screen">Full screen</button></div>
+<div id="lb"><img id="lbimg" alt="" draggable="false"><video id="lbvid" controls playsinline loop hidden></video><button id="lbfave" type="button" aria-pressed="false">☆</button><button id="lbfull" class="linkish" type="button" data-tooltip="Show the result on the whole screen">Full screen</button></div>
 <div id="framepicker" role="dialog" aria-modal="true" aria-labelledby="framepickertitle"><div class="box">
   <b id="framepickertitle">Choose a video frame</b>
   <small class="dim" id="framepickername"></small>
@@ -1262,6 +1263,7 @@ function render(batches){
     const n=t.content.firstElementChild;n.dataset.bid=b.id;n.dataset.key=key;if(el)el.replaceWith(n);return n});
   els.forEach((el,i)=>{const at=out.children[i];if(at!==el)out.insertBefore(el,at||null)});
   const keep=new Set(els);[...out.children].forEach(e=>{if(!keep.has(e))e.remove()});
+  if(viewerOpen())viewerFaveShow();
 }
 // ---- results filters in the title bar: the funnel opens a panel; they last until the page reloads, like the search ----
 // The panel is rebuilt only while nothing in it has focus, so a poll never moves the user's place in it.
@@ -1509,12 +1511,33 @@ $('out').addEventListener('click',async e=>{
   const us=e.target.closest('[data-unsave]');if(us){try{await deletePrompt(us.dataset.unsave)}catch(err){alert(err.message)}return}
   const r=e.target.closest('[data-retry]');if(r){try{await api('/api/retry',{job:r.dataset.retry});poll()}catch(err){alert(err.message)}}
 });
-// ☆ on an image: renames it with " +++" before the extension (★), or back; slots holding the old path follow it
+// ☆ on an image or video: renames it with " +++" before the extension (★), or back
 async function toggleFave(btn){
   const file=decodeURIComponent(btn.dataset.fave);btn.disabled=true;
-  try{const {path}=await api('/api/fave',{file,on:btn.getAttribute('aria-pressed')!=='true'});
-    if(state.refs.some(r=>r?.file===file)){commit({refs:state.refs.map(r=>r?.file===file?{...r,file:path}:r)});renderSlots()}
-    poll()}catch(err){btn.disabled=false;alert(err.message)}
+  try{await setFave(file,btn.getAttribute('aria-pressed')!=='true')}catch(err){btn.disabled=false;alert(err.message)}
+}
+async function setFave(file,on){
+  const {path}=await api('/api/fave',{file,on});
+  if(path!==file)followRename(file,path);
+  poll();return path;
+}
+// A renamed result: the results grid, reference slots, video reference boxes and the viewer holding the old path follow
+// it at once. The grid is renamed in place before the next results refresh rebuilds it, so the viewer keeps finding its
+// place: stepping on from a result just made a fave goes to its neighbour.
+function followRename(file,path){
+  const old=encodeURIComponent(file),neu=encodeURIComponent(path);
+  for(const el of $('out').querySelectorAll('[data-full],[data-result],[data-fave],[data-useref]'))
+    for(const k of ['full','result','fave','useref'])if(el.dataset[k]===old)el.dataset[k]=neu;
+  if(state.refs.some(r=>r?.file===file)){commit({refs:state.refs.map(r=>r?.file===file?{...r,file:path}:r)});renderSlots()}
+  for(const box of $('apiinputs').querySelectorAll('[data-video-refs]')){
+    const v=Core.renamedVideoBox(box.value,!!box.dataset.single,file,path);
+    if(v!==box.value){box.value=v;box.dispatchEvent(new Event('input',{bubbles:true}))}}
+  if(viewer.file===old)viewer.file=neu;
+  if(viewer.origin?.file===old)viewer.origin.file=neu;
+  const img=$('lbimg'),vid=$('lbvid');
+  if(img.dataset.file===old)img.dataset.file=neu;   // the picture on screen has loaded: it stays as it is
+  if(vid.dataset.file===old){const at=vid.currentTime,paused=vid.paused;vid.dataset.file=neu;vid.src='/file?p='+neu;
+    vid.addEventListener('loadedmetadata',()=>{vid.currentTime=at;if(!paused)vid.play().catch(()=>{})},{once:true})}
 }
 async function copyText(text){
   try{await navigator.clipboard.writeText(text);return true}catch{
@@ -1607,17 +1630,29 @@ addEventListener('message',e=>{
 // view; its Full screen button, or a double click on the image, switches to the whole monitor. In full screen a single
 // click on the image toggles 100% (one image pixel per screen pixel) and a double click goes back to the bordered view.
 // Zoom and position stay as they are when stepping to the next result, so the same part of each image can be compared.
+// * (or the star in its corner) marks the result on screen as a fave, or unmarks it, in either view.
 const viewer={file:'',zoom:1,pan:{x:0,y:0},wheel:0,wheelAt:0,drag:null};
 const viewerOpen=()=>$('lb').style.display==='flex';
 const viewerResults=()=>[...$('out').querySelectorAll('img[data-full],video[data-result]')];
 const resultFile=el=>el.dataset.full||el.dataset.result;
 function viewerShow(el){
   const file=resultFile(el),isVid=el.tagName==='VIDEO',img=$('lbimg'),vid=$('lbvid');
-  viewer.file=file;
+  viewer.file=file;viewer.at=viewerResults().indexOf(el);
   img.hidden=isVid;vid.hidden=!isVid;
   if(isVid){img.removeAttribute('src');img.dataset.file='';if(vid.dataset.file!==file){vid.dataset.file=file;vid.src='/file?p='+file}}
   else{vid.pause();vid.removeAttribute('src');vid.dataset.file='';vid.load();if(img.dataset.file!==file){img.dataset.file=file;img.src='/file?p='+file}}
-  viewerApply();
+  viewerApply();viewerFaveShow();
+}
+function viewerFaveShow(){
+  const btn=$('lbfave'),file=decodeURIComponent(viewer.file),job=Core.resultJob(state.batches,file),fv=Core.isFave(job,file);
+  btn.hidden=!job;btn.classList.toggle('on',fv);btn.textContent=fv?'★':'☆';btn.setAttribute('aria-pressed',fv);
+  const tip=Core.faveTip(fv,fv?job.faves[file]:state.server.fave_mark??' +++');btn.dataset.tooltip=tip;btn.setAttribute('aria-label',tip);
+}
+async function viewerFave(){
+  if(viewer.faving||!viewer.file)return;
+  const file=decodeURIComponent(viewer.file),job=Core.resultJob(state.batches,file);if(!job)return;
+  viewer.faving=true;
+  try{await setFave(file,!Core.isFave(job,file))}catch(err){alert(err.message)}finally{viewer.faving=false}
 }
 // full screen: the picture fits inside the screen, scaled to touch its edges (screen pixels per image pixel)
 const viewerFit=img=>Math.min(innerWidth/img.naturalWidth,innerHeight/img.naturalHeight);
@@ -1655,9 +1690,11 @@ function viewerReturn(){const o=viewer.origin;viewer.origin=null;if(!o||o.file==
   if(document.fullscreenElement)document.addEventListener('fullscreenchange',()=>requestAnimationFrame(go),{once:true});else go()}
 function closeViewer(){clearTimeout(viewer.openAt);clearTimeout(viewer.closeAt);if(viewerOpen())viewerReturn();if(document.fullscreenElement===$('lb'))document.exitFullscreen().catch(()=>{});$('lb').style.display='none';$('lb').classList.remove('zoomed','panning','full');const v=$('lbvid');v.pause();v.removeAttribute('src');v.dataset.file='';v.load();$('lbimg').dataset.file=''}
 function viewerStep(dir){
-  const all=viewerResults(),i=all.findIndex(el=>resultFile(el)===viewer.file);
+  const all=viewerResults(),found=all.findIndex(el=>resultFile(el)===viewer.file);
   if(!all.length){closeViewer();return}
-  const next=all[i<0?0:Core.viewerIndex(i,all.length,dir)];
+  // a result no longer in the pane (renamed or gone): step on from the place it held, not from the first result
+  const i=found>=0?found:Math.max(0,Math.min(all.length-1,viewer.at??0));
+  const next=all[Core.viewerIndex(i,all.length,dir)];
   if(resultFile(next)!==viewer.file)viewerShow(next);
 }
 function viewerZoomBy(dir){
@@ -1693,6 +1730,7 @@ $('lb').addEventListener('pointerup',()=>$('lb').classList.remove('panning'));
 // moment later: it closes the bordered view, and in full screen it toggles 100%.
 $('lb').addEventListener('click',e=>{const d=viewer.drag;viewer.drag=null;if(d?.moved||e.target===$('lbvid'))return;
   if(e.target===$('lbfull')){viewerFullScreen();return}
+  if(e.target===$('lbfave')){viewerFave();return}
   // a zoomed image captures the pointer, so its click lands on #lb: the pointerdown tells
   if(e.target===$('lbimg')||d?.img){clearTimeout(viewer.closeAt);const full=document.fullscreenElement===$('lb');
     if(e.detail>1){if(full)viewerBordered();else if(!$('lb').classList.contains('full'))viewerFullScreen();return}
@@ -1708,6 +1746,7 @@ document.addEventListener('keydown',e=>{
   const step={ArrowLeft:-1,ArrowRight:1}[e.key],zoom={'+':1,'=':1,'-':-1}[e.key];
   if(step){e.preventDefault();e.stopPropagation();viewerStep(step)}
   else if(zoom){e.preventDefault();viewerZoomBy(zoom)}
+  else if(e.key==='*'){e.preventDefault();e.stopPropagation();viewerFave()}
 },true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&($('backuppass').open||$('promptviewer').open||$('prompttransfer').open||$('wsimport').open))return;if(e.key==='Escape'&&folderPickerAt){folderPickerDone();return}if(e.key==='Escape'){if($('plist').style.display==='block')closePromptList();if(viewerOpen())closeViewer();$('modal').style.display='none';if(state.framePicker)closeFramePicker()}
   // , and . step one frame in the frame picker, as in common video players

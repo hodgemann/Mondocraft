@@ -563,15 +563,33 @@ test('faveTip names the mark the star adds or removes, and leaves it out when th
   assert.equal(C.faveTip(true, '_fav'), 'Fave. Click to remove _fav from the file name.');
   assert.equal(C.faveTip(true, ''), 'Fave. Click to unmark it.');
 });
-test('batchHTML gives image tiles a fave star, filled for faves, and videos none', () => {
-  const b = { id: 'b', model: 'm', prompt: 'p', jobs: [{ id: 'j', status: 'done', files: ['/x/a.png', '/x/b +++.png', '/x/c.mp4', '/x/d.png'],
-    faves: {'/x/b +++.png': ' +++', '/x/d.png': ''} }] };
+test('batchHTML gives image and video tiles a fave star, filled for faves', () => {
+  const b = { id: 'b', model: 'm', prompt: 'p', jobs: [{ id: 'j', status: 'done', files: ['/x/a.png', '/x/b +++.png', '/x/c.mp4', '/x/d.png', '/x/e +++.webm'],
+    faves: {'/x/b +++.png': ' +++', '/x/d.png': '', '/x/e +++.webm': ' +++'} }] };
   const html = C.batchHTML({}, b, '', null, '_new');
-  assert.equal((html.match(/data-fave=/g) || []).length, 3);
+  assert.equal((html.match(/data-fave=/g) || []).length, 5);
+  assert.match(html, /<div class="tile vid"><video [^>]*><\/video><button class="act fave" data-fave="%2Fx%2Fc.mp4" aria-label="[^"]*" aria-pressed="false" data-tooltip="Mark as a fave: adds _new to the file name">☆/);
+  assert.match(html, /<div class="tile vid"><video [^>]*><\/video><button class="act fave on" data-fave="%2Fx%2Fe%20%2B%2B%2B.webm" aria-label="[^"]*" aria-pressed="true"[^>]*>★/);
   assert.match(html, /class="act fave on" data-fave="%2Fx%2Fb%20%2B%2B%2B.png" aria-label="[^"]*" aria-pressed="true" data-tooltip="Fave. Click to remove \+\+\+ from the file name.">★/);
   assert.match(html, /class="act fave on" data-fave="%2Fx%2Fd.png" aria-label="[^"]*" aria-pressed="true" data-tooltip="Fave. Click to unmark it.">★/);
   assert.match(html, /class="act fave" data-fave="%2Fx%2Fa.png" aria-label="[^"]*" aria-pressed="false" data-tooltip="Mark as a fave: adds _new to the file name">☆/);
   assert.match(C.batchHTML({}, b, '', null, ''), /data-fave="%2Fx%2Fa.png" aria-label="[^"]*" aria-pressed="false" data-tooltip="Mark as a fave">☆/);
+});
+test('resultJob finds the job that holds an output', () => {
+  const j2 = {id: 'j2', files: ['/x/v.mp4']}, bs = [{jobs: [{id: 'j1', files: ['/x/a.png']}]}, {jobs: [j2, {id: 'j3'}]}];
+  assert.equal(C.resultJob(bs, '/x/v.mp4'), j2);
+  assert.equal(C.resultJob(bs, '/x/none.png'), null);
+  assert.equal(C.resultJob(undefined, '/x/a.png'), null);
+});
+test('renamedVideoBox follows a fave rename in a single video box or a JSON list, and leaves other text as it is', () => {
+  assert.equal(C.renamedVideoBox('/x/c.mp4', true, '/x/c.mp4', '/x/c +++.mp4'), '/x/c +++.mp4');
+  assert.equal(C.renamedVideoBox('https://h/v.mp4', true, '/x/c.mp4', '/x/c +++.mp4'), 'https://h/v.mp4');
+  assert.equal(C.renamedVideoBox('["https://h/v.mp4","C:\\\\o\\\\c.mp4"]', false, 'C:\\o\\c.mp4', 'C:\\o\\c +++.mp4'),
+    JSON.stringify(['https://h/v.mp4', 'C:\\o\\c +++.mp4']));
+  const other = '[ "https://h/v.mp4" ]';
+  assert.equal(C.renamedVideoBox(other, false, '/x/c.mp4', '/x/c +++.mp4'), other);
+  assert.equal(C.renamedVideoBox('not json /x/c.mp4', false, '/x/c.mp4', '/x/c +++.mp4'), 'not json /x/c.mp4');
+  assert.equal(C.renamedVideoBox('', false, '/x/c.mp4', '/x/c +++.mp4'), '');
 });
 test('exportDropFile names the .txt only after one of the dragged batch\'s own outputs', () => {
   const batches = [{id: 'a', jobs: [{files: ['a1.png']}, {files: ['a2.png']}]}, {id: 'b', jobs: [{files: ['b1.png']}]}];

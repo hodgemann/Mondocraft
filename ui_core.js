@@ -223,6 +223,25 @@ const faveTip = (fave, mark) => {
   if (fave) return m ? t('Fave. Click to remove {mark} from the file name.', {mark: m}) : t('Fave. Click to unmark it.');
   return m ? t('Mark as a fave: adds {mark} to the file name', {mark: m}) : t('Mark as a fave');
 };
+/** The job that holds output f in batches, or null. */
+const resultJob = (batches, f) => {
+  for (const b of batches || []) for (const j of b.jobs || []) if ((j.files || []).includes(f)) return j;
+  return null;
+};
+/** The ☆/★ fave star on a result tile (image or video) of job x. faveMark: the mark Options sets for new faves. */
+const faveButton = (x, f, faveMark) => {
+  const fv = isFave(x, f), tip = esc(faveTip(fv, fv ? x.faves[f] : faveMark));
+  return `<button class="act fave${fv ? ' on' : ''}" data-fave="${encodeURIComponent(f)}" aria-label="${tip}" aria-pressed="${fv}" data-tooltip="${tip}">${fv ? '★' : '☆'}</button>`;
+};
+/** A video reference box's value with result path `old` renamed to `neu` (a fave mark renames the file):
+ *  single: the box holds one path or URL; else a JSON list. A list that does not parse is left as it is. */
+function renamedVideoBox(value, single, old, neu) {
+  if (single) return value.trim() === old ? neu : value;
+  let list;
+  try { list = value.trim() ? JSON.parse(value) : []; } catch { return value; }
+  if (!Array.isArray(list) || !list.includes(old)) return value;
+  return JSON.stringify(list.map(v => v === old ? neu : v));
+}
 const isVideoInputFile = f => f.type.startsWith('video/') || /\.(mp4|mov|webm|m4v|avi|mkv|wmv|mpeg|mpg)$/i.test(f.name);
 const isImageFile = f => f.type.startsWith('image/');
 
@@ -1169,8 +1188,8 @@ function batchHTML(models, b, when, saved, faveMark = ' +++', now = Date.now() /
       ? `<div class="tile model"><button class="model-open offline-ok" data-model-result="${encodeURIComponent(f)}" draggable="true" data-tooltip="${esc(t('Open in 3D viewer'))}"><svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m32 5 24 14v27L32 60 8 46V19L32 5 32 32 8 19m24 13 24-13M32 32v28"/></svg><span>${esc(f.split(/[\\/]/).pop())}</span></button><div class="acts"><a class="act offline-ok" href="${fileURL(f)}" download>${esc(t('Download'))}</a>${copyBtn}</div></div>`
       : (batchKind(models, b) === '3d' && !isVidFile(f) && !isResultImage(f) || /\.zip$/i.test(f)) ? `<div class="tile"><a class="offline-ok" href="${fileURL(f)}" download>${esc(f.split(/[\\/]/).pop())}</a></div>`
       : isVidFile(f)
-      ? `<div class="tile vid"><video src="${fileURL(f)}" data-result="${encodeURIComponent(f)}" draggable="true" controls preload="metadata" playsinline loop data-tooltip="${esc(t('Drag to an image reference slot for this frame, or to reference videos for the hosted video URL'))}" onloadedmetadata="this.parentNode.style.setProperty('--a',this.videoWidth/this.videoHeight)"></video><div class="acts"><button class="act" data-frame="1" data-tooltip="${esc(t('Use the frame you are paused on as a reference image. Scrub to the end to continue the shot from its last frame.'))}">${esc(t('⧉ Frame'))}</button>${copyBtn}</div></div>`
-      : `<div class="tile"><img onload="this.parentNode.style.setProperty('--a',this.naturalWidth/this.naturalHeight)" loading="lazy" decoding="async" src="${fileURL(f)}" data-full="${encodeURIComponent(f)}" data-tooltip="${esc(t('Drag to a reference slot or click to view full size'))}" draggable="true">${(fv => `<button class="act fave${fv?' on':''}" data-fave="${encodeURIComponent(f)}" aria-label="${esc(faveTip(fv, fv ? x.faves[f] : faveMark))}" aria-pressed="${fv}" data-tooltip="${esc(faveTip(fv, fv ? x.faves[f] : faveMark))}">${fv?'★':'☆'}</button>`)(isFave(x, f))}<div class="acts"><button class="act" data-useref="${encodeURIComponent(f)}" data-tooltip="${esc(t('Use as reference image'))}">${esc(t('⧉ Ref'))}</button>${copyBtn}</div></div>`);
+      ? `<div class="tile vid"><video src="${fileURL(f)}" data-result="${encodeURIComponent(f)}" draggable="true" controls preload="metadata" playsinline loop data-tooltip="${esc(t('Drag to an image reference slot for this frame, or to reference videos for the hosted video URL'))}" onloadedmetadata="this.parentNode.style.setProperty('--a',this.videoWidth/this.videoHeight)"></video>${faveButton(x, f, faveMark)}<div class="acts"><button class="act" data-frame="1" data-tooltip="${esc(t('Use the frame you are paused on as a reference image. Scrub to the end to continue the shot from its last frame.'))}">${esc(t('⧉ Frame'))}</button>${copyBtn}</div></div>`
+      : `<div class="tile"><img onload="this.parentNode.style.setProperty('--a',this.naturalWidth/this.naturalHeight)" loading="lazy" decoding="async" src="${fileURL(f)}" data-full="${encodeURIComponent(f)}" data-tooltip="${esc(t('Drag to a reference slot or click to view full size'))}" draggable="true">${faveButton(x, f, faveMark)}<div class="acts"><button class="act" data-useref="${encodeURIComponent(f)}" data-tooltip="${esc(t('Use as reference image'))}">${esc(t('⧉ Ref'))}</button>${copyBtn}</div></div>`);
     if (x.status === 'done' || x.status === 'saved-only') return files;
     if (x.status === 'failed') return [...files, `<div class="tile bad"><div>${esc(outboundError(x.error)||t('failed'))}</div><button data-retry="${x.id}" data-tooltip="${esc(x.resumable?t('Continue the existing WaveSpeed request'):t('Submit a new WaveSpeed request'))}">${esc(x.resumable?t('Resume'):t('Retry'))}</button><div class="acts">${copyBtn}</div></div>`];
     return [`<div class="tile"><div><div class="spin"></div>${esc(jobStatus(x.status))}${countdownHTML(x, now)}</div></div>`];
@@ -1370,7 +1389,7 @@ return deepFreeze({
   discHTML, discSyncView, modelUpdatesMsg, modelUpdatesHTML, modelUpdatesCopy, keyView, providerKeyState, providerKeysHTML, providerSavedText, connectionsHTML, advancedHTML, advancedValues, networkView, devicesHTML,
   newPrompt, maxGenerations, workspaceView, workspaceThemeOnSwitch,
   promptKind, promptsOfKind, remixable, remixStyles, remixStyle, remixMessage, remixAnchor, remixShown, savedPromptFor, undoEntry, promptsHeader, searchQuery, promptRows, promptViewerRows, transferPromptRows, transferActionText, promptFindPattern, markMatches, promptReplaceIds, replaceButtonText, promptRowStep,
-  finished, failedIds, settled, busy, resultsView, searchBatches, NO_FILTERS, promptKey, filtersWithPeek, filtersActive, filterBatches, batchQuery, filterChoices, shapeOf, resolutionOrder, filterSectionsSet, filtersHTML, searchHotKey, jobStatus, countdownText, countdownHTML, aspectNumber, tileRows, exportDropFile, isFave, faveTip, batchSettings, batchHTML, promptPopoverPlace, defaultsFromForm, draftValues,
+  finished, failedIds, settled, busy, resultsView, searchBatches, NO_FILTERS, promptKey, filtersWithPeek, filtersActive, filterBatches, batchQuery, filterChoices, shapeOf, resolutionOrder, filterSectionsSet, filtersHTML, searchHotKey, jobStatus, countdownText, countdownHTML, aspectNumber, tileRows, exportDropFile, isFave, faveTip, resultJob, faveButton, renamedVideoBox, batchSettings, batchHTML, promptPopoverPlace, defaultsFromForm, draftValues,
   viewerIndex, viewerReturnScroll, viewerZoom, viewerPan, viewerWheel,
   DEV_PRIVATE, devCssPath, devPage, debugInfoText,
 });

@@ -1,6 +1,6 @@
-# Windows PowerShell 5.1: .\start.ps1 [-Port 9000] [-TimeoutSeconds 30]
+# Windows PowerShell 5.1: .\start.ps1 [-Port 9000]
 [CmdletBinding()]
-param([int]$Port = 0, [ValidateRange(1,120)][int]$TimeoutSeconds = 30)
+param([int]$Port = 0)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'tools\windows_launcher.ps1')
 $recordFile = Join-Path $PSScriptRoot 'mondocraft.pid'
@@ -8,24 +8,20 @@ $record = $null
 $launched = $false
 $launchRecords = @()
 try {
-    if (!$PSBoundParameters.ContainsKey('Port')) {
-        if ($env:PORT) { $Port = [int]$env:PORT }
-        else {
-            $Port = 8765
-            $configFile = Join-Path $PSScriptRoot 'config.json'
-            if (Test-Path -LiteralPath $configFile) {
-                $config = Get-Content -LiteralPath $configFile -Raw -Encoding UTF8 | ConvertFrom-Json
-                if ($null -ne $config.listen_port) { $Port = [int]$config.listen_port }
-            }
-        }
-    }
+    if (!$PSBoundParameters.ContainsKey('Port')) { $Port = Get-MondocraftPort $PSScriptRoot }
     if ($Port -lt 1 -or $Port -gt 65535) { throw 'Port must be between 1 and 65535.' }
     $record = Read-MondocraftRecord $recordFile
-    if (Test-MondocraftOwner $record $PSScriptRoot) {
-        if (!(Wait-MondocraftReady $record $PSScriptRoot $TimeoutSeconds)) { throw 'The recorded server is running but did not become ready.' }
-        Write-Host "Mondocraft is already running (pid $($record.pid))."
-        Write-Host "Open: http://127.0.0.1:$($record.port)"
-        if ($record.port -ne $Port) { Write-Host "Stop it before starting on port $Port." }
+    if (!(Test-MondocraftOwner $record $PSScriptRoot)) {
+        # A server of this folder already listening without a record (one an earlier start lost) is adopted, not started twice
+        $record = Find-MondocraftListening $Port $PSScriptRoot
+    }
+    if ($record) {
+        $ready = Wait-MondocraftReady $record $PSScriptRoot
+        if (!$ready) { throw 'The recorded server exited before it was ready.' }
+        $ready | ConvertTo-Json -Compress | Set-Content -LiteralPath $recordFile -Encoding UTF8
+        Write-Host "Mondocraft is already running (pid $($ready.pid))."
+        Write-Host "Open: http://127.0.0.1:$($ready.port)"
+        if ($ready.port -ne $Port) { Write-Host "Stop it before starting on port $Port." }
         exit 0
     }
     Remove-Item -LiteralPath $recordFile -Force -ErrorAction SilentlyContinue
@@ -36,27 +32,37 @@ try {
     $arguments = @($python.Args) + @(('"' + (Join-Path $PSScriptRoot 'server.py') + '"'), '--port', "$Port")
     $process = Start-Process -FilePath $python.File -ArgumentList $arguments -WorkingDirectory $PSScriptRoot -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $PSScriptRoot 'mondocraft.log') -RedirectStandardError (Join-Path $PSScriptRoot 'mondocraft.err.log')
     $launched = $true
-    # Resolve py/venv descendants to the process that owns the listening socket.
+    # The server opens its port only after loading the history, which checks every output file: wait for as long as
+    # it runs, since it exits on a real failure. py.exe and venv redirectors start it as a descendant; the deepest
+    # process running this folder's server.py is recorded from the start, so stop.ps1 finds a server still loading,
+    # and the one that owns the listening socket replaces it.
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $ready = $false
-    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+    $said = $false
+    while ($true) {
         $candidates = @(Get-MondocraftLaunchProcesses $process.Id)
+        if (!$candidates.Count) { break }
         $listeners = @(Get-MondocraftListener $Port)
+        $server = $null
+        $listening = $false
         foreach ($candidate in $candidates) {
             $candidateRecord = New-MondocraftRecord $candidate $Port
             if (!(Test-MondocraftOwner $candidateRecord $PSScriptRoot)) { continue }
             if (!@($launchRecords | Where-Object { $_.pid -eq $candidateRecord.pid }).Count) { $launchRecords += $candidateRecord }
-            if (@($listeners | Where-Object { $_.OwningProcess -eq $candidateRecord.pid }).Count) {
-                $record = $candidateRecord
-                $record | ConvertTo-Json -Compress | Set-Content -LiteralPath $recordFile -Encoding UTF8
-                $ready = Test-MondocraftReady $record $PSScriptRoot
-                if ($ready) { break }
-            }
+            $server = $candidateRecord
+            if (@($listeners | Where-Object { $_.OwningProcess -eq $candidateRecord.pid }).Count) { $listening = $true; break }
         }
-        if ($ready -or !$candidates.Count) { break }
+        if ($server -and (!$record -or $record.pid -ne $server.pid)) {
+            $record = $server
+            $record | ConvertTo-Json -Compress | Set-Content -LiteralPath $recordFile -Encoding UTF8
+        }
+        if ($listening -and (Test-MondocraftReady $record $PSScriptRoot)) { $ready = $true; break }
+        if (!$said -and $timer.Elapsed.TotalSeconds -ge 5) {
+            Write-MondocraftLoading $(if ($record) { $record.pid } else { $process.Id }); $said = $true
+        }
         Start-Sleep -Milliseconds 300
     }
-    if (!$ready) { throw 'The server exited or did not become ready before the timeout.' }
+    if (!$ready) { throw 'The server exited before it was ready.' }
     Write-Host "Mondocraft is running (pid $($record.pid))."
     $url = "http://127.0.0.1:$Port"
     Write-Host "Open: $url"

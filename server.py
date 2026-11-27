@@ -4381,14 +4381,14 @@ def _rename_in_refurls(old: str, new: str) -> None:
 
 
 def set_fave(file: str, on: bool) -> str:
-    """Mark (or unmark) a generated image as a fave; returns its path, new when the fave mark renamed it. Its Export
-    .txt, when there is one beside it, is renamed with it."""
+    """Mark (or unmark) a generated image or video as a fave; returns its path, new when the fave mark renamed it. Its
+    Export .txt, when there is one beside it, is renamed with it."""
     if type(on) is not bool:
         raise ValueError("Fave must be on or off.")
     with _lock:
         job = next((j for j in JOBS.values() if file in j["files"]), None)
-        if not job or not safe_image_path(file) or _VIDEO_FILE.search(file):
-            raise ValueError("That file is not one of the generated images.")
+        if not job or not safe_image_path(file):
+            raise ValueError("That file is not one of the generated images or videos.")
         faves = job.setdefault("faves", {})
         if on == (file in faves):
             return file

@@ -23,8 +23,29 @@ function Get-MondocraftListener { param($Port) return [pscustomobject]@{OwningPr
 function Invoke-RestMethod { throw 'HTTP must not be reached for an unrelated listener.' }
 Assert (!(Test-MondocraftReady $record $root)) 'An unrelated HTTP service must not count as ready.'
 function Get-MondocraftListener { param($Port) return [pscustomobject]@{OwningProcess=123} }
-function Invoke-RestMethod { throw 'Mock readiness failure' }
-Assert (!(Wait-MondocraftReady $record $root 1)) 'Readiness failure must time out.'
+# No timeout: a server still loading its history is waited for, and one that exits stops the wait.
+$script:tries = 0
+function Invoke-RestMethod { $script:tries++; if ($script:tries -lt 3) { throw 'Mock: still loading' }; return @{} }
+$ready = Wait-MondocraftReady $record $root
+Assert ($ready -and $ready.pid -eq 123 -and $script:tries -eq 3) 'A slow server must be waited for until it is ready.'
+function Invoke-RestMethod { $script:fake.CommandLine = 'python C:\other\server.py --port 9000'; throw 'Mock readiness failure' }
+Assert (!(Wait-MondocraftReady $record $root)) 'A server that exits before it is ready must not count as ready.'
+$script:fake.CommandLine = 'python "C:\Mondocraft space\project\server.py" --port 9000'
+# A listening server of this folder is found by its port when the PID record was lost; another folder's is not.
+$script:fake | Add-Member NoteProperty ProcessId 123
+$found = Find-MondocraftListening 9000 $root
+Assert ($found -and $found.pid -eq 123 -and $found.port -eq 9000) 'A listening server of this folder must be found without a record.'
+$script:fake.CommandLine = 'python C:\other\server.py --port 9000'
+Assert (!(Find-MondocraftListening 9000 $root)) 'Another folder''s server must not be found.'
+$script:fake.CommandLine = 'python "C:\Mondocraft space\project\server.py" --port 9000'
+$script:fake.PSObject.Properties.Remove('ProcessId')
+# The port: PORT first, then Options (config.json), then 8765.
+$savedPort = $env:PORT
+$env:PORT = '9100'
+Assert ((Get-MondocraftPort 'C:\nonexistent mock root') -eq 9100) 'PORT must win.'
+Remove-Item Env:\PORT
+Assert ((Get-MondocraftPort 'C:\nonexistent mock root') -eq 8765) 'Without PORT or config.json the port must be 8765.'
+if ($null -ne $savedPort) { $env:PORT = $savedPort }
 function Invoke-RestMethod { return @{} }
 Assert (Test-MondocraftReady $record $root) 'Owned listener and successful HTTP must be ready.'
 # Stop uses a process handle and checks its start time before invoking Kill.

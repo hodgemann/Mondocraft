@@ -55,14 +55,41 @@ function Test-MondocraftReady($Record, [string]$Root) {
         return (Test-MondocraftOwner $Record $Root)
     } catch { return $false }
 }
-function Wait-MondocraftReady($Record, [string]$Root, [int]$TimeoutSeconds) {
+function Get-MondocraftPort([string]$Root) {
+    # PORT, else the port saved in Options, else 8765: the same order as start.sh and stop.sh.
+    if ($env:PORT) { return [int]$env:PORT }
+    $configFile = Join-Path $Root 'config.json'
+    if (Test-Path -LiteralPath $configFile) {
+        $config = Get-Content -LiteralPath $configFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -ne $config.listen_port) { return [int]$config.listen_port }
+    }
+    return 8765
+}
+function Find-MondocraftListening([int]$Port, [string]$Root) {
+    # The server.py of this folder listening on the port, as a record: one whose PID record was lost or names its launcher.
+    foreach ($listener in @(Get-MondocraftListener $Port)) {
+        $candidate = New-MondocraftRecord (Get-MondocraftProcess $listener.OwningProcess) $Port
+        if ($candidate -and (Test-MondocraftOwner $candidate $Root)) { return $candidate }
+    }
+    return $null
+}
+function Write-MondocraftLoading([int]$ProcessId) {
+    Write-Host "Mondocraft is loading its history (pid $ProcessId)..."
+}
+function Wait-MondocraftReady($Record, [string]$Root) {
+    # The server opens its port only after loading the history, which checks every output file, so this waits for as
+    # long as the recorded process lives: it exits on a real failure. Returns the ready server's record, which is the
+    # listening child when the record names a py.exe or venv launcher, or $null once the process has gone.
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
-        if (Test-MondocraftReady $Record $Root) { return $true }
-        if (!(Test-MondocraftOwner $Record $Root)) { return $false }
+    $said = $false
+    while ($true) {
+        if (Test-MondocraftReady $Record $Root) { return $Record }
+        $listening = Find-MondocraftListening $Record.port $Root
+        if ($listening -and (Test-MondocraftReady $listening $Root)) { return $listening }
+        if (!(Test-MondocraftOwner $Record $Root)) { return $null }
+        if (!$said -and $timer.Elapsed.TotalSeconds -ge 5) { Write-MondocraftLoading $Record.pid; $said = $true }
         Start-Sleep -Milliseconds 300
     }
-    return $false
 }
 function Show-MondocraftUpcoming([string]$Url) {
     # Read the server's existing startup check; never start another check.
@@ -85,7 +112,8 @@ function Stop-MondocraftOwned($Record, [string]$Root) {
         $recordTime = [datetime]::Parse($Record.created).ToUniversalTime()
         if ([math]::Abs($process.StartTime.ToUniversalTime().Ticks - $recordTime.Ticks) -gt 9) { return $false }
         $process.Kill()
-        $process.WaitForExit(5000) | Out-Null
+        # Kill ends it at once; waiting until it has gone means its port is free when this returns
+        $process.WaitForExit() | Out-Null
         return $process.HasExited
     } catch { return $false }
 }

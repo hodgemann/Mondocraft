@@ -44,6 +44,29 @@ assert.throws(() => findPython('/x', 'win32', () => ({status:0, stdout:'OLD'})))
         self.assertNotIn('Invoke-WebRequest', shared)
         self.assertNotIn('Stop-Process', shared)
 
+    def test_powershell_waits_for_a_loading_server(self):
+        """No start or stop timeout: the server opens its port only after loading its history, and exits on a real
+        failure. A server of this folder listening without a PID record is adopted by start and found by stop."""
+        start = (ROOT / 'start.ps1').read_text()
+        shared = (ROOT / 'tools/windows_launcher.ps1').read_text()
+        stop = (ROOT / 'stop.ps1').read_text()
+        for text in (start, shared, stop):
+            self.assertNotIn('TimeoutSeconds', text)
+        self.assertNotIn('WaitForExit(5000)', shared)
+        self.assertIn('while ($true)', start)
+        self.assertIn('Find-MondocraftListening $Port $PSScriptRoot', start)
+        self.assertIn('Find-MondocraftListening $port $PSScriptRoot', stop)
+        self.assertIn('Get-MondocraftPort $PSScriptRoot', start)
+        self.assertIn('Get-MondocraftPort $PSScriptRoot', stop)
+        # the record is written while the server loads, before its port opens
+        loop = start[start.index('while ($true)'):]
+        self.assertLess(loop.index('Set-Content -LiteralPath $recordFile'), loop.index('Test-MondocraftReady'))
+
+    def test_powershell_scripts_are_ascii(self):
+        """Windows PowerShell 5.1 reads a script without a byte order mark as ANSI."""
+        for name in ('start.ps1', 'stop.ps1', 'tools/windows_launcher.ps1', 'tools/test_windows_launcher.ps1'):
+            (ROOT / name).read_bytes().decode('ascii')
+
 
 if __name__ == '__main__':
     unittest.main()

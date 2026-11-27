@@ -4,8 +4,8 @@
 
 ## Setup on a new computer
 
-On Windows, the [1.128.0 Windows x64 installer](https://github.com/hodgemann/Mondocraft/releases/download/v1.128.0/Mondocraft-1.128.0-windows-x64-setup.exe) includes
-the runtime and dependencies. A [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.128.0/Mondocraft-1.128.0-windows-x64-setup.exe.sha256) is available. Choose its installation folder, then open
+On Windows, the [1.130.4 Windows x64 installer](https://github.com/hodgemann/Mondocraft/releases/download/v1.130.4/Mondocraft-1.130.4-windows-x64-setup.exe) includes
+the runtime and dependencies. A [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.130.4/Mondocraft-1.130.4-windows-x64-setup.exe.sha256) is available. Choose its installation folder, then open
 **Mondocraft** from the Start menu. See [Windows installer](windows-installer.md)
 for compatibility, uninstall behavior and the local build recipe.
 
@@ -27,7 +27,8 @@ For a source installation:
      Use `.\start.ps1 -Port 9000` for an explicit port, or `$env:PORT = "9000"`; otherwise it uses the port saved in Options.
      If your execution policy blocks local scripts, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\start.ps1`
      (and the same command with `stop.ps1` to stop); this changes policy only for that process.
-     Startup waits up to 30 seconds; `-TimeoutSeconds 60` allows longer. Logs go to `mondocraft.log` and `mondocraft.err.log`. Use the PowerShell start/stop pair together.
+     Startup waits while the server loads its history, which takes longer with many results; it reports a failure only
+     when the server exits. Logs go to `mondocraft.log` and `mondocraft.err.log`. Use the PowerShell start/stop pair together.
 
 3. Open the ⚙ Options panel and paste your key for each provider you use under **API keys**, then press Save.
    Set your download folder there too, by typing it or pressing **Browse** to pick it in your system's folder dialog (on Linux this needs `zenity` or `kdialog`); it saves when you leave the field, press Enter or pick a folder. Keys pasted there are encrypted with a local key file in `secrets/`, so the
