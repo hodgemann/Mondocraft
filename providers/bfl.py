@@ -68,7 +68,7 @@ def _model(label: str, endpoint: str, released: str, *, size: str, pricing: dict
            resolutions: list[str] | None = None, default_resolution: str | None = None, default_aspect: str = "1:1",
            max_refs: int = 0, ref_style: str | None = None, formats: list[str] | None = None, seed: bool = True,
            options: list[dict] | None = None, variants: dict[str, str] | None = None, family: str | None = None,
-           edit_auto: bool = False) -> dict:
+           edit_auto: bool = False, variant_field: str | None = None) -> dict:
     resolutions = resolutions or []
     formats = FMT3 if formats is None else formats
     m = dict(label=label, provider=KEY_NAME, kind="image", endpoint=endpoint, released=released, size=size,
@@ -81,12 +81,30 @@ def _model(label: str, endpoint: str, released: str, *, size: str, pricing: dict
         m["aspects_edit"] = ["auto"] + aspects  # auto: the output follows the first reference image
     if variants:
         m["variants"] = variants
+    if variant_field:
+        m["variant_field"] = variant_field  # the chosen variant is sent as this request field, not a different endpoint
     if family:
         m["family"] = family
     return m
 
 
 MODELS = {
+    # FLUX 3.1 Image (GA 2026-12-03): one endpoint, `mode` quality (default) or fast, priced per output megapixel
+    # tier. Fields and enums: https://docs.bfl.ml/api-reference/utility/generate-an-image-with-flux-3-1.md;
+    # list prices: https://bfl.ai/pricing (both read 2026-12-03). References are free; no seed or prompt upsampling.
+    # The launch promo (50% off to Dec 17, then 25% to Dec 31) is applied by BFL at billing, so the catalog keeps
+    # the durable list price like every other BFL model. mask and bounding_boxes have no page control and are not sent.
+    "bfl-flux31": _model(
+        "FLUX 3.1 Image", "flux-3.1-image", "2026-12-03", size="tier", aspects=FLUX3_ASPECTS,
+        resolutions=["1MP", "2MP", "4MP", "8MP", "12MP", "16MP"], default_resolution="1MP",
+        max_refs=10, ref_style="images", formats=["png", "jpeg"], seed=False, edit_auto=True,
+        variants={"quality": "flux-3.1-image", "fast": "flux-3.1-image"}, variant_field="mode",
+        pricing=dict(variants={
+            "quality": dict(per_tier={"1MP": .03, "2MP": .042, "4MP": .06, "8MP": .13, "12MP": .203, "16MP": .28}),
+            "fast": dict(per_tier={"1MP": .015, "2MP": .024, "4MP": .04, "8MP": .066, "12MP": .089, "16MP": .11})}),
+        options=[dict(key="variant", label="Mode", type="select", choices=["quality", "fast"], default="quality"),
+                 dict(key="grounding", label="Web research", type="select", choices=["off", "auto", "force"], default="off"),
+                 _safety(7)]),
     "bfl-flux3": _model(
         "FLUX 3 Image", "flux-3-image", "2026-10-01", size="tier", aspects=FLUX3_ASPECTS,
         resolutions=["768sq", "1k", "1.5k", "2k", "4k"], default_resolution="1k", max_refs=10, ref_style="images",
@@ -351,6 +369,8 @@ def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tup
     variant = _variant(m, p)
     endpoint = m["variants"][variant] if variant else m["endpoint"]
     payload: dict = {"prompt": p["prompt"].strip()}
+    if variant and m.get("variant_field"):
+        payload[m["variant_field"]] = variant
     aspect = p.get("aspect") or m["default_aspect"]
     if aspect not in m["aspects"] + m.get("aspects_edit", []):
         raise ProviderError(f"{m['label']} does not offer the {aspect} aspect ratio.")

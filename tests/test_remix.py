@@ -798,6 +798,7 @@ class BflGenerationTests(BflConnection):
         self.assertEqual(self.s.MODELS["bfl-flux2-pro"]["provider"], "bfl")
         self.assertEqual(self.s.MODELS["gpt2"]["provider"], "wavespeed")
         self.assertNotIn("bfl-flux2-pro", self.s.DEFAULT_VISIBLE_MODELS)  # new models start unchecked
+        self.assertNotIn("bfl-flux31", self.s.DEFAULT_VISIBLE_MODELS)  # opt-in: enabled under Options → Models
 
     def test_generation_goes_to_bfl_with_its_key(self):
         b = self.run_batch(seed="7")
@@ -812,7 +813,7 @@ class BflGenerationTests(BflConnection):
         self.assertIsNone(self.s.cached_url("file:" + job["files"][0]))  # 10-minute delivery URLs are not reused
 
     def test_safety_tolerance_defaults_to_each_models_least_strict_level(self):
-        expected = {"bfl-flux3": 4, "bfl-flux3-klein": 4, "bfl-flux3-video": 4, "bfl-flux2-max": 5, "bfl-flux2-pro": 5,
+        expected = {"bfl-flux31": 7, "bfl-flux3": 4, "bfl-flux3-klein": 4, "bfl-flux3-video": 4, "bfl-flux2-max": 5, "bfl-flux2-pro": 5,
                     "bfl-flux2-flex": 5, "bfl-flux2-klein": 5, "bfl-kontext-max": 6, "bfl-kontext-pro": 6,
                     "bfl-flux11-ultra": 6, "bfl-flux11-pro": 6}
         found = {k: o for k, m in self.s.MODELS.items() if m["provider"] == "bfl"
@@ -823,6 +824,30 @@ class BflGenerationTests(BflConnection):
         b = self.run_batch(options={"safety_tolerance": 1})
         self.assertEqual(self.s.JOBS[b["jobs"][0]]["status"], "done")
         self.assertEqual(MOCK["submits"][0][1]["safety_tolerance"], 1)
+
+    def test_flux31_sends_mode_tier_and_least_strict_safety(self):
+        b = self.run_batch(model="bfl-flux31", resolution="2MP", aspect="3:2", format="png",
+                           options={"variant": "fast", "grounding": "auto"})
+        self.assertEqual(self.s.JOBS[b["jobs"][0]]["status"], "done", self.s.JOBS[b["jobs"][0]]["error"])
+        path, payload = MOCK["submits"][0]
+        self.assertEqual(path, "/v1/flux-3.1-image")
+        self.assertEqual((payload["mode"], payload["resolution"], payload["aspect_ratio"], payload["output_format"]),
+                         ("fast", "2MP", "3:2", "png"))
+        self.assertEqual(payload["safety_tolerance"], 7)
+        self.assertEqual(payload["grounding"], "auto")
+        self.assertNotIn("seed", payload)
+        self.assertNotIn("width", payload)
+
+    def test_flux31_defaults_to_quality_png_and_references_are_free(self):
+        b = self.run_batch(model="bfl-flux31", refs=[{"slot": 0, "url": "https://example.com/a.png"}])
+        self.assertEqual(self.s.JOBS[b["jobs"][0]]["status"], "done", self.s.JOBS[b["jobs"][0]]["error"])
+        path, payload = MOCK["submits"][0]
+        self.assertEqual(path, "/v1/flux-3.1-image")
+        self.assertEqual((payload["mode"], payload["resolution"], payload["output_format"]), ("quality", "1MP", "png"))
+        self.assertEqual(payload["images"], ["https://example.com/a.png"])
+        self.assertEqual(payload["safety_tolerance"], 7)
+        self.assertNotIn("grounding", payload)  # off is the API default: not sent unless chosen
+        self.assertEqual(self.s.estimate_cost("bfl-flux31", "16MP", {}, 10, 1)["total_list_usd"], 0.28)
 
     def test_local_reference_is_sent_as_data_and_not_saved_in_history(self):
         data = "data:image/png;base64," + base64.b64encode(PNG).decode()
@@ -863,6 +888,10 @@ class BflGenerationTests(BflConnection):
         self.assertEqual(cost("bfl-flux2-pro", "4MP", 2), 0.03 + 3 * 0.015 + 2 * 0.015)
         self.assertEqual(cost("bfl-flux2-klein", "1MP", variant="4B"), 0.014)
         self.assertEqual(cost("bfl-flux3", "4k"), 0.607)
+        self.assertEqual(cost("bfl-flux31", "1MP"), 0.03)
+        self.assertEqual(cost("bfl-flux31", "16MP", 10), 0.28)  # references are free
+        self.assertEqual(cost("bfl-flux31", "4MP", variant="fast"), 0.04)
+        self.assertEqual(cost("bfl-flux31", "16MP", variant="fast"), 0.11)
         self.assertEqual(cost("bfl-kontext-pro", None, 1), 0.04)
         self.assertEqual(MOCK["quotes"], [])  # no WaveSpeed quote
 
