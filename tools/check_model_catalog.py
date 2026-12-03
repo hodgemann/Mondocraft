@@ -42,8 +42,9 @@ def cases(model):
     else:
         if not model.get("needs_image"):
             yield "text", [], None
-        if model.get("edit"):
-            yield "edit", ["https://example.com/reference.png"], None
+        if model.get("edit") and model.get("max_refs", 1):
+            n_refs = max(1, model.get("min_refs", 0))
+            yield "edit", ["https://example.com/reference.png"] * n_refs, None
 
 
 def main():

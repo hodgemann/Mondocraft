@@ -18,12 +18,13 @@ class MeshyTests(unittest.TestCase):
     def params(self, key='meshy-t2.5-text-to-3d', **extra):
         return {'model': key, 'prompt': 'A wooden chair', 'count': 1, 'refs': [], 'options': {}, **extra}
 
-    def test_all_six_schemas_and_reference_modes(self):
+    def test_all_ws_3d_schemas_and_reference_modes(self):
         keys = [k for k, m in ws.MODELS.items() if m.get('kind') == '3d']
-        self.assertEqual(len(keys), 6)
+        self.assertEqual(len(keys), 12)
         for key in keys:
             m = ws.MODELS[key]
-            refs = ['https://example.com/front.png'] * (4 if m.get('priority_refs') else 1)
+            n = max(m.get('min_refs', 0), min(4 if m.get('priority_refs') else 1, m['max_refs']))
+            refs = ['https://example.com/front.png'] * n
             p = self.params(key, api_inputs={'model': 'https://example.com/model.glb'} if m['api_fields'] else {})
             for images in ([[], refs] if not m['needs_image'] else [refs]):
                 endpoint, body = ws.build_payload(p, images, 0, ws.MODELS)
@@ -58,7 +59,7 @@ class MeshyTests(unittest.TestCase):
         self.assertEqual(len(body['images']), 4)
         self.assertFalse(body['enable_original_uv'])
         self.assertEqual(result['total_after_discount_usd'], .6)
-        for key, m in server.MODELS.items():
+        for key, m in ws.MODELS.items():
             if m.get('kind') == '3d':
                 params, refs = server._discount_quote_params(key, m)
                 endpoint, payload = server.build_payload(params, refs, 0)

@@ -4133,6 +4133,16 @@ def saved_draft(b: dict) -> dict:
                 refs.append(up[r["slot"]])
             elif r.get("file"):
                 refs.append(r["file"])
+    m = MODELS.get(b["model"], {})
+    if refs and m.get("view_fields"):
+        # Named views keep their slot across Reopen: an empty slot stays empty instead of shifting the
+        # next view into another view's place. Empty strings render as empty slots in the page.
+        entries = p.get("refs") or []
+        if len(entries) == len(refs) and all(isinstance(r.get("slot"), int) and 0 <= r["slot"] < m["max_refs"] for r in entries):
+            aligned = [""] * m["max_refs"]
+            for r, url in zip(entries, refs):
+                aligned[r["slot"]] = url
+            refs = aligned
     d = dict(model=b["model"], prompt=b["prompt"], aspect=p.get("aspect"), resolution=p.get("resolution"),
              format=p.get("format"), options=p.get("options") or {}, api_inputs=p.get("api_inputs") or {}, seed=p.get("seed"),
              count=p.get("count") or 1, refs=refs)
@@ -4686,7 +4696,8 @@ def discount_sync_state() -> dict:
 
 def _discount_quote_params(model_id: str, m: dict) -> tuple[dict, list[str]]:
     """Default settings for one free price quote; image-only video models get a placeholder first frame."""
-    refs = ["https://example.com/frame.png"] if m.get("needs_image") else []
+    n_refs = max(1 if m.get("needs_image") else 0, m.get("min_refs", 0))
+    refs = ["https://example.com/frame.png"] * n_refs
     params = dict(model=model_id, prompt="Price quote", aspect=m.get("default_aspect"),
                   resolution=m.get("default_resolution"), format=m.get("default_format"),
                   duration=m.get("default_duration"), ref_mode="frames" if refs else None,

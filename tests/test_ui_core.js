@@ -94,6 +94,57 @@ test('all six Meshy endpoints have 3D controls, reference requirements and a sep
   }
 });
 
+const ws3d = (over = {}) => img({kind: '3d', no_aspect: true, aspects: ['auto'], default_aspect: 'auto',
+  resolutions: [], formats: [], options: [], api_fields: {}, seed: false, negative: false, ...over});
+
+test('the six new WaveSpeed 3D endpoints keep named views, slot order and a leading front view', () => {
+  const catalog = require('../providers/wavespeed_3d_catalog.json');
+  assert.deepEqual(Object.keys(catalog).sort(), [
+    'bytedance/seed3d-3.0/image-to-3d', 'tripo3d/v2.5/image-to-3d', 'tripo3d/v2.5/multiview-to-3d',
+    'wavespeed-ai/hunyuan-3d-v3.6/image-to-3d', 'wavespeed-ai/hunyuan-3d-v3.6/text-to-3d',
+    'wavespeed-ai/idol/image-to-3d'].sort());
+  const multi = catalog['tripo3d/v2.5/multiview-to-3d'].api_schema.api_schemas[0].request_schema.properties.images;
+  assert.equal(multi.minItems, 2); assert.equal(multi.maxItems, 4);
+
+  const url = 'https://example.com/view.png', f = form();
+  // Named views (Seed3D): a gap keeps each view in its own slot, and the front view leads.
+  const seed3d = ws3d({needs_image: true, max_refs: 6, mesh_schema: {front_image: {type: 'string'}},
+    slot_views: ['front', 'back', 'left', 'right', 'top', 'bottom'],
+    view_fields: ['front_image', 'back_image', 'left_image', 'right_image', 'top_image', 'bottom_image']});
+  const server = {models: {a: seed3d}};
+  assert.equal(C.slotLabel(seed3d, null, 0), 'Front view');
+  assert.equal(C.slotLabel(seed3d, null, 1), 'Back view');
+  assert.equal(C.slotLabel(seed3d, null, 2), 'Left view');
+  assert.equal(C.generateRequest(server, f, [{}, {}, {}, {}, {}, {}], 'auto').error, 'Add the front view in reference slot 1.');
+  const gap = [{url}, {}, {}, {}, {url}, {}];   // front + top only
+  assert.equal(C.generateRequest(server, f, gap, 'auto').error, undefined);
+  assert.deepEqual(C.generateRequest(server, f, gap, 'auto').body.refs, [{url, slot: 0}, {url, slot: 4}]);
+  assert.equal(C.panel(server, f, gap, 'auto', {reset: true}).showPrompt, false);
+
+  // Ordered multiview (Tripo): at least two views, filled in slot order without gaps.
+  const tripo = ws3d({needs_image: true, max_refs: 4, min_refs: 2, ordered_views: true, mesh_schema: {images: {type: 'array'}},
+    slot_views: ['front', 'left', 'back', 'right']});
+  const ts = {models: {a: tripo}};
+  assert.equal(C.slotLabel(tripo, null, 1), 'Left view');
+  assert.equal(C.generateRequest(ts, f, [{url}, {}, {}, {}], 'auto').error, 'Add at least 2 views.');
+  assert.equal(C.generateRequest(ts, f, [{url}, {}, {url}, {}], 'auto').error, 'Fill the views in slot order, without gaps.');
+  assert.equal(C.generateRequest(ts, f, [{url}, {url}, {}, {}], 'auto').error, undefined);
+
+  // Text-to-3d (Hunyuan): a prompt, no reference slots.
+  const t23d = ws3d({needs_image: false, max_refs: 0, mesh_schema: {prompt: {type: 'string'}}});
+  const tserver = {models: {a: t23d}};
+  const tv = C.panel(tserver, f, [], 'auto', {reset: true});
+  assert.equal(tv.showPrompt, true); assert.equal(tv.hideRefs, true);
+  assert.equal(C.generateRequest(tserver, f, [], 'auto').body.prompt, 'p');
+
+  // Single-image models (Tripo image-to-3d, Idol): a source image, no named views.
+  const single = ws3d({needs_image: true, max_refs: 1, mesh_schema: {image: {type: 'string'}}});
+  const ss = {models: {a: single}};
+  assert.equal(C.slotLabel(single, null, 0), 'Source image');
+  assert.ok(C.generateRequest(ss, f, [{}], 'auto').error);
+  assert.equal(C.generateRequest(ss, f, [{url}], 'auto').error, undefined);
+});
+
 test('3D results filter separately and companion files stay out of the image tiles', () => {
   const b = {id: 'mesh', model: 'gone', kind: '3d', created: 1, prompt: 'A wooden chair', jobs: [{id: 'j', status: 'done', files: ['/x/model.glb', '/x/model.stl', '/x/model.bin', '/x/depth.png']}]};
   assert.equal(C.filterBatches([{...b, kind: undefined}], {type: '3d'}, {}).length, 1);
@@ -1062,11 +1113,37 @@ test('viewer panning stops at the image edges', () => {
   assert.deepEqual(C.viewerPan({x: 10, y: -20}, size, 2, view), {x: 10, y: -20});
 });
 
+test('viewer arrow keys pan a zoomed image an eighth of the screen per press', () => {
+  const view = {w: 1280, h: 720};
+  assert.deepEqual(C.viewerArrowPan({x: 10, y: 0}, 1, view), {x: 10, y: 90});    // Up: the image moves down
+  assert.deepEqual(C.viewerArrowPan({x: 10, y: 0}, -1, view), {x: 10, y: -90});  // Down: the image moves up
+  assert.deepEqual(C.viewerArrowPan({x: 10, y: -200}, -1, view), {x: 10, y: -290});
+  assert.deepEqual(C.viewerPan(C.viewerArrowPan({x: 10, y: 0}, -1, view), {w: 800, h: 600}, 2, view), {x: 10, y: -90});
+});
+
 test('viewer wheel adds deltas up to one notch per step', () => {
   assert.deepEqual(C.viewerWheel(0, 100, 0), {step: 1, acc: 0});
   assert.deepEqual(C.viewerWheel(0, -3, 1), {step: -1, acc: 0});
   assert.deepEqual(C.viewerWheel(0, 10, 0), {step: 0, acc: 10});
   assert.deepEqual(C.viewerWheel(30, 10, 0), {step: 1, acc: 0});
+});
+
+test('Home and End jump the results pane to its top or bottom', () => {
+  assert.equal(C.homeEndScroll('Home', 4000, 800), 0);
+  assert.equal(C.homeEndScroll('End', 4000, 800), 3200);
+  assert.equal(C.homeEndScroll('End', 800, 800), 0);      // the content fills the pane exactly
+  assert.equal(C.homeEndScroll('End', 700, 800), 0);      // shorter than the pane: there is no bottom to reach
+  assert.equal(C.homeEndScroll('ArrowUp', 4000, 800), null);
+  assert.equal(C.homeEndScroll('a', 4000, 800), null);
+});
+
+test('PageUp and PageDown turn the results page only where a page follows', () => {
+  assert.equal(C.pageKeyStep('PageUp', true, true), -1);
+  assert.equal(C.pageKeyStep('PageDown', true, true), 1);
+  assert.equal(C.pageKeyStep('PageUp', false, true), null);   // newest page: no newer one
+  assert.equal(C.pageKeyStep('PageDown', true, false), null); // last page: no older one
+  assert.equal(C.pageKeyStep('PageDown', false, false), null); // every result fits on one page
+  assert.equal(C.pageKeyStep('Home', true, true), null);
 });
 
 test('searchBatches keeps batches whose prompt holds every word', () => {

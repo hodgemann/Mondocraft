@@ -233,11 +233,14 @@ def call_tool(name: str, a: dict):
         if name == "mondocraft_get_batch":
             return _batch_view(b)
         d = wc.draft_of(b)
+        # MCP references are positional (no slots): drop the empty placeholders a named-view draft keeps
+        # for the page, so the remaining views fill from the front.
+        refs = [r for r in d.get("refs") or [] if r]
         if name == "mondocraft_get_draft":
-            return d
+            return {**d, "refs": refs}
         base = dict(model=d["model"], prompt=d["prompt"], aspect=d.get("aspect"), resolution=d.get("resolution"),
                     format=d.get("format"), options=d.get("options") or {}, seed=d.get("seed"), count=d.get("count") or 1,
-                    reference_images=list(d.get("refs") or []), duration=d.get("duration"), ref_mode=d.get("ref_mode"))
+                    reference_images=refs, duration=d.get("duration"), ref_mode=d.get("ref_mode"))
         base.update(a.get("overrides") or {})
         base["reference_images"] = list(base.get("reference_images") or []) + list(a.get("add_reference_images") or [])
         if a.get("use_result_as_reference"):

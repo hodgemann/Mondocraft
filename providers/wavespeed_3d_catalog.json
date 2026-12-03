@@ -1,0 +1,719 @@
+{
+  "tripo3d/v2.5/multiview-to-3d": {
+    "model_id": "tripo3d/v2.5/multiview-to-3d",
+    "name": "tripo3d/v2.5/multiview-to-3d",
+    "base_price": 0.324,
+    "description": "Tripo3D v2.5 Multiview-to-3D turns 2 to 4 views of one object into a 3D model with Tripo's v2.5 model (up to 500,000 faces), with optional textures and PBR materials. Ready-to-use REST inference API, best performance, no coldstarts, affordable pricing.",
+    "type": "image-to-3d",
+    "sort_order": 100,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/tripo3d/v2.5/multiview-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "auto_size": {
+                "default": false,
+                "description": "Scale the model to real-world size in meters. Needs a textured model.",
+                "type": "boolean"
+              },
+              "delight": {
+                "default": true,
+                "description": "Remove the lighting baked into the source before texturing (texture model v3.5-20260815 only).",
+                "type": "boolean"
+              },
+              "enable_image_autofix": {
+                "default": false,
+                "description": "Improve a low-quality source image before generation. Takes longer.",
+                "type": "boolean"
+              },
+              "export_uv": {
+                "default": true,
+                "description": "Unwrap UVs during generation. Turn off for faster generation and a smaller file.",
+                "type": "boolean"
+              },
+              "face_limit": {
+                "description": "Maximum number of faces. Omit for adaptive. Up to 500,000 (150,000 with quad; 500 to 20,000 with smart_low_poly).",
+                "maximum": 500000,
+                "minimum": 48,
+                "type": "integer"
+              },
+              "generate_parts": {
+                "default": false,
+                "description": "Generate the model as separate editable parts. Parts are untextured and triangle-only.",
+                "type": "boolean"
+              },
+              "images": {
+                "description": "2 to 4 images of the same object, in the order front, left, back, right. The front view is required.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 2,
+                "type": "array",
+                "x-accept": "image/*",
+                "x-ui-component": "uploaders"
+              },
+              "model_seed": {
+                "description": "Seed for the geometry: the same seed and input give the same mesh.",
+                "type": "integer"
+              },
+              "orientation": {
+                "default": "default",
+                "description": "align_image rotates the model to the source image viewpoint (textured models only).",
+                "enum": [
+                  "default",
+                  "align_image"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "pbr": {
+                "default": true,
+                "description": "Generate PBR materials (base color, metallic, roughness, normal). Turning it on also turns on texture.",
+                "type": "boolean"
+              },
+              "quad": {
+                "default": false,
+                "description": "Output a quad mesh (FBX). Without a face_limit it targets 10,000 faces.",
+                "type": "boolean"
+              },
+              "smart_low_poly": {
+                "default": false,
+                "description": "Generate a low-poly mesh with hand-crafted style topology. Best for simple objects.",
+                "type": "boolean"
+              },
+              "texture": {
+                "default": true,
+                "description": "Generate texture maps. Turn off (with pbr) for an untextured model at a lower price.",
+                "type": "boolean"
+              },
+              "texture_alignment": {
+                "default": "original_image",
+                "description": "What the texture follows: the source image colors or the generated geometry.",
+                "enum": [
+                  "original_image",
+                  "geometry"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "texture_quality": {
+                "default": "standard",
+                "description": "Texture quality: standard, detailed (high resolution), extreme (8K) or fast (same size as standard, quicker; uses texture model v3.5-20260815).",
+                "enum": [
+                  "standard",
+                  "detailed",
+                  "extreme",
+                  "fast"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "texture_seed": {
+                "description": "Seed for the texture: keep model_seed and change texture_seed for new textures on the same mesh.",
+                "type": "integer"
+              },
+              "texture_version": {
+                "default": "v2.5-20250123",
+                "description": "Texture model. v3.5-20260815 is the newest; the fast quality and delight use it.",
+                "enum": [
+                  "v2.5-20250123",
+                  "v3.5-20260815"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              }
+            },
+            "required": [
+              "images"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "images",
+              "texture",
+              "pbr",
+              "texture_quality",
+              "texture_version",
+              "delight",
+              "quad",
+              "smart_low_poly",
+              "generate_parts",
+              "face_limit",
+              "texture_alignment",
+              "orientation",
+              "enable_image_autofix",
+              "auto_size",
+              "export_uv",
+              "model_seed",
+              "texture_seed"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "tripo3d/v2.5/image-to-3d": {
+    "model_id": "tripo3d/v2.5/image-to-3d",
+    "name": "tripo3d/v2.5/image-to-3d",
+    "base_price": 0.324,
+    "description": "Tripo3D v2.5 Image-to-3D turns a single image into a 3D model with Tripo's v2.5 model (up to 500,000 faces), with optional textures and PBR materials. Ready-to-use REST inference API, best performance, no coldstarts, affordable pricing.",
+    "type": "image-to-3d",
+    "sort_order": 100,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/tripo3d/v2.5/image-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "auto_size": {
+                "default": false,
+                "description": "Scale the model to real-world size in meters. Needs a textured model.",
+                "type": "boolean"
+              },
+              "delight": {
+                "default": true,
+                "description": "Remove the lighting baked into the source before texturing (texture model v3.5-20260815 only).",
+                "type": "boolean"
+              },
+              "enable_image_autofix": {
+                "default": false,
+                "description": "Improve a low-quality source image before generation. Takes longer.",
+                "type": "boolean"
+              },
+              "export_uv": {
+                "default": true,
+                "description": "Unwrap UVs during generation. Turn off for faster generation and a smaller file.",
+                "type": "boolean"
+              },
+              "face_limit": {
+                "description": "Maximum number of faces. Omit for adaptive. Up to 500,000 (150,000 with quad; 500 to 20,000 with smart_low_poly).",
+                "maximum": 500000,
+                "minimum": 48,
+                "type": "integer"
+              },
+              "generate_parts": {
+                "default": false,
+                "description": "Generate the model as separate editable parts. Parts are untextured and triangle-only.",
+                "type": "boolean"
+              },
+              "image": {
+                "description": "Image of the object (PNG, JPEG or WebP, up to 20 MB). A clean background and little occlusion work best.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "model_seed": {
+                "description": "Seed for the geometry: the same seed and input give the same mesh.",
+                "type": "integer"
+              },
+              "orientation": {
+                "default": "default",
+                "description": "align_image rotates the model to the source image viewpoint (textured models only).",
+                "enum": [
+                  "default",
+                  "align_image"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "pbr": {
+                "default": true,
+                "description": "Generate PBR materials (base color, metallic, roughness, normal). Turning it on also turns on texture.",
+                "type": "boolean"
+              },
+              "quad": {
+                "default": false,
+                "description": "Output a quad mesh (FBX). Without a face_limit it targets 10,000 faces.",
+                "type": "boolean"
+              },
+              "smart_low_poly": {
+                "default": false,
+                "description": "Generate a low-poly mesh with hand-crafted style topology. Best for simple objects.",
+                "type": "boolean"
+              },
+              "texture": {
+                "default": true,
+                "description": "Generate texture maps. Turn off (with pbr) for an untextured model at a lower price.",
+                "type": "boolean"
+              },
+              "texture_alignment": {
+                "default": "original_image",
+                "description": "What the texture follows: the source image colors or the generated geometry.",
+                "enum": [
+                  "original_image",
+                  "geometry"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "texture_quality": {
+                "default": "standard",
+                "description": "Texture quality: standard, detailed (high resolution), extreme (8K) or fast (same size as standard, quicker; uses texture model v3.5-20260815).",
+                "enum": [
+                  "standard",
+                  "detailed",
+                  "extreme",
+                  "fast"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "texture_seed": {
+                "description": "Seed for the texture: keep model_seed and change texture_seed for new textures on the same mesh.",
+                "type": "integer"
+              },
+              "texture_version": {
+                "default": "v2.5-20250123",
+                "description": "Texture model. v3.5-20260815 is the newest; the fast quality and delight use it.",
+                "enum": [
+                  "v2.5-20250123",
+                  "v3.5-20260815"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "image",
+              "texture",
+              "pbr",
+              "texture_quality",
+              "texture_version",
+              "delight",
+              "quad",
+              "smart_low_poly",
+              "generate_parts",
+              "face_limit",
+              "texture_alignment",
+              "orientation",
+              "enable_image_autofix",
+              "auto_size",
+              "export_uv",
+              "model_seed",
+              "texture_seed"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "bytedance/seed3d-3.0/image-to-3d": {
+    "model_id": "bytedance/seed3d-3.0/image-to-3d",
+    "name": "bytedance/seed3d-3.0/image-to-3d",
+    "base_price": 0.8,
+    "description": "ByteDance Seed3D 3.0 turns a front view, plus up to five more views, of an object into a textured 3D model with PBR materials, with five geometry quality levels up to about 2.5 million faces and 4K or 8K textures.",
+    "type": "image-to-3d",
+    "sort_order": 10000,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/bytedance/seed3d-3.0/image-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "back_image": {
+                "description": "Optional back view of the same object.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "bottom_image": {
+                "description": "Optional bottom view of the same object.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "file_format": {
+                "default": "glb",
+                "description": "Output format. glb and usdz are single files; obj, fbx and usd come as a zip with their textures.",
+                "enum": [
+                  "glb",
+                  "obj",
+                  "fbx",
+                  "usd",
+                  "usdz"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "front_image": {
+                "description": "Front view of the object (required).",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "geometry_quality": {
+                "default": "medium",
+                "description": "Mesh detail: low (about 300K faces), medium (500K), high (1.5M), xhigh (2M) or ultra (2.5M). Higher levels take longer and cost more.",
+                "enum": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "ultra"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "left_image": {
+                "description": "Optional left-side view of the same object.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "right_image": {
+                "description": "Optional right-side view of the same object.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "texture_resolution": {
+                "default": "4k",
+                "description": "Resolution of the PBR textures (base color, metallic and roughness).",
+                "enum": [
+                  "4k",
+                  "8k"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "top_image": {
+                "description": "Optional top view of the same object.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              }
+            },
+            "required": [
+              "front_image"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "front_image",
+              "back_image",
+              "left_image",
+              "right_image",
+              "top_image",
+              "bottom_image",
+              "geometry_quality",
+              "texture_resolution",
+              "file_format"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "wavespeed-ai/idol/image-to-3d": {
+    "model_id": "wavespeed-ai/idol/image-to-3d",
+    "name": "wavespeed-ai/idol/image-to-3d",
+    "base_price": 0.05,
+    "description": "Idol turns a single image of an object into a 3D Gaussian splat (.ply) you can orbit and view from any side.",
+    "type": "image-to-3d",
+    "sort_order": 100,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/wavespeed-ai/idol/image-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "image": {
+                "description": "Single input image URL, data URI or base64 image. Works best with one clear object.",
+                "minLength": 1,
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "num_gaussians": {
+                "default": 262144,
+                "description": "Number of 3D Gaussians in the splat. Higher values make a denser, larger file; they do not add new detail.",
+                "maximum": 1048576,
+                "minimum": 32768,
+                "type": "integer",
+                "x-ui-component": "slider"
+              },
+              "remove_background": {
+                "default": true,
+                "description": "Remove the image background before generation. Disable to use existing image alpha.",
+                "type": "boolean"
+              },
+              "seed": {
+                "description": "Random seed. Use -1 for a random seed.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "image",
+              "num_gaussians",
+              "remove_background",
+              "seed"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "wavespeed-ai/hunyuan-3d-v3.6/text-to-3d": {
+    "model_id": "wavespeed-ai/hunyuan-3d-v3.6/text-to-3d",
+    "name": "wavespeed-ai/hunyuan-3d-v3.6/text-to-3d",
+    "base_price": 3,
+    "description": "Hunyuan 3D 3.6 generates 3D models from text prompts with adjustable face counts, texture resolution and optional PBR maps. Ready-to-use REST inference API, best performance, no coldstarts, affordable pricing.",
+    "type": "text-to-3d",
+    "sort_order": 100,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/wavespeed-ai/hunyuan-3d-v3.6/text-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "enable_pbr": {
+                "default": false,
+                "description": "Whether to generate PBR maps (metalness, roughness, normal). Textured models only.",
+                "type": "boolean"
+              },
+              "face_count": {
+                "default": 2000000,
+                "description": "Target face count. Range: 1000-2000000",
+                "maximum": 2000000,
+                "minimum": 1000,
+                "type": "integer"
+              },
+              "face_strict_mode": {
+                "default": false,
+                "description": "Stay close to face_count. When off, the model may adjust the final count.",
+                "type": "boolean"
+              },
+              "generate_type": {
+                "default": "Normal",
+                "description": "Generation type. Normal: textured model. Geometry: white model without texture.",
+                "enum": [
+                  "Normal",
+                  "Geometry"
+                ],
+                "type": "string"
+              },
+              "prompt": {
+                "description": "Text description of the 3D content to generate. Supports up to 1024 UTF-8 characters.",
+                "type": "string"
+              },
+              "seamless_texture": {
+                "default": false,
+                "description": "Reduce texture seams at the cost of some fine detail. Textured models only.",
+                "type": "boolean"
+              },
+              "style": {
+                "description": "Optional art style. Follows the prompt when omitted.",
+                "enum": [
+                  "qinghuaci",
+                  "china_style",
+                  "sculpture",
+                  "cartoon",
+                  "cyberpunk"
+                ],
+                "type": "string"
+              },
+              "texture_resolution": {
+                "default": "4k",
+                "description": "Texture resolution. Textured models only.",
+                "enum": [
+                  "2k",
+                  "4k",
+                  "8k"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "prompt",
+              "style",
+              "generate_type",
+              "face_count",
+              "face_strict_mode",
+              "enable_pbr",
+              "texture_resolution",
+              "seamless_texture"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "wavespeed-ai/hunyuan-3d-v3.6/image-to-3d": {
+    "model_id": "wavespeed-ai/hunyuan-3d-v3.6/image-to-3d",
+    "name": "wavespeed-ai/hunyuan-3d-v3.6/image-to-3d",
+    "base_price": 2.1,
+    "description": "Hunyuan 3D 3.6 generates 3D models from one or more reference images with adjustable face counts, texture resolution and optional PBR maps. Ready-to-use REST inference API, best performance, no coldstarts, affordable pricing.",
+    "type": "image-to-3d",
+    "sort_order": 100,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/wavespeed-ai/hunyuan-3d-v3.6/image-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "ao_strength": {
+                "default": 0,
+                "description": "Ambient occlusion strength for multi-view textured models. Range: 0-1",
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "back_image": {
+                "description": "Optional back view image URL. Any extra view switches the task to multi-view generation.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "bake_lighting": {
+                "default": false,
+                "description": "Keep the lighting and shadows of the input image in the texture. When off, the texture is unlit albedo.",
+                "type": "boolean"
+              },
+              "bottom_image": {
+                "description": "Optional bottom view image URL. Any extra view switches the task to multi-view generation.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "enable_pbr": {
+                "default": false,
+                "description": "Whether to generate PBR maps (metalness, roughness, normal). Textured models only.",
+                "type": "boolean"
+              },
+              "face_count": {
+                "default": 2000000,
+                "description": "Target face count. Range: 1000-2000000",
+                "maximum": 2000000,
+                "minimum": 1000,
+                "type": "integer"
+              },
+              "face_strict_mode": {
+                "default": false,
+                "description": "Stay close to face_count. When off, the model may adjust the final count.",
+                "type": "boolean"
+              },
+              "generate_type": {
+                "default": "Normal",
+                "description": "Generation type. Normal: textured model. Geometry: white model without texture.",
+                "enum": [
+                  "Normal",
+                  "Geometry"
+                ],
+                "type": "string"
+              },
+              "image": {
+                "description": "The URL where the file can be downloaded from. The front view of the object.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "left_front_image": {
+                "description": "Optional left front view image URL. Any extra view switches the task to multi-view generation.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "left_image": {
+                "description": "Optional left view image URL. Any extra view switches the task to multi-view generation.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "right_front_image": {
+                "description": "Optional right front view image URL. Any extra view switches the task to multi-view generation.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "right_image": {
+                "description": "Optional right view image URL. Any extra view switches the task to multi-view generation.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "seamless_texture": {
+                "default": false,
+                "description": "Reduce texture seams at the cost of some fine detail. Textured models only.",
+                "type": "boolean"
+              },
+              "texture_resolution": {
+                "default": "4k",
+                "description": "Texture resolution. Textured models only.",
+                "enum": [
+                  "2k",
+                  "4k",
+                  "8k"
+                ],
+                "type": "string"
+              },
+              "top_image": {
+                "description": "Optional top view image URL. Any extra view switches the task to multi-view generation.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "image",
+              "back_image",
+              "left_image",
+              "right_image",
+              "top_image",
+              "bottom_image",
+              "left_front_image",
+              "right_front_image",
+              "generate_type",
+              "face_count",
+              "face_strict_mode",
+              "enable_pbr",
+              "texture_resolution",
+              "seamless_texture",
+              "bake_lighting",
+              "ao_strength"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

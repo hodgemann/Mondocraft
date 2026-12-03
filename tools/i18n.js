@@ -68,6 +68,16 @@ function keys() {
       for (const choice of prop.enum || []) if (typeof choice === 'string' && !/^\d/.test(choice)) plain.add(choice);
     }
   }
+  // The other WaveSpeed 3D schemas (_ws_3d_models): image inputs are the uploader fields, the rest are options.
+  for (const entry of Object.values(JSON.parse(read('providers/wavespeed_3d_catalog.json')))) {
+    const handled = new Set(['prompt','seed','negative_prompt','model']);
+    for (const [name, prop] of Object.entries(entry.api_schema.api_schemas[0].request_schema.properties)) {
+      if (handled.has(name) || ['uploader','uploaders'].includes(prop['x-ui-component'])) continue;
+      const label = name.replaceAll('_',' '); plain.add(label[0].toUpperCase()+label.slice(1));
+      if (prop.type !== 'boolean' && prop.description) plain.add(prop.description);
+      for (const choice of prop.enum || []) if (typeof choice === 'string' && !/^\d/.test(choice)) plain.add(choice);
+    }
+  }
   const html = read('index.html'), code = read('ui_core.js') + '\n' + html.slice(html.indexOf('<script>'));
   for (const m of code.matchAll(new RegExp(String.raw`(?<![\w.$])(?:Core\.)?t\(\s*(${LIT})`, 'g'))) plain.add(unquote(m[1]));
   for (const m of code.matchAll(new RegExp(String.raw`(?<![\w.$])(?:Core\.)?tn\([^,]+,\s*(${LIT})\s*,\s*(${LIT})`, 'g')))

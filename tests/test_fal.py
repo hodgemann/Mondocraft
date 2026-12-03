@@ -351,5 +351,173 @@ class FalTests(unittest.TestCase):
         self.assertAlmostEqual(q["total_after_discount_usd"], 0.56)
 
 
+    def test_seedream_us_payloads_match_the_published_schemas(self):
+        for key, operation, refs in (
+                ("fal-seedream5-pro-us", "text-to-image", []),
+                ("fal-seedream5-pro-us-edit", "edit", ["https://example.com/ref.png"])):
+            m = fal.MODELS[key]
+            p = dict(model=key, prompt="A ceramic bowl", options={})
+            path, body = fal.build_payload(p, refs, 0, fal.MODELS)
+            self.assertEqual(path, "bytedance/seedream/v5/pro/us/" + operation)
+            allowed = {"prompt", "image_size", "output_format", "sync_mode", "num_images", "watermark",
+                       "enable_safety_checker", "enhance_prompt_mode"} | ({"background", "image_urls"} if refs else set())
+            self.assertEqual(set(body), allowed)
+            self.assertEqual(body["output_format"], "png")
+            self.assertIs(body["sync_mode"], False)
+            self.assertEqual(body["num_images"], 1)
+            self.assertIs(body["watermark"], False)
+            self.assertIs(body["enable_safety_checker"], True)
+            self.assertEqual(body["enhance_prompt_mode"], "standard")
+            self.assertEqual(m["released"], "2026-07-08")
+            self.assertEqual(m["family"], "seedream-5-pro")
+            self.assertEqual(m["base_price"], 0.0675)
+            self.assertFalse(m["default_visible"])
+            if operation == "edit":
+                self.assertEqual(body["image_urls"], refs)
+                self.assertEqual(body["image_size"], "auto_1.5K")   # edit defaults to auto
+                self.assertEqual(body["background"], "opaque")
+            else:
+                self.assertEqual(body["image_size"], {"width": 1536, "height": 1536})   # 1:1 at 1.5k
+
+    def test_seedream_us_dimensions_stay_inside_the_price_tier(self):
+        m = fal.MODELS["fal-seedream5-pro-us"]
+        for resolution in m["resolutions"]:
+            tier = {"1k": 1024**2, "1.5k": 1536**2, "2k": 2048**2}[resolution]
+            for aspect in m["aspects"]:
+                _, body = fal.build_payload(dict(model="fal-seedream5-pro-us", prompt="A bowl",
+                                                 aspect=aspect, resolution=resolution, options={}), [], 0, fal.MODELS)
+                w, h = body["image_size"].values()
+                self.assertTrue(921600 <= w * h <= tier, (aspect, resolution, w, h))
+                self.assertTrue(w % 16 == 0 and h % 16 == 0 and min(w, h) >= 256)
+            _, body = fal.build_payload(dict(model="fal-seedream5-pro-us-edit", prompt="A bowl", aspect="auto",
+                                             resolution=resolution, options={}),
+                                        ["https://example.com/a.png"], 0, fal.MODELS)
+            self.assertEqual(body["image_size"], {"1k": "auto_1K", "1.5k": "auto_1.5K", "2k": "auto_2K"}[resolution])
+
+    def test_seedream_us_transparent_needs_one_alpha_reference_and_png(self):
+        base = dict(model="fal-seedream5-pro-us-edit", prompt="A bowl", options={"background": "transparent"})
+        with self.assertRaisesRegex(ProviderError, "PNG"):
+            fal.build_payload({**base, "format": "jpeg"}, ["https://example.com/a.png"], 0, fal.MODELS)
+        with self.assertRaisesRegex(ProviderError, "exactly one"):
+            fal.build_payload(base, ["https://example.com/a.png"] * 2, 0, fal.MODELS)
+        _, body = fal.build_payload(base, ["https://example.com/a.png"], 0, fal.MODELS)
+        self.assertEqual(body["background"], "transparent")
+
+    def test_seedream_us_rejects_invalid_inputs_before_submit(self):
+        defaults = dict(model="fal-seedream5-pro-us", prompt="A ceramic bowl")
+        for changes, refs in (
+                ({}, ["https://example.com/a.png"]),
+                ({"model": "fal-seedream5-pro-us-edit"}, []),
+                ({"model": "fal-seedream5-pro-us-edit"}, ["https://example.com/a.png"] * 11),
+                ({"resolution": "4k"}, []), ({"format": "webp"}, []), ({"prompt": ""}, []),
+                ({"options": {"watermark": "false"}}, []),
+                ({"options": {"enhance_prompt_mode": "turbo"}}, [])):
+            with self.subTest(changes=changes, refs=len(refs)), self.assertRaises(ProviderError):
+                fal.build_payload({**defaults, **changes}, refs, 0, fal.MODELS)
+
+    def test_seedream_us_live_prices_double_above_1536_and_charge_extra_refs(self):
+        rate = .0675
+        def http(method, url, **kwargs):
+            self.assertEqual(method, "GET")
+            return 200, json.dumps({"prices": [{"unit_price": rate, "unit": "units", "currency": "USD"}]}).encode()
+        for key, n_refs, resolution, expected in (
+                ("fal-seedream5-pro-us", 0, "1.5k", .0675),
+                ("fal-seedream5-pro-us", 0, "2k", .135),
+                ("fal-seedream5-pro-us-edit", 1, "1.5k", .0675),
+                ("fal-seedream5-pro-us-edit", 2, "1.5k", .072),
+                ("fal-seedream5-pro-us-edit", 10, "2k", .1755)):
+            with self.subTest(key=key, resolution=resolution, n_refs=n_refs):
+                m = fal.MODELS[key]
+                q = fal.estimate_cost(http, fal.BASE, "k", m, dict(resolution=resolution, options={}), n_refs, 2)
+                self.assertAlmostEqual(q["unit_list_usd"], expected)
+                self.assertAlmostEqual(q["total_after_discount_usd"], expected * 2)
+        rate = .05   # a live price drop updates the quote
+        q = fal.estimate_cost(http, fal.BASE, "k", fal.MODELS["fal-seedream5-pro-us"], dict(resolution="2k"), 0, 1)
+        self.assertAlmostEqual(q["unit_list_usd"], .10)
+
+    def test_hunyuan3d_maps_slots_to_named_views_and_defaults_best(self):
+        key = "fal-hunyuan3d-36"
+        m = fal.MODELS[key]
+        self.assertEqual(m["released"], "2026-11-27")
+        self.assertEqual(m["family"], "hunyuan-3d-3.6-image-to-3d")
+        front, back, top = "https://example.com/f.png", "https://example.com/b.png", "https://example.com/t.png"
+        p = dict(model=key, options={}, refs=[{"slot": 0}, {"slot": 1}, {"slot": 4}])
+        path, body = fal.build_payload(p, [front, back, top], 0, fal.MODELS)
+        self.assertEqual(path, "hunyuan-3d/v3.6/image-to-3d")
+        self.assertEqual(body["image_url"], front)
+        self.assertEqual(body["view_images"], [{"view": "back", "image_url": back}, {"view": "top", "image_url": top}])
+        self.assertEqual(body["generate_type"], "Normal")
+        self.assertEqual(body["face_count"], 2000000)
+        self.assertIs(body["enable_pbr"], True)          # free upgrade, verified against the page price
+        self.assertEqual(body["texture_resolution"], "8k")
+        self.assertEqual(body["texture_format"], "png")
+        # a gap (front + top only) keeps the top view in its own field
+        _, body = fal.build_payload(dict(model=key, options={}, refs=[{"slot": 0}, {"slot": 4}]),
+                                    [front, top], 0, fal.MODELS)
+        self.assertEqual(body["view_images"], [{"view": "top", "image_url": top}])
+        # callers without slot info fill views in order from the front
+        _, body = fal.build_payload(dict(model=key, options={}), [front, back], 0, fal.MODELS)
+        self.assertEqual(body["view_images"], [{"view": "back", "image_url": back}])
+
+    def test_hunyuan3d_requires_a_front_view_and_valid_options(self):
+        key = "fal-hunyuan3d-36"
+        with self.assertRaisesRegex(ProviderError, "front view"):
+            fal.build_payload(dict(model=key, options={}), [], 0, fal.MODELS)
+        with self.assertRaisesRegex(ProviderError, "front view"):
+            fal.build_payload(dict(model=key, options={}, refs=[{"slot": 1}]),
+                              ["https://example.com/b.png"], 0, fal.MODELS)
+        with self.assertRaises(ProviderError):
+            fal.build_payload(dict(model=key, options={}), ["https://example.com/a.png"] * 9, 0, fal.MODELS)
+        for options in ({"face_count": 2000001}, {"face_count": 999}, {"face_count": 1000.5},
+                        {"generate_type": "bad"}, {"enable_pbr": "yes"}, {"texture_resolution": "16k"},
+                        {"ao_strength": 1.5}):
+            with self.subTest(options=options), self.assertRaises(ProviderError):
+                fal.build_payload(dict(model=key, options=options), ["https://example.com/a.png"], 0, fal.MODELS)
+
+    def test_hunyuan3d_estimate_scales_the_page_rate_by_views_and_type(self):
+        rate = .02
+        def http(method, url, **kwargs):
+            self.assertEqual(method, "GET")
+            return 200, json.dumps({"prices": [{"unit_price": rate, "unit": "units", "currency": "USD"}]}).encode()
+        m = fal.MODELS["fal-hunyuan3d-36"]
+        for n_refs, options, expected in ((1, {}, 1.40), (2, {}, 2.00),
+                                          (1, {"generate_type": "Geometry"}, 0.60),
+                                          (2, {"generate_type": "Geometry"}, 0.80)):
+            with self.subTest(n_refs=n_refs, options=options):
+                q = fal.estimate_cost(http, fal.BASE, "k", m, dict(options=options), n_refs, 1)
+                self.assertAlmostEqual(q["unit_list_usd"], expected)
+        rate = .01   # a live rate drop halves the estimate
+        q = fal.estimate_cost(http, fal.BASE, "k", m, dict(options={}), 1, 1)
+        self.assertAlmostEqual(q["unit_list_usd"], 0.70)
+
+    def test_hunyuan3d_poll_keeps_the_glb_and_companion_files(self):
+        result = {"model_glb": {"url": "https://cdn/model.glb"}, "model_obj_zip": {"url": "https://cdn/model.zip"},
+                  "thumbnail": {"url": "https://cdn/thumb.png"}}
+        def http(method, url, **kwargs):
+            self.assertEqual(method, "GET")
+            return 200, json.dumps({"status": "COMPLETED"} if url.endswith("/status") else result).encode()
+        state, urls = fal.poll(http, fal.BASE, "hunyuan-3d/v3.6/image-to-3d::abc", "k")
+        self.assertEqual(state, "completed")
+        self.assertEqual(urls, ["https://cdn/model.glb", "https://cdn/model.zip", "https://cdn/thumb.png"])
+        def empty(method, url, **kwargs):
+            return 200, json.dumps({"status": "COMPLETED"} if url.endswith("/status") else {}).encode()
+        with self.assertRaisesRegex(ProviderError, "3D files"):
+            fal.poll(empty, fal.BASE, "hunyuan-3d/v3.6/image-to-3d::abc", "k")
+
+    def test_new_endpoints_reach_update_checks_and_3d_category_is_watched(self):
+        import server
+        endpoints = {fal.MODELS[k]["endpoint"] for k in ("fal-hunyuan3d-36", "fal-seedream5-pro-us", "fal-seedream5-pro-us-edit")}
+        self.assertLessEqual(endpoints, set(server.provider_price_endpoints(fal).values()))
+        category = {"hunyuan-3d/v3.6/image-to-3d": "image-to-3d",
+                    "bytedance/seedream/v5/pro/us/text-to-image": "text-to-image",
+                    "bytedance/seedream/v5/pro/us/edit": "image-to-image"}
+        def http(method, url, **kwargs):
+            self.assertEqual(method, "GET")
+            return 200, json.dumps({"models": [
+                {"endpoint_id": e, "metadata": {"display_name": e, "category": category[e],
+                                                "date": "2026-11-25T00:00:00Z"}} for e in sorted(endpoints)]}).encode()
+        self.assertEqual({m["id"] for m in fal.recent_models(http, fal.BASE, "k")}, endpoints)
+
+
 if __name__ == "__main__":
     unittest.main()

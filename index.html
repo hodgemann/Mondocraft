@@ -1625,10 +1625,11 @@ addEventListener('message',e=>{
 });
 
 // ---- result viewer ----
-// Shows one result (images and videos in the order of the results pane); arrows and the wheel step,
-// + and - zoom an image, dragging moves a zoomed one, Esc or a click closes. It opens in the bordered
-// view; its Full screen button, or a double click on the image, switches to the whole monitor. In full screen a single
-// click on the image toggles 100% (one image pixel per screen pixel) and a double click goes back to the bordered view.
+// Shows one result (images and videos in the order of the results pane); Left and Right and the wheel step,
+// Up and Down pan a zoomed image an eighth of the screen per press, + and - zoom an image, dragging moves a
+// zoomed one, Esc or a click closes. It opens in the bordered view; its Full screen button, or a double click
+// on the image, switches to the whole monitor. In full screen a single click on the image toggles 100% (one
+// image pixel per screen pixel) and a double click goes back to the bordered view.
 // Zoom and position stay as they are when stepping to the next result, so the same part of each image can be compared.
 // * (or the star in its corner) marks the result on screen as a fave, or unmarks it, in either view.
 const viewer={file:'',zoom:1,pan:{x:0,y:0},wheel:0,wheelAt:0,drag:null};
@@ -1743,14 +1744,27 @@ document.addEventListener('keydown',e=>{
 });
 document.addEventListener('keydown',e=>{
   if(!viewerOpen()||e.ctrlKey||e.metaKey||e.altKey)return;
-  const step={ArrowLeft:-1,ArrowRight:1}[e.key],zoom={'+':1,'=':1,'-':-1}[e.key];
+  const step={ArrowLeft:-1,ArrowRight:1}[e.key],zoom={'+':1,'=':1,'-':-1}[e.key],pan={ArrowUp:1,ArrowDown:-1}[e.key];
   if(step){e.preventDefault();e.stopPropagation();viewerStep(step)}
   else if(zoom){e.preventDefault();viewerZoomBy(zoom)}
+  else if(pan&&!$('lbimg').hidden&&viewer.zoom>1){e.preventDefault();e.stopPropagation();viewer.pan=Core.viewerArrowPan(viewer.pan,pan,{w:innerWidth,h:innerHeight});viewerApply()}
   else if(e.key==='*'){e.preventDefault();e.stopPropagation();viewerFave()}
 },true);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&($('backuppass').open||$('promptviewer').open||$('prompttransfer').open||$('wsimport').open))return;if(e.key==='Escape'&&folderPickerAt){folderPickerDone();return}if(e.key==='Escape'){if($('plist').style.display==='block')closePromptList();if(viewerOpen())closeViewer();$('modal').style.display='none';if(state.framePicker)closeFramePicker()}
   // , and . step one frame in the frame picker, as in common video players
   else if(state.framePicker&&(e.key===','||e.key==='.')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();stepFrame(e.key===','?-1:1)}});
+// Home and End jump the results pane (#right) to its top or bottom; PageUp and PageDown turn its pages like the
+// Newer and Older buttons. The creation panel (#left) never moves. While a field is being typed in or an overlay
+// covers the pane the keys are left to their native behavior.
+document.addEventListener('keydown',e=>{
+  if(!['Home','End','PageUp','PageDown'].includes(e.key)||e.defaultPrevented||e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
+  if(e.target.isContentEditable||e.target.closest('input,textarea,select'))return;
+  if(viewerOpen()||['modal','framepicker','folderpicker','modelupdates','discchanges','pairing'].some(id=>$(id).style.display==='flex'))return;
+  if([...document.querySelectorAll('dialog')].some(d=>d.open))return;
+  if(e.key==='Home'||e.key==='End'){e.preventDefault();const r=$('right');r.scrollTop=Core.homeEndScroll(e.key,r.scrollHeight,r.clientHeight);return}
+  const step=Core.pageKeyStep(e.key,!$('rnewer').disabled,!$('rolder').disabled);
+  if(step){e.preventDefault();goPage(state.resultsPage+step)}
+});
 
 // ---- options ----
 function openOptions(){refreshNetwork(true);$('addpromptkind').value=kindNow();$('modal').style.display='flex'}

@@ -22,7 +22,7 @@ MODEL_OVERRIDES_FILE = "models_override_fal.json"
 DEFAULT_DISCOUNTS = {}
 ADVANCED_OPTIONS = {}
 REF_FIELDS = ("image_urls", "image_url", "end_image_url", "keyframes", "video_url",
-              "reference_image_urls", "style_image_url", "subject_image_url", "mask_url")
+              "reference_image_urls", "style_image_url", "subject_image_url", "mask_url", "view_images")
 URL_TTL = None
 
 IMAGE_ASPECTS = ["21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3", "9:16", "1:2"]
@@ -266,6 +266,64 @@ def _seedream55(operation):
                 options=options, ref_tag="image {n}")
 
 
+# Seedream 5.0 Pro, US route: https://fal.ai/models/bytedance/seedream/v5/pro/us/text-to-image and /edit
+# (schemas read 2026-12-01). The variant carries the base model's release, 2026-07-08. Page price: $0.0675
+# per output up to 1536² pixels, double above; edit's first input image is free, each further one $0.0045.
+def _seedream5_pro_us(operation):
+    edit = operation == "edit"
+    endpoint = "bytedance/seedream/v5/pro/us/" + operation
+    options = [dict(key="watermark", label="Watermark", type="bool", default=False),
+               dict(key="enable_safety_checker", label="Safety checker", type="bool", default=True),
+               dict(key="enhance_prompt_mode", label="Prompt enhancement", type="select",
+                    choices=["standard", "fast"], default="standard")]
+    if edit:
+        options.append(dict(key="background", label="Background", type="select", default="opaque",
+                            choices=["opaque", "transparent"],
+                            help="Transparent needs exactly one reference image with an alpha channel, and PNG output."))
+    return dict(label="Seedream 5.0 Pro" + (" Edit" if edit else "") + " by fal",
+                provider=KEY_NAME, kind="image", released="2026-07-08", endpoint=endpoint,
+                edit_endpoint=endpoint if edit else "", image_style="seedream-us", operation=operation,
+                family="seedream-5-pro", base_price=0.0675,
+                max_refs=10 if edit else 0, needs_image=edit, default_visible=False,
+                aspects=(["auto"] if edit else []) + IMAGE_ASPECTS,
+                aspects_edit=["auto"] + IMAGE_ASPECTS, default_aspect="auto" if edit else "1:1",
+                resolutions=["1k", "1.5k", "2k"], default_resolution="1.5k",
+                formats=["png", "jpeg"], default_format="png",
+                seed=False, negative=False, sequential=False, count_per_request=1, remote_price=True,
+                options=options, ref_tag="image {n}")
+
+
+# Hunyuan 3D 3.6 image-to-3d: https://fal.ai/models/hunyuan-3d/v3.6/image-to-3d/api (schema read 2026-12-01).
+# Tencent's launch 2026-11-27. Page price: Normal $1.40 single view / $2.00 multi-view, Geometry $0.60 / $0.80;
+# the pricing API bills compute units at $0.02, so the estimate scales the page rate by the live unit price.
+_HUNYUAN_3D_VIEWS = ["back", "left", "right", "top", "bottom", "left_front", "right_front"]
+
+
+def _hunyuan3d_36():
+    options = [
+        dict(key="generate_type", label="Generate type", type="select", choices=["Normal", "Geometry"], default="Normal",
+             help="Geometry builds the untextured shape; the texture options apply to Normal only."),
+        dict(key="face_count", label="Face count", type="number", default=2000000, minimum=1000, maximum=2000000, step=1),
+        dict(key="face_strict_mode", label="Face strict mode", type="bool", default=False),
+        dict(key="enable_pbr", label="Enable pbr", type="bool", default=True),
+        dict(key="texture_resolution", label="Texture resolution", type="select", choices=["2k", "4k", "8k"], default="8k"),
+        dict(key="texture_format", label="Texture format", type="select", choices=["png", "jpeg", "jpg", "webp"], default="png"),
+        dict(key="seamless_texture", label="Seamless texture", type="bool", default=False),
+        dict(key="bake_lighting", label="Bake lighting", type="bool", default=False),
+        dict(key="ao_strength", label="Ao strength", type="number", default=0, minimum=0, maximum=1, step="any",
+             help="Ambient occlusion strength; multi-view generation only."),
+    ]
+    return dict(label="Hunyuan 3D 3.6 Image to 3D by fal", provider=KEY_NAME, kind="3d",
+                endpoint="hunyuan-3d/v3.6/image-to-3d", released="2026-11-27",
+                family="hunyuan-3d-3.6-image-to-3d", base_price=1.40,
+                max_refs=8, needs_image=True, prompt_optional=True, no_aspect=True,
+                aspects=["auto"], default_aspect="auto", resolutions=[], default_resolution=None,
+                formats=[], seed=False, negative=False, sequential=False, count_per_request=1,
+                remote_price=True, default_visible=False, options=options,
+                slot_views=["front"] + _HUNYUAN_3D_VIEWS, view_names=_HUNYUAN_3D_VIEWS, priority_refs=1,
+                ref_tag="image {n}")
+
+
 def _video(label, endpoint, released, *, h3=False, turbo=False):
     max_refs = 2 if h3 else 10
     res = ["480P", "768P", "1080P"] if h3 else ["720p", "1080p"]
@@ -397,6 +455,9 @@ MODELS = {
     "fal-seedream55": _seedream55("text-to-image"),
     "fal-seedream55-edit": _seedream55("edit"),
     "fal-seedream55-layers": _seedream55("layerize"),
+    "fal-seedream5-pro-us": _seedream5_pro_us("text-to-image"),
+    "fal-seedream5-pro-us-edit": _seedream5_pro_us("edit"),
+    "fal-hunyuan3d-36": _hunyuan3d_36(),
     **{"fal-ltx25-" + operation: _ltx_video(label, operation) for operation, label in (
         ("upscale", "LTX 2.5 Upscale"), ("hdr", "LTX 2.5 SDR to HDR"),
         ("reframe", "LTX 2.5 Reframe"), ("alpha-gen", "LTX 2.5 Alpha Gen"))},
@@ -437,6 +498,16 @@ def _dimensions(aspect: str, tier: str, max_side: int = 4096) -> dict:
     return {"width": width, "height": height}
 
 
+def _us_dimensions(aspect: str, tier: str) -> dict:
+    """Seedream Pro US bills by total pixels ($0.0675 up to 1536², double above): round down so the chosen
+    tier never crosses its price boundary, and stay inside the API's 921600–4624220 pixel area."""
+    area = {"1k": 1024**2, "1.5k": 1536**2, "2k": 2048**2}[tier]
+    a, b = (int(v) for v in aspect.split(":"))
+    width = max(256, int(math.sqrt(area * a / b) // 16) * 16)
+    height = max(256, int(math.sqrt(area * b / a) // 16) * 16)
+    return {"width": width, "height": height}
+
+
 def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
     m = models[p["model"]]
     if m.get("image_style") == "kling-long":
@@ -447,6 +518,10 @@ def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tup
         return _ltx_payload(m, p, refs)
     if m.get("image_style") == "seedream55":
         return _seedream55_payload(m, p, refs)
+    if m.get("image_style") == "seedream-us":
+        return _seedream_us_payload(m, p, refs)
+    if m.get("kind") == "3d":
+        return _hunyuan3d_payload(m, p, refs)
     if len(refs) > m["max_refs"]:
         raise ProviderError(f"{m['label']} accepts at most {m['max_refs']} images.")
     refs = [_data_uri(ref) for ref in refs]
@@ -554,6 +629,88 @@ def _seedream55_payload(m: dict, p: dict, refs: list[str]) -> tuple[str, dict]:
     return m["endpoint"], payload
 
 
+def _seedream_us_payload(m: dict, p: dict, refs: list[str]) -> tuple[str, dict]:
+    """One generation per job; sync_mode stays off so the queue returns downloadable URLs."""
+    if len(refs) > m["max_refs"] or (m["needs_image"] and not refs):
+        raise ProviderError(f"{m['label']} needs between {int(m['needs_image'])} and {m['max_refs']} images.")
+    prompt = p.get("prompt") or ""
+    if not prompt.strip():
+        raise ProviderError("Prompt is required.")
+    resolution = p.get("resolution") or m["default_resolution"]
+    aspect = p.get("aspect") or m["default_aspect"]
+    if resolution not in m["resolutions"] or aspect not in m["aspects"]:
+        raise ProviderError("Choose an aspect ratio and resolution offered by this model.")
+    fmt = p.get("format") or m["default_format"]
+    if fmt not in m["formats"]:
+        raise ProviderError("Choose a file format offered by this model.")
+    payload = dict(prompt=prompt, output_format=fmt, sync_mode=False, num_images=1)
+    for option in m["options"]:
+        value = (p.get("options") or {}).get(option["key"], option["default"])
+        if value is None:
+            value = option["default"]
+        if option["type"] == "bool" and type(value) is not bool:
+            raise ProviderError(f"{option['label']} must be true or false.")
+        if option.get("choices") and value not in option["choices"]:
+            raise ProviderError(f"Choose an offered {option['label'].lower()}.")
+        payload[option["key"]] = value
+    if payload.get("background") == "transparent":
+        if fmt != "png":
+            raise ProviderError("Transparent requires PNG output.")
+        if len(refs) != 1:
+            raise ProviderError("Transparent needs exactly one reference image with an alpha channel.")
+    payload["image_size"] = ({"1k": "auto_1K", "1.5k": "auto_1.5K", "2k": "auto_2K"}[resolution]
+                             if aspect == "auto" else _us_dimensions(aspect, resolution))
+    if refs:
+        payload["image_urls"] = [_data_uri(ref) for ref in refs]
+    return m["endpoint"], payload
+
+
+def _hunyuan3d_payload(m: dict, p: dict, refs: list[str]) -> tuple[str, dict]:
+    """Slot 1 is the front view; each further slot names one extra view. Only verified schema fields are
+    sent, before any paid submission."""
+    if not refs:
+        raise ProviderError(f"{m['label']} needs a front view in reference slot 1.")
+    if len(refs) > m["max_refs"]:
+        raise ProviderError(f"{m['label']} accepts at most {m['max_refs']} reference images.")
+    payload = {}
+    for option in m["options"]:
+        value = (p.get("options") or {}).get(option["key"], option["default"])
+        if value is None:
+            value = option["default"]
+        if option["type"] == "bool" and type(value) is not bool:
+            raise ProviderError(f"{option['label']} must be true or false.")
+        if option["type"] == "number":
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise ProviderError(f"{option['label']} must be a number.") from None
+            if not math.isfinite(number) or not option["minimum"] <= number <= option["maximum"]:
+                raise ProviderError(f"{option['label']} must be from {option['minimum']} to {option['maximum']}.")
+            if option.get("step") == 1:
+                if number != int(number):
+                    raise ProviderError(f"{option['label']} must be a whole number.")
+                value = int(number)
+            else:
+                value = number
+        if option.get("choices") and value not in option["choices"]:
+            raise ProviderError(f"Choose an offered {option['label'].lower()}.")
+        payload[option["key"]] = value
+    # Named views keep their own slot (params["refs"] carries it); callers without slot info, such as
+    # price quotes, fill the views in order from the front.
+    slots = [r.get("slot") for r in (p.get("refs") or [])]
+    if len(slots) == len(refs) and all(isinstance(s, int) and 0 <= s <= len(m["view_names"]) for s in slots):
+        views = dict(zip(slots, refs))
+    else:
+        views = dict(enumerate(refs))
+    if 0 not in views:
+        raise ProviderError(f"{m['label']} needs a front view in reference slot 1.")
+    payload["image_url"] = _data_uri(views[0])
+    extra = [{"view": m["view_names"][s - 1], "image_url": _data_uri(url)} for s, url in sorted(views.items()) if s]
+    if extra:
+        payload["view_images"] = extra
+    return m["endpoint"], payload
+
+
 def video_seconds(m: dict, p: dict) -> int:
     try:
         value = math.ceil(float(p.get("duration")))
@@ -602,7 +759,7 @@ def live_unit_price(http, base: str, key: str, endpoint: str) -> tuple[float, st
     return price, str(prices[0].get("unit") or "")
 
 
-NEW_MODEL_CATEGORIES = re.compile(r"image|video")  # Mondocraft makes images and videos; skip LLM, audio, 3D, training
+NEW_MODEL_CATEGORIES = re.compile(r"image|video|3d")  # Mondocraft makes images, videos and 3D; skip LLM, audio, training
 
 
 def recent_models(http, base: str, key: str) -> list[dict]:
@@ -633,6 +790,10 @@ def estimate_cost(http, base: str, key: str, m: dict, p: dict, n_refs: int, coun
         raise ProviderError("Pricing requires the source video duration and dimensions.")
     if m.get("image_style") == "seedream55":
         return _seedream55_estimate(http, base, key, m, p, n_refs, count)
+    if m.get("image_style") == "seedream-us":
+        return _seedream_us_estimate(http, base, key, m, p, n_refs, count)
+    if m.get("kind") == "3d":
+        return _hunyuan3d_estimate(http, base, key, m, p, n_refs, count)
     if n_refs < 0 or n_refs > m["max_refs"]:
         raise ValueError(f"{m['label']} accepts at most {m['max_refs']} images.")
     res = p.get("resolution") or m["default_resolution"]
@@ -694,6 +855,40 @@ def _seedream55_estimate(http, base, key, m, p, n_refs, count):
                 total_after_discount_usd=round(unit * count, 6), note=note)
 
 
+def _seedream_us_estimate(http, base, key, m, p, n_refs, count):
+    # Validate exactly the same settings as a generation, without uploading or submitting anything.
+    if n_refs < 0:
+        raise ValueError("Reference count must be nonnegative.")
+    _, payload = _seedream_us_payload(m, {**p, "prompt": "Price quote"}, ["https://example.com/ref.png"] * n_refs)
+    rate, billing_unit = live_unit_price(http, base, key, m["endpoint"])
+    if billing_unit != "units":
+        raise ProviderError("fal changed this model's billing unit; its price needs review.")
+    resolution = p.get("resolution") or m["default_resolution"]
+    size = payload["image_size"]
+    high = size["width"] * size["height"] > 1536**2 if isinstance(size, dict) else resolution == "2k"
+    extra = max(0, n_refs - 1)   # edit's first input image is free
+    unit = round(rate * (2 if high else 1) + .0045 * extra, 6)
+    note = (f"{count} × fal's current output rate"
+            + (f" plus {extra} extra input-image fee{'s' if extra != 1 else ''} per output." if extra else "."))
+    return dict(unit_list_usd=unit, count=count, total_list_usd=round(unit * count, 6), discount_pct=0,
+                total_after_discount_usd=round(unit * count, 6), note=note)
+
+
+def _hunyuan3d_estimate(http, base, key, m, p, n_refs, count):
+    _, payload = _hunyuan3d_payload(m, p, ["https://example.com/ref.png"] * n_refs)
+    rate, billing_unit = live_unit_price(http, base, key, m["endpoint"])
+    if billing_unit != "units":
+        raise ProviderError("fal changed this model's billing unit; its price needs review.")
+    multi = "view_images" in payload
+    normal = payload["generate_type"] == "Normal"
+    page = (2.00 if multi else 1.40) if normal else (0.80 if multi else 0.60)
+    unit = round(rate * page / 0.02, 6)   # page rates at the pricing API's $0.02 compute unit
+    note = (f"Estimate: {count} × fal's current rate for {'multi-view' if multi else 'single-view'} "
+            f"{payload['generate_type']} generation.")
+    return dict(unit_list_usd=unit, count=count, total_list_usd=round(unit * count, 6), discount_pct=0,
+                total_after_discount_usd=round(unit * count, 6), note=note)
+
+
 def _h3_image_estimate(m: dict, p: dict, res: str, aspect: str, n_refs: int, count: int) -> dict:
     """MiniMax H3 Image is billed per token: output pixels, reference images (counted at 1 MP each) and prompt text
     (with expansion on, the expanded prompt). Read from the rate table above; no request is sent."""
@@ -742,10 +937,11 @@ def poll(http, base: str, rid: str, key: str) -> tuple[str, list[str]]:
                             rejected=state in ("FAILED", "CANCELED"))
     status, raw = http("GET", url, headers=_auth(key), timeout=30)
     data = _json_response(status, raw, "result")
-    media = data.get("images") or [data[name] for name in ("image", "video", "exr_frames", "matte_video", "cutout_video") if data.get(name)]
+    media = data.get("images") or [data[name] for name in ("image", "video", "exr_frames", "matte_video", "cutout_video",
+                                                           "model_glb", "model_obj_zip", "thumbnail") if data.get(name)]
     urls = [item.get("url") for item in media if isinstance(item, dict) and item.get("url")]
     if not urls:
-        raise ProviderError("fal result contained no downloadable images or video.")
+        raise ProviderError("fal result contained no downloadable images, video or 3D files.")
     return "completed", urls
 
 

@@ -871,7 +871,8 @@ class BflGenerationTests(BflConnection):
                          {"provider": "Black Forest Labs", "credits": 250.0, "usd_per_credit": 0.01, "balance_usd": 2.5})
 
     def test_money_bag_marks_the_cheaper_provider_in_a_shared_family(self):
-        self.assertEqual(sorted(self.s.money_bag_models(discounts={})), ["bfl-flux3-klein", "flux2-klein"])
+        self.assertEqual(sorted(self.s.money_bag_models(discounts={})),
+                         ["bfl-flux3-klein", "fal-hunyuan3d-36", "flux2-klein", "seedream5-pro"])
         # A WaveSpeed discount can make its copy the cheaper one.
         self.assertIn("flux3-klein", self.s.money_bag_models(discounts={"flux3-klein": 20}))
         models = {k: self.s.MODELS[k] for k in ("flux2-klein", "bfl-flux2-klein")}
@@ -881,7 +882,10 @@ class BflGenerationTests(BflConnection):
     def test_cheaper_versions_name_the_cheaper_provider_for_each_pricier_model(self):
         self.assertEqual(self.s.cheaper_versions(discounts={}), {
             "flux3-klein": {"model": "bfl-flux3-klein", "price": 0.009, "current_price": 0.01},
-            "bfl-flux2-klein": {"model": "flux2-klein", "price": 0.01, "current_price": 0.015}})
+            "bfl-flux2-klein": {"model": "flux2-klein", "price": 0.01, "current_price": 0.015},
+            "fal-seedream5-pro-us": {"model": "seedream5-pro", "price": 0.045, "current_price": 0.0675},
+            "fal-seedream5-pro-us-edit": {"model": "seedream5-pro", "price": 0.045, "current_price": 0.0675},
+            "wavespeed-ai-hunyuan-3d-v3.6-image-to-3d": {"model": "fal-hunyuan3d-36", "price": 1.4, "current_price": 2.1}})
         # A WaveSpeed discount turns the comparison around.
         flipped = self.s.cheaper_versions(discounts={"flux3-klein": 20})
         self.assertEqual(flipped["bfl-flux3-klein"], {"model": "flux3-klein", "price": 0.008, "current_price": 0.009})
@@ -1009,7 +1013,8 @@ class ReleaseDateTests(Base):
         import datetime
         undated = {k for k, m in self.s.MODELS.items() if not m.get("released")}
         self.assertEqual(undated, {"p-h3", "seedance25-turbo", "seedance20-turbo",
-                                   "wan3-prime", "kling4-flash", "meshy-relief"})
+                                   "wan3-prime", "kling4-flash", "meshy-relief",
+                                   "bytedance-seed3d-3.0-image-to-3d"})
         for k, m in self.s.MODELS.items():
             if m.get("released"):
                 self.assertLessEqual(datetime.date.fromisoformat(m["released"]), datetime.date.today(), k)

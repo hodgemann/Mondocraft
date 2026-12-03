@@ -54,6 +54,10 @@ const CASES = [
   ['meshy-t2.5-text-to-3d', null], ['meshy-t2.5-image-to-3d', null],
   ['meshy-t2-text-to-3d', null], ['meshy-t2-image-to-3d', null],
   ['meshy-relief', null], ['meshy-n1-retexture', null],
+  ['tripo3d-v2.5-image-to-3d', null], ['tripo3d-v2.5-multiview-to-3d', null],
+  ['bytedance-seed3d-3.0-image-to-3d', null], ['wavespeed-ai-idol-image-to-3d', null],
+  ['wavespeed-ai-hunyuan-3d-v3.6-text-to-3d', null], ['wavespeed-ai-hunyuan-3d-v3.6-image-to-3d', null],
+  ['fal-hunyuan3d-36', null], ['fal-seedream5-pro-us', null], ['fal-seedream5-pro-us-edit', null],
 ];
 
 // ---- configuration and pure checks ----
@@ -95,6 +99,41 @@ const meshyFailures = report => Object.entries(report).filter(([k]) => k.startsW
     ...(r.prompt !== key.endsWith('text-to-3d') || r.aspect || r.resolution || r.format ? [key + ': prompt/aspect/resolution/format visibility'] : []),
   ];
 });
+// The WaveSpeed/fal 3D additions: every API option is offered, the view slots carry their named labels, and the
+// text-to-3d model is the only one with a prompt. slots checks the first three named-view labels where present.
+const TRIPO_OPTS = ['auto_size', 'delight', 'enable_image_autofix', 'export_uv', 'face_limit', 'generate_parts',
+  'model_seed', 'orientation', 'pbr', 'quad', 'smart_low_poly', 'texture', 'texture_alignment', 'texture_quality',
+  'texture_seed', 'texture_version'];
+const NEW_3D = {
+  'tripo3d-v2.5-image-to-3d': {refs: 1, prompt: false, options: TRIPO_OPTS},
+  'tripo3d-v2.5-multiview-to-3d': {refs: 4, prompt: false, slots: ['Front view', 'Left view', 'Back view'], options: TRIPO_OPTS},
+  'bytedance-seed3d-3.0-image-to-3d': {refs: 6, prompt: false, slots: ['Front view', 'Back view', 'Left view'], options: ['file_format', 'geometry_quality', 'texture_resolution']},
+  'wavespeed-ai-idol-image-to-3d': {refs: 1, prompt: false, options: ['num_gaussians', 'remove_background']},
+  'wavespeed-ai-hunyuan-3d-v3.6-text-to-3d': {refs: 0, prompt: true, options: ['enable_pbr', 'face_count', 'face_strict_mode', 'generate_type', 'seamless_texture', 'style', 'texture_resolution']},
+  'wavespeed-ai-hunyuan-3d-v3.6-image-to-3d': {refs: 8, prompt: false, slots: ['Front view', 'Back view', 'Left view'], options: ['ao_strength', 'bake_lighting', 'enable_pbr', 'face_count', 'face_strict_mode', 'generate_type', 'seamless_texture', 'texture_resolution']},
+  'fal-hunyuan3d-36': {refs: 8, prompt: false, slots: ['Front view', 'Back view', 'Left view'], options: ['generate_type', 'face_count', 'face_strict_mode', 'enable_pbr', 'texture_resolution', 'texture_format', 'seamless_texture', 'bake_lighting', 'ao_strength']},
+};
+const new3dFailures = report => Object.entries(NEW_3D).flatMap(([key, e]) => {
+  const r = report[key]; if (!r || typeof r === 'string') return [];
+  return [
+    ...(r.duration || r.modes || r.options.includes('enable_content_filter') ? [key + ': image/video controls on a 3D model'] : []),
+    ...(r.max_images !== e.refs ? [key + ': reference slots'] : []),
+    ...(r.api_inputs.join() !== '' ? [key + ': source inputs'] : []),
+    ...(!r.hint.includes('3D files') ? [key + ': generation hint'] : []),
+    ...(r.prompt !== e.prompt || r.aspect || r.resolution || r.format ? [key + ': prompt/aspect/resolution/format visibility'] : []),
+    ...(!sameSet(r.options, e.options) ? [key + ': settings'] : []),
+    ...(e.slots && JSON.stringify(r.slot_labels) !== JSON.stringify(e.slots) ? [key + ': view slot labels'] : []),
+  ];
+});
+const seedreamUsFailures = report => ['fal-seedream5-pro-us', 'fal-seedream5-pro-us-edit'].flatMap(key => {
+  const r = report[key]; if (!r || typeof r === 'string') return [];
+  const edit = key.endsWith('edit');
+  return [
+    ...(r.max_images !== (edit ? 10 : 0) ? [key + ': reference slots'] : []),
+    ...(!r.prompt || !r.aspect || !r.resolution || !r.format || r.duration || r.modes ? [key + ': input controls'] : []),
+    ...(!sameSet(r.options, ['watermark', 'enable_safety_checker', 'enhance_prompt_mode', ...(edit ? ['background'] : [])]) ? [key + ': settings'] : []),
+  ];
+});
 // The NSFW group carries the provider's name (WaveSpeed: Spicy) and disappears for a catalog without such models.
 const groupFailures = g => [
   ...(g.name !== 'Spicy' || !g.withGroup.options.includes('Spicy') ? ['Spicy group missing from Options'] : []),
@@ -111,12 +150,23 @@ const pickerFailures = p => [
     'meshy-t2.5-text-to-3d': 'October 15, 2026', 'meshy-t2.5-image-to-3d': 'October 15, 2026',
     'meshy-n1-retexture': 'October 30, 2026', 'seedream55': 'November 9, 2026',
     'seedream55-layers': 'November 9, 2026',
+    'tripo3d-v2.5-image-to-3d': 'January 23, 2025', 'tripo3d-v2.5-multiview-to-3d': 'January 23, 2025',
+    'wavespeed-ai-idol-image-to-3d': 'November 16, 2026',
+    'wavespeed-ai-hunyuan-3d-v3.6-text-to-3d': 'November 27, 2026',
+    'wavespeed-ai-hunyuan-3d-v3.6-image-to-3d': 'November 27, 2026',
   }).flatMap(([key, date]) => p.releaseTitles[key] === 'WaveSpeed · Released ' + date
     ? [] : [key + ' hover text: ' + p.releaseTitles[key]]),
+  // Seed3D 3.0 has no confirmed launch date, so its hover names the provider only, never an invented date.
+  ...(p.releaseTitles['bytedance-seed3d-3.0-image-to-3d'] === 'WaveSpeed' ? [] :
+    ['Seed3D hover text: ' + p.releaseTitles['bytedance-seed3d-3.0-image-to-3d']]),
   ...['upscale', 'hdr', 'reframe', 'alpha-gen'].flatMap(x =>
     p.releaseTitles['fal-ltx25-' + x] === 'fal · Released August 11, 2026' ? [] : ['LTX release tooltip: ' + x]),
   ...['fal-seedream55', 'fal-seedream55-edit', 'fal-seedream55-layers'].flatMap(key =>
     p.releaseTitles[key] === 'fal · Released November 9, 2026' ? [] : [key + ': release tooltip']),
+  ...(p.releaseTitles['fal-hunyuan3d-36'] === 'fal · Released November 27, 2026' ? [] :
+    ['fal Hunyuan 3D release tooltip: ' + p.releaseTitles['fal-hunyuan3d-36']]),
+  ...['fal-seedream5-pro-us', 'fal-seedream5-pro-us-edit'].flatMap(key =>
+    p.releaseTitles[key] === 'fal · Released July 8, 2026' ? [] : [key + ': release tooltip']),
   // Provider filter: Black Forest Labs shows only BFL rows, Include all checks only those, and the hidden rows keep their state.
   ...(!p.filter.options.includes('bfl') ? ['provider filter has no Black Forest Labs option'] : []),
   ...(!p.filter.shown.length || p.filter.shown.some(x => x !== 'bfl') ? ['provider filter shows other providers: ' + p.filter.shown] : []),
@@ -306,7 +356,9 @@ async function reportPicker() {
     return { bags: [...document.querySelectorAll('#modelchecks label.chk')].filter(l => l.textContent.includes('💰'))
                .map(l => l.querySelector('input').dataset.modelVisible),
              releaseTitles: Object.fromEntries(Object.keys(state.server.models)
-               .filter(k => k.startsWith('meshy-') || k.startsWith('seedream55') || k.startsWith('fal-ltx25-') || k.startsWith('fal-seedream55')).map(k => [k, row(k).dataset.tooltip])),
+               .filter(k => k.startsWith('meshy-') || k.startsWith('seedream55') || k.startsWith('fal-ltx25-') || k.startsWith('fal-seedream55')
+                 || k.startsWith('tripo3d-') || k.startsWith('bytedance-seed3d-') || k.startsWith('wavespeed-ai-idol-')
+                 || k.startsWith('wavespeed-ai-hunyuan-3d-') || k === 'fal-hunyuan3d-36' || k.startsWith('fal-seedream5-pro-us')).map(k => [k, row(k).dataset.tooltip])),
              expected: state.server.money_bag, bflTitle: row('bfl-flux2-pro').dataset.tooltip, wsTitle: row('gpt2').dataset.tooltip, filter,
              autosave: { cancelKept, includeAllSaved, clearAll, boxSaved, menuKept: state.server.visible_models.join() === kept.join() } };
   } finally { window.fetch = realFetch; window.confirm = realConfirm; }
@@ -1901,6 +1953,8 @@ async function checkFullscreenEnter(target) {
 }
 // Result viewer: fake results (served by a route, never real downloads) open in the bordered view with a
 // Full screen button that takes the whole screen; they are stepped with the arrows and the wheel, held at the ends; a video fills the screen, paused and looping; + and - zoom images only; a dragged zoomed image does not close; Esc and a click do.
+// Up and Down pan a zoomed image an eighth of the screen per press, held at its edges, and do nothing unzoomed or on a video.
+// Home and End scroll the output pane to its top and bottom, never from a text field or under a viewer or dialog.
 async function reportViewer(page) {
   const svg = (w, h) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="teal"/></svg>`;
   await page.route(/\/file\?p=viewer-/, r => r.request().url().includes('.svg')
@@ -1937,9 +1991,17 @@ async function reportViewer(page) {
   // Returning to the same image after a video must restore its pixels as well as its zoom and pan.
   await page.mouse.move(100, 100); await page.mouse.wheel(0, 120); await page.waitForTimeout(100);
   await page.mouse.wheel(0, -120); await page.waitForTimeout(200); r.returnedFromVideo = await view();
+  // Up and Down pan a zoomed image an eighth of the screen per press, held where its edge meets the screen's
+  r.stepY = await page.evaluate(() => innerHeight / 8);
+  await page.keyboard.press('ArrowDown'); r.arrowDown = await view();
+  await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp'); r.arrowUp = await view();
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowDown');
+  r.arrowEdge = await view(); await page.keyboard.press('ArrowDown'); r.arrowHeld = await view();
   await page.keyboard.press('-'); await page.keyboard.press('-'); await page.keyboard.press('-'); r.unzoomed = await view();
+  await page.keyboard.press('ArrowDown'); r.unzoomedArrow = await view();
   await page.keyboard.press('ArrowRight'); await page.waitForTimeout(100); r.video = await view();
   await page.keyboard.press('+'); r.videoZoom = await view();
+  await page.keyboard.press('ArrowDown'); r.videoArrow = await view();
   await page.mouse.move(100, 100); await page.mouse.wheel(0, 120); await page.waitForTimeout(100); r.wheeled = await view();
   await page.keyboard.press('ArrowRight'); r.heldAtEnd = await view();
   await page.mouse.wheel(0, -120); await page.waitForTimeout(100); r.wheeledBack = await view();
@@ -1983,6 +2045,19 @@ async function reportViewer(page) {
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
   await page.keyboard.press('Escape'); await page.locator('#lb').waitFor({ state: 'hidden' }); await page.waitForTimeout(100);
   r.returnedFull = { before: r.returned.after, after: await spot('viewer-s2.svg') };
+  // Home and End send the output pane to its top and bottom, but not from a text field or under a viewer or dialog
+  const pane = () => page.evaluate(() => { const p = document.getElementById('right'); return { top: p.scrollTop, max: p.scrollHeight - p.clientHeight }; });
+  await page.evaluate(() => { document.getElementById('right').scrollTop = 100; });
+  await page.keyboard.press('End'); r.paneEnd = await pane();
+  await page.keyboard.press('Home'); r.paneHome = await pane();
+  await page.focus('#rsearchq'); await page.keyboard.press('End'); r.paneField = await pane();
+  await page.evaluate(() => document.getElementById('rsearchq').blur());
+  await page.click('#out img[data-full="viewer-s2.svg"]'); await page.waitForTimeout(400);
+  await page.keyboard.press('End'); r.paneViewer = await pane();
+  await page.keyboard.press('Escape'); await page.waitForTimeout(100);
+  await page.evaluate(() => { document.getElementById('modal').style.display = 'flex'; });
+  await page.keyboard.press('End'); r.paneDialog = await pane();
+  await page.evaluate(() => { document.getElementById('modal').style.display = 'none'; });
   await page.evaluate(() => { const out = document.getElementById('out'); out.innerHTML = out.dataset.saved; delete out.dataset.saved; poll(); });
   await page.unroute(/\/file\?p=viewer-/);
   return r;
@@ -2004,7 +2079,12 @@ const viewerFailures = r => [
   ...(r.heldAtStart.shown !== 'viewer-a.svg' ? ['ArrowLeft on the first result moved'] : []),
   ...(r.zoomed.zoom !== 1.563 ? ['+ did not zoom: ' + r.zoomed.zoom] : []),
   ...(!r.dragged.open || r.dragged.x >= 0 ? ['dragging a zoomed image did not move it, or closed the viewer'] : []),
+  ...(Math.abs(r.arrowDown.y - (r.dragged.y - r.stepY)) > 0.5 || r.arrowDown.x !== r.dragged.x ? ['ArrowDown did not pan the zoomed image an eighth of the screen: ' + JSON.stringify(r.arrowDown)] : []),
+  ...(Math.abs(r.arrowUp.y - (r.dragged.y + r.stepY)) > 0.5 ? ['ArrowUp did not pan the zoomed image back an eighth of the screen: ' + JSON.stringify(r.arrowUp)] : []),
+  ...(!(r.arrowEdge.y < r.arrowDown.y) || r.arrowHeld.y !== r.arrowEdge.y ? ['ArrowDown did not hold where the image edge meets the screen: ' + JSON.stringify([r.arrowEdge, r.arrowHeld])] : []),
   ...(r.unzoomed.zoom !== 1 || r.unzoomed.x !== 0 ? ['- did not zoom back to fitted'] : []),
+  ...(r.unzoomedArrow.zoom !== 1 || r.unzoomedArrow.y !== 0 ? ['ArrowDown panned an unzoomed image'] : []),
+  ...(r.videoArrow.y !== 0 || r.videoArrow.shown !== 'viewer-b.mp4' ? ['ArrowDown moved a video'] : []),
   ...(r.video.shown !== 'viewer-b.mp4' || !r.video.video ? ['ArrowRight did not move to the result video'] : []),
   ...(r.videoZoom.zoom !== 1 ? ['+ zoomed a video'] : []),
   ...(!r.video.paused || !r.video.loop || !r.video.fills ? ['the viewer video is not full screen, paused and looping: ' + JSON.stringify(r.video)] : []),
@@ -2029,6 +2109,11 @@ const viewerFailures = r => [
   ...(r.borderedEscaped.open ? ['Esc did not close the viewer after a double click left full screen'] : []),
   ...([r.returned, r.returnedFull].some(x => Math.abs(x.after - x.before) > 1) || !(r.returned.scrolled > 0)
     ? ['leaving the viewer did not show the last viewed result where the clicked one was: ' + JSON.stringify([r.returned, r.returnedFull])] : []),
+  ...(r.paneEnd.max <= 0 || r.paneEnd.top !== r.paneEnd.max ? ['End did not scroll the output pane to its bottom: ' + JSON.stringify(r.paneEnd)] : []),
+  ...(r.paneHome.top !== 0 ? ['Home did not scroll the output pane to its top: ' + JSON.stringify(r.paneHome)] : []),
+  ...(r.paneField.top !== 0 ? ['End scrolled the output pane while the search field had focus'] : []),
+  ...(r.paneViewer.top !== 0 ? ['End scrolled the output pane under the open viewer'] : []),
+  ...(r.paneDialog.top !== 0 ? ['End scrolled the output pane under an open dialog'] : []),
 ];
 // The page asks /api/batches with the filters and search as query fields; the fake results answer both forms.
 const BATCHES_URL = /\/api\/batches(\?|$)/;
@@ -2072,7 +2157,8 @@ async function reportTitleBar(page, shotDir) {
   return r;
 }
 // The results come a page at a time: Newer and Older under the last tile step through the pages, each page shows only its
-// own batches, and a new search goes back to the newest page. Fake batches only; the header says whether an older page follows.
+// own batches, and a new search goes back to the newest page. PageDown and PageUp turn the pages the same way, held at the
+// ends and never from a text field. Fake batches only; the header says whether an older page follows.
 async function reportResultPages(page) {
   const pages = [[0, 1, 2], [3, 4]].map((ids, n) => ids.map(i => ({ id: `pg${i}`, model: 'gpt2', created: 1700000000 - i, accepted_generations: 1,
     prompt: `page test ${i}`, jobs: [{ id: `pgj${i}`, status: 'done', files: [] }] })));
@@ -2087,11 +2173,21 @@ async function reportResultPages(page) {
   const r = { first: await look() };
   await page.click('#rolder'); await page.waitForTimeout(300); r.second = await look(); r.secondAsked = asked.at(-1);
   await page.click('#rnewer'); await page.waitForTimeout(300); r.back = await look();
+  // PageDown and PageUp turn the pages like the buttons, held at the ends, never from a text field
+  await page.keyboard.press('PageDown'); await page.waitForTimeout(300); r.keyOlder = await look(); r.keyOlderAsked = asked.at(-1);
+  await page.keyboard.press('PageUp'); await page.waitForTimeout(300); r.keyNewer = await look();
+  await page.keyboard.press('PageUp'); await page.waitForTimeout(300); r.keyHeldNewer = await look();
+  await page.focus('#rsearchq'); await page.keyboard.press('PageDown'); await page.waitForTimeout(300); r.keyField = await look();
+  await page.evaluate(() => document.getElementById('rsearchq').blur());
+  await page.click('#rolder'); await page.waitForTimeout(300);
+  await page.keyboard.press('PageDown'); await page.waitForTimeout(300); r.keyHeldOlder = await look();
+  await page.click('#rnewer'); await page.waitForTimeout(300);
   await page.click('#rolder'); await page.waitForTimeout(300);
   await page.evaluate(() => { const q = document.getElementById('rsearchq'); q.value = 'page'; q.dispatchEvent(new Event('input')); });
   await page.waitForTimeout(500); r.searched = await look(); r.searchedAsked = asked.at(-1);
   await page.evaluate(() => closeResultsSearch()); await page.waitForTimeout(300);
   pages.length = 1; await page.evaluate(() => poll()); await page.waitForTimeout(300); r.single = await look();
+  await page.keyboard.press('PageDown'); await page.waitForTimeout(300); r.keySingle = await look();
   await page.unroute(BATCHES_URL); await page.evaluate(() => poll()); await page.waitForTimeout(300);
   return r;
 }
@@ -2103,6 +2199,13 @@ const resultPagesFailures = r => [
   ...(r.back.label !== 'Page 1' || r.back.ids.join() !== 'pg0,pg1,pg2' ? ['Newer did not go back to the newest page: ' + JSON.stringify(r.back)] : []),
   ...(r.searched.label !== 'Page 1' || /page=/.test(r.searchedAsked) ? ['a new search did not go back to the newest page: ' + JSON.stringify([r.searched, r.searchedAsked])] : []),
   ...(r.single.shown ? ['the page buttons show when every result fits on one page'] : []),
+  ...(r.keyOlder.label !== 'Page 2' || r.keyOlder.ids.join() !== 'pg3,pg4' || !/page=1/.test(r.keyOlderAsked)
+    ? ['PageDown did not turn to the older page: ' + JSON.stringify([r.keyOlder, r.keyOlderAsked])] : []),
+  ...(r.keyNewer.label !== 'Page 1' || r.keyNewer.ids.join() !== 'pg0,pg1,pg2' ? ['PageUp did not turn back to the newer page: ' + JSON.stringify(r.keyNewer)] : []),
+  ...(r.keyHeldNewer.label !== 'Page 1' ? ['PageUp on the newest page changed the page'] : []),
+  ...(r.keyField.label !== 'Page 1' ? ['PageDown turned the page while the search field had focus'] : []),
+  ...(r.keyHeldOlder.label !== 'Page 2' ? ['PageDown on the last page changed the page'] : []),
+  ...(r.keySingle.shown || r.keySingle.label !== 'Page 1' ? ['PageDown changed a single-page result list'] : []),
 ];
 const titleBarFailures = r => [
   ...(!r.start.shown || r.start.height !== 48 || r.ctrlF.height !== 48 ? ['title bar missing or taller than the old slim bar: ' + JSON.stringify(r.start)] : []),
@@ -3604,7 +3707,7 @@ async function run(cfg, browser) {
     fs.writeFileSync(cfg.dumpFile, JSON.stringify(await dumpPage(page), null, 1));
     console.log('DOM snapshots written to', cfg.dumpFile);
   }
-  return { page, errors, failures: [...optionsSections, ...tooltips, ...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...bflVideoFailures(report), ...groupFailures(groups), ...pickerFailures(picker), ...priceFailures(price), ...multiAspectFailures(multiAspect), ...tagFailures(tags), ...refClearFailures(refClear), ...slotDragFailures(slotDrag), ...aspectDragFailures(aspectDrag), ...balanceRowFailures(balanceRows), ...cheaperFailures(cheaper), ...versionFailures(version), ...browseFailures(browse), ...workspaceFailures(workspaces), ...backupFailures(backup), ...workspaceExportFailures(workspaceExport), ...workspaceImportFailures(workspaceImport), ...promptViewerFailures(promptViewer), ...registeredTestFailures(registeredTest), ...framePickerFailures(framePicker), ...remixFailures(remix), ...rejectRemixFailures(rejectRemix), ...remixWarmupFailures(remixWarmup), ...remixLoadWarmupFailures(remixLoadWarmup), ...viewerFailures(viewer), ...viewer3dFailures(viewer3d), ...viewer3dFailures(meshResults), ...titleBarFailures(titleBar), ...resultPagesFailures(resultPages), ...filterFailures(filters), ...samePromptFailures(samePrompt), ...exportDragFailures(exportDrag), ...faveFailures(fave), ...failedCopyFailures(failedCopy), ...countdownFailures(countdown), ...devModeFailures(devMode)] };
+  return { page, errors, failures: [...optionsSections, ...tooltips, ...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...bflVideoFailures(report), ...groupFailures(groups), ...pickerFailures(picker), ...priceFailures(price), ...multiAspectFailures(multiAspect), ...tagFailures(tags), ...refClearFailures(refClear), ...slotDragFailures(slotDrag), ...aspectDragFailures(aspectDrag), ...balanceRowFailures(balanceRows), ...cheaperFailures(cheaper), ...versionFailures(version), ...browseFailures(browse), ...workspaceFailures(workspaces), ...backupFailures(backup), ...workspaceExportFailures(workspaceExport), ...workspaceImportFailures(workspaceImport), ...promptViewerFailures(promptViewer), ...registeredTestFailures(registeredTest), ...framePickerFailures(framePicker), ...remixFailures(remix), ...rejectRemixFailures(rejectRemix), ...remixWarmupFailures(remixWarmup), ...remixLoadWarmupFailures(remixLoadWarmup), ...viewerFailures(viewer), ...viewer3dFailures(viewer3d), ...viewer3dFailures(meshResults), ...titleBarFailures(titleBar), ...resultPagesFailures(resultPages), ...filterFailures(filters), ...samePromptFailures(samePrompt), ...exportDragFailures(exportDrag), ...faveFailures(fave), ...failedCopyFailures(failedCopy), ...countdownFailures(countdown), ...devModeFailures(devMode)] };
 }
 async function reportFavicon(browser, cfg) {
   const page = await browser.newPage();
@@ -3754,7 +3857,7 @@ async function main(cfg, env) {
         console.log('Options picker:', JSON.stringify(picker));
         console.log('fal Seedream 5.5 controls and rendered release popups:', JSON.stringify(seedream));
         console.log('November models, media inputs and rendered release popups:', JSON.stringify(november));
-        return [...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...seedream55Failures(report),
+        return [...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...seedream55Failures(report),
           ...pickerFailures(picker), ...seedream, ...november, ...errors];
       }
       if (cfg.onlyTransfer) {

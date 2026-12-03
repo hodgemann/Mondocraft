@@ -471,6 +471,11 @@ const promptBackdropHTML = (text, refs) => tagHTML(text, refs) + (/\n$/.test(tex
 const preview = r => /^https?:/.test((r.url||'').trim()) ? r.url.trim() : (r.data || (r.file ? '/file?p='+encodeURIComponent(r.file) : ''));
 function slotLabel(m, mode, i) {
   const n = {n: i+1};
+  if (is3D(m) && m.slot_views) {
+    const views = {front: t('Front view'), back: t('Back view'), left: t('Left view'), right: t('Right view'),
+      top: t('Top view'), bottom: t('Bottom view'), left_front: t('Left front view'), right_front: t('Right front view')};
+    return views[m.slot_views[i]] || t('View {n}', n);
+  }
   if (is3D(m) && m.priority_refs) return i === 0 ? t('Front view') : t('View {n}', n);
   if (is3D(m) && !m.needs_image) return t('Texture image');
   if (!isV(m)) return (m.no_aspect && m.needs_image) || (m.image_style === 'ideogram46' && i === 0 && m.max_refs)
@@ -648,7 +653,7 @@ function panel(server, form, refs, aspect, {reset = false, draftMode} = {}) {
       : m.frames_max === 2 ? t('Slot 1 is the first frame; slot 2 is an optional last frame.') : t('The image is the first frame.'),
     aspectsHTML: aspectChipsHTML(aspects, chosen, auto),
     showDuration: video && !['edit','motion','avatar'].includes(mode) && (!m.catalog_endpoints || !!catalogFields(m, ctx).duration),
-    hideRefs: !!m.media_clip_range || webpageLayout(m, form),
+    hideRefs: !!m.media_clip_range || webpageLayout(m, form) || (is3D(m) && !m.max_refs),
     duration: video ? {min: durMin, max: durMax, label: mode === 'extend' ? t('Added length ({min}–{max} s)', {min: durMin, max: durMax}) : t('Duration ({min}–{max} s)', {min: durMin, max: durMax}),
       value: form.dur === '' ? m.default_duration : clampDur(m, ctx, form.dur)} : null,
     apiInputsHTML: ((m.catalog_endpoints || m.media_clip_range || is3D(m)) && apiInputsHTML(m, ctx, reset ? {} : form.apiInputs)) || null,
@@ -677,6 +682,15 @@ function explicitModeError(m, mode, refs, inputs) {
     return t('Add a reference image, video or audio clip.');
   return null;
 }
+/** Named-view 3D models: the front view leads; a positional multiview array fills in slot order, no gaps. */
+function viewInputError(m, refs) {
+  if (!is3D(m) || !m.slot_views) return null;
+  if (!occupied(refs[0])) return t('Add the front view in reference slot 1.');
+  if (m.min_refs && usedCount(refs) < m.min_refs) return t('Add at least {n} views.', {n: m.min_refs});
+  if (m.ordered_views && refs.some((r, i) => !occupied(r) && refs.slice(i + 1).some(occupied)))
+    return t('Fill the views in slot order, without gaps.');
+  return null;
+}
 /** The /api/estimate request for a model priced by its provider's price API ({body}), or {error} for bad inputs. */
 function quoteRequest(server, form, refs, aspect) {
   const m = server.models[form.model], inputs = parseApiInputs(form.apiInputList);
@@ -684,6 +698,8 @@ function quoteRequest(server, form, refs, aspect) {
   const mediaError = mediaInputError(m, inputs.value) || explicitModeError(m, form.rmode, refs, inputs.value);
   if (mediaError) return {error: mediaError};
   refs = modelRefs(m, form, refs);
+  const viewError = viewInputError(m, refs);
+  if (viewError) return {error: viewError};
   if (m.needs_image && !usedCount(refs)) return {error: t('Add a source image in reference slot 1 to see the price.')};
   if (m.api_fields?.model && !inputs.value.model) return {error: t('Choose a source 3D model.')};
   return {body: {model: form.model, aspect, resolution: form.res || null, format: m.formats.length ? form.fmt : null,
@@ -723,6 +739,8 @@ function generateRequest(server, form, refs, aspect) {
   const mediaError = mediaInputError(m, inputs.value) || explicitModeError(m, form.rmode, refs, inputs.value);
   if (mediaError) return {error: mediaError};
   refs = modelRefs(m, form, refs);
+  const viewError = viewInputError(m, refs);
+  if (viewError) return {error: viewError};
   if (m.needs_image && !usedCount(refs)) return {error: t('Add a source image in reference slot 1.')};
   if (m.api_fields?.model && !inputs.value.model) return {error: t('Choose a source 3D model.')};
   const takesPrompt = !m.no_prompt && (!is3D(m) || !!m.mesh_schema?.prompt);
@@ -1220,11 +1238,26 @@ function viewerPan(pan, size, zoom, view) {
   const clamp = (p, s, v) => { const lim = Math.max(0, (s * zoom - v) / 2); return Math.max(-lim, Math.min(lim, p)); };
   return {x: clamp(pan.x, size.w, view.w), y: clamp(pan.y, size.h, view.h)};
 }
+// Up and Down arrows pan a zoomed image an eighth of the screen height per press, like scrolling: Up shows the
+// part above (the image moves down), Down the part below; viewerApply clamps it where the image's edge meets the screen's
+function viewerArrowPan(pan, dir, view) {
+  return {x: pan.x, y: pan.y + dir * view.h / 8};
+}
 // wheel deltas add up until one notch's worth moves one result: {step: -1|0|1, acc}
 const WHEEL_NOTCH = 40;
 function viewerWheel(acc, deltaY, deltaMode) {
   const sum = acc + deltaY * (deltaMode === 1 ? WHEEL_NOTCH : deltaMode === 2 ? 800 : 1);
   return Math.abs(sum) >= WHEEL_NOTCH ? {step: Math.sign(sum), acc: 0} : {step: 0, acc: sum};
+}
+// Home and End jump the results pane to its top or bottom; null means the key is not one of them. A pane that
+// already fits has no bottom, so End stays at 0.
+function homeEndScroll(key, scrollHeight, clientHeight) {
+  return key === 'Home' ? 0 : key === 'End' ? Math.max(0, scrollHeight - clientHeight) : null;
+}
+// PageUp and PageDown turn the results page like the Newer and Older buttons; null leaves the key to native
+// scrolling where no page follows in that direction
+function pageKeyStep(key, newer, older) {
+  return key === 'PageUp' && newer ? -1 : key === 'PageDown' && older ? 1 : null;
 }
 
 function promptPopoverPlace(pane, rect, popHeight, innerHeight) {
@@ -1390,7 +1423,7 @@ return deepFreeze({
   newPrompt, maxGenerations, workspaceView, workspaceThemeOnSwitch,
   promptKind, promptsOfKind, remixable, remixStyles, remixStyle, remixMessage, remixAnchor, remixShown, savedPromptFor, undoEntry, promptsHeader, searchQuery, promptRows, promptViewerRows, transferPromptRows, transferActionText, promptFindPattern, markMatches, promptReplaceIds, replaceButtonText, promptRowStep,
   finished, failedIds, settled, busy, resultsView, searchBatches, NO_FILTERS, promptKey, filtersWithPeek, filtersActive, filterBatches, batchQuery, filterChoices, shapeOf, resolutionOrder, filterSectionsSet, filtersHTML, searchHotKey, jobStatus, countdownText, countdownHTML, aspectNumber, tileRows, exportDropFile, isFave, faveTip, resultJob, faveButton, renamedVideoBox, batchSettings, batchHTML, promptPopoverPlace, defaultsFromForm, draftValues,
-  viewerIndex, viewerReturnScroll, viewerZoom, viewerPan, viewerWheel,
+  viewerIndex, viewerReturnScroll, viewerZoom, viewerPan, viewerArrowPan, viewerWheel, homeEndScroll, pageKeyStep,
   DEV_PRIVATE, devCssPath, devPage, debugInfoText,
 });
 });

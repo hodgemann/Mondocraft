@@ -141,7 +141,8 @@ def self_check(root):
         subprocess.run([str(root / 'bin' / (name + '.exe')), '-version'], check=True, capture_output=True)
     for name in ('index.html', 'ui_core.js', 'themes.js', 'themes.css', 'tooltips.js',
                  'viewer3d.html', 'favicon.ico', 'VERSION', 'providers/video_catalog.json',
-                 'providers/meshy_catalog.json', 'locales/de.json', 'docs/setup.md'):
+                 'providers/meshy_catalog.json', 'providers/wavespeed_3d_catalog.json',
+                 'locales/de.json', 'docs/setup.md'):
         assert (root / name).is_file(), name
     print(json.dumps({'version': server.app_version(), 'providers': sorted(server.PROVIDERS),
                       'remix_styles': prompt_nlp.styles(), 'spawn': True, 'video_frame_tools': True}))

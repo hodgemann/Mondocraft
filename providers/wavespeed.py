@@ -661,6 +661,92 @@ def _meshy_models() -> dict:
 MODELS.update(_meshy_models())
 
 
+# Tripo 2.5, Seed3D 3.0, Idol and Hunyuan 3D 3.6: GET /models entries checked in on 2026-12-01
+# (tools/inspect_ws_3d.py re-reads them). Defaults follow verified free price quotes: the cheapest tier,
+# and the next tier up when it costs the same — Hunyuan's 8k textures are free, and Tripo's v3.5 texturer
+# costs the same as v2.5 while delight (on by default) only works with it.
+_WS_3D_LABELS = {
+    'tripo3d/v2.5/image-to-3d': 'Tripo 2.5 Image to 3D',
+    'tripo3d/v2.5/multiview-to-3d': 'Tripo 2.5 Multiview to 3D',
+    'bytedance/seed3d-3.0/image-to-3d': 'Seed3D 3.0 Image to 3D',
+    'wavespeed-ai/idol/image-to-3d': 'Idol Image to 3D',
+    'wavespeed-ai/hunyuan-3d-v3.6/text-to-3d': 'Hunyuan 3D 3.6 Text to 3D',
+    'wavespeed-ai/hunyuan-3d-v3.6/image-to-3d': 'Hunyuan 3D 3.6 Image to 3D',
+}
+_WS_3D_DEFAULTS = {
+    'tripo3d/v2.5/image-to-3d': {'texture_version': 'v3.5-20260815'},
+    'tripo3d/v2.5/multiview-to-3d': {'texture_version': 'v3.5-20260815'},
+    'bytedance/seed3d-3.0/image-to-3d': {'geometry_quality': 'low'},
+    'wavespeed-ai/hunyuan-3d-v3.6/text-to-3d': {'texture_resolution': '8k', 'enable_pbr': True},
+    'wavespeed-ai/hunyuan-3d-v3.6/image-to-3d': {'texture_resolution': '8k', 'enable_pbr': True},
+}
+_WS_3D_BASE_PRICE = {  # list price at the defaults above, from free quotes on 2026-12-01
+    'tripo3d/v2.5/image-to-3d': 0.324, 'tripo3d/v2.5/multiview-to-3d': 0.324,
+    'bytedance/seed3d-3.0/image-to-3d': 0.70,   # low geometry; the catalog's 0.80 is its medium default
+    'wavespeed-ai/idol/image-to-3d': 0.05,
+    'wavespeed-ai/hunyuan-3d-v3.6/text-to-3d': 3.00,
+    'wavespeed-ai/hunyuan-3d-v3.6/image-to-3d': 2.10,
+}
+
+
+def _ws_3d_models() -> dict:
+    """Six more 3D endpoints from the same catalog shape as Meshy's.
+
+    Named views (Seed3D, Hunyuan image-to-3d) map one reference slot to one API field, in the schema's
+    x-order-properties order; Tripo multiview takes one positional array, front first, 2 to 4 views.
+    """
+    catalog = json.loads(Path(__file__).with_name('wavespeed_3d_catalog.json').read_text())
+    result = {}
+    for endpoint, entry in catalog.items():
+        schema = entry['api_schema']['api_schemas'][0]['request_schema']
+        fields = schema['properties']
+        key = endpoint.replace('/', '-')
+        text = endpoint.endswith('text-to-3d')
+        order = schema.get('x-order-properties') or list(fields)
+        uploads = [n for n in order if fields[n].get('x-ui-component') in ('uploader', 'uploaders')]
+        options = []
+        handled = {'prompt', 'seed', 'negative_prompt', 'model', *uploads}
+        for name, prop in fields.items():
+            if name in handled:
+                continue
+            default = _WS_3D_DEFAULTS.get(endpoint, {}).get(name, prop.get('default', ''))
+            if prop.get('enum'):
+                choices = prop['enum']
+                if default == '':
+                    choices = ['', *choices]
+                opt = dict(type='select', choices=choices)
+            elif prop['type'] == 'boolean':
+                opt = dict(type='bool')
+            elif prop['type'] in ('number', 'integer'):
+                opt = dict(type='number', step=1 if prop['type'] == 'integer' else 'any',
+                           **{k: prop[k] for k in ('minimum', 'maximum') if k in prop})
+            else:
+                opt = dict(type='text')
+            options.append(dict(key=name, label=name.replace('_', ' ').capitalize(), default=default,
+                                help=prop.get('description', ''), **opt))
+        m = dict(label=_WS_3D_LABELS[endpoint], kind='3d', t2i=endpoint, edit=endpoint,
+            needs_image=not text, prompt_optional=not text,
+            aspects=['auto'], default_aspect='auto', no_aspect=True,
+            resolutions=[], default_resolution=None, formats=[], seed='seed' in fields,
+            negative='negative_prompt' in fields, sequential=False, options=options,
+            remote_price=True, default_visible=False, base_price=_WS_3D_BASE_PRICE[endpoint],
+            mesh_schema=fields, mesh_required=schema['required'], api_fields={})
+        if 'images' in uploads:   # Tripo multiview: one positional array, front, left, back, right
+            prop = fields['images']
+            m.update(max_refs=prop['maxItems'], min_refs=prop['minItems'], edit_image_field='images',
+                     ordered_views=True, slot_views=['front', 'left', 'back', 'right'], priority_refs=1)
+        elif len(uploads) > 1:    # one named field per view; slot 1 is the front
+            m.update(max_refs=len(uploads), view_fields=uploads, edit_image_field=uploads[0],
+                     slot_views=[n[:-6] if n.endswith('_image') else 'front' for n in uploads], priority_refs=1)
+        else:
+            m.update(max_refs=len(uploads), edit_image_field=uploads[0] if uploads else None)
+        result[key] = m
+    return result
+
+
+MODELS.update(_ws_3d_models())
+
+
 def pixel_size(aspect: str, tier: str, max_side: int | None = None) -> str:
     """Convert an aspect and area tier to the 'width*height' API field."""
     side = {"1k": 1024, "2k": 2048, "4k": 4096}.get(tier, 2048)
@@ -952,10 +1038,12 @@ def _model_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tu
 
 
 def build_mesh_payload(m: dict, p: dict, refs: list[str], job_index: int) -> tuple[str, dict]:
-    """Only send fields in the verified Meshy schema, before any paid submission."""
+    """Only send fields in the verified 3D schema, before any paid submission."""
     fields = m['mesh_schema']
     if len(refs) > m['max_refs']:
         raise ProviderError(f"{m['label']} accepts at most {m['max_refs']} reference images.")
+    if len(refs) < m.get('min_refs', 0):
+        raise ProviderError(f"{m['label']} needs at least {m['min_refs']} reference images.")
     payload = {}
     for opt in m['options']:
         value = (p.get('options') or {}).get(opt['key'], opt['default'])
@@ -968,8 +1056,24 @@ def build_mesh_payload(m: dict, p: dict, refs: list[str], job_index: int) -> tup
     if 'seed' in fields and p.get('seed') not in ('', None, -1, '-1'):
         payload['seed'] = int(p['seed']) + job_index
     if refs:
-        field = m['edit_image_field']
-        payload[field] = refs if field == 'images' else refs[0]
+        # Named views keep their own slot: params["refs"] carries the slot each URL came from, so a gap
+        # (front + top only, say) never shifts a view into another view's field. Quotes and other callers
+        # without slot info fill the views in order from the front.
+        slots = [r.get('slot') for r in (p.get('refs') or [])]
+        named = m.get('view_fields')
+        if named and len(slots) == len(refs) and all(isinstance(s, int) and 0 <= s < len(named) for s in slots):
+            for s, url in zip(slots, refs):
+                payload[named[s]] = url
+        elif named:
+            for field, url in zip(named, refs):
+                payload[field] = url
+        else:
+            field = m['edit_image_field']
+            payload[field] = refs if field == 'images' else refs[0]
+        if m.get('ordered_views'):
+            order = slots if len(slots) == len(refs) and all(isinstance(s, int) for s in slots) else list(range(len(refs)))
+            if order != list(range(len(refs))):
+                raise ProviderError(f"{m['label']} takes its views in slot order, without gaps.")
     extras = p.get('api_inputs') or {}
     if set(extras) - set(m['api_fields']):
         raise ProviderError('Unsupported additional 3D model input.')
@@ -1155,11 +1259,14 @@ def check_upcoming(http, site: str) -> dict:
 # base_price: WaveSpeed's list price at default settings (text-to-image), from GET /api/v3/models on 2026-11-06.
 MODELS["flux3-klein"].update(family="flux-3-klein", base_price=0.01)   # Distilled
 MODELS["flux2-klein"].update(family="flux-2-klein", base_price=0.01)   # 9B
+MODELS["seedream5-pro"].update(family="seedream-5-pro", base_price=0.045)   # 1.5k, its default tier
+MODELS["wavespeed-ai-hunyuan-3d-v3.6-image-to-3d"].update(family="hunyuan-3d-3.6-image-to-3d")
 
 # Public release date of each model (the maker's launch or general availability; a variant WaveSpeed serves,
 # such as Spicy, Ultra or Multi, carries its base model's date). Shown when hovering a model in Options.
 # Researched 2026-11-06 from the makers' announcements and launch coverage. A model whose launch day could not
-# be confirmed has no date (P-H3 Image, Seedance 2.5 Turbo, Seedance 2.0 Turbo, Kling 4.0 Flash, WAN 3.0 Prime).
+# be confirmed has no date (P-H3 Image, Seedance 2.5 Turbo, Seedance 2.0 Turbo, Kling 4.0 Flash, WAN 3.0 Prime,
+# Seed3D 3.0).
 RELEASED = {
     # Sand AI's launch, MiniMax H3 Image Highspeed's first public API availability,
     # and WaveSpeed's public Copycat model records (created_at, release_stage=release).
@@ -1181,6 +1288,15 @@ RELEASED = {
     "meshy-t2-text-to-3d": "2026-07-13", "meshy-t2-image-to-3d": "2026-07-13",
     "meshy-t2.5-text-to-3d": "2026-10-15", "meshy-t2.5-image-to-3d": "2026-10-15",
     "meshy-n1-retexture": "2026-10-30",
+    # Tripo v2.5's launch: VAST's open-source month post (www.tripo3d.ai/blog/vast-open-source-month);
+    # the maker's own texture_version tag v2.5-20250123 carries the same day.
+    "tripo3d-v2.5-image-to-3d": "2025-01-23", "tripo3d-v2.5-multiview-to-3d": "2025-01-23",
+    # WaveSpeed's public Idol model record (created_at).
+    "wavespeed-ai-idol-image-to-3d": "2026-11-16",
+    # Tencent's Hunyuan 3D 3.6 launch, 2026-11-27:
+    # https://www.tencent.com/tencent-launches-hy3d-3-6-to-advance-professional-3d-asset-generation/
+    "wavespeed-ai-hunyuan-3d-v3.6-text-to-3d": "2026-11-27", "wavespeed-ai-hunyuan-3d-v3.6-image-to-3d": "2026-11-27",
+    # Seed3D 3.0: no maker announcement found; leave undated until its launch day is confirmed (TODO.md).
     "gpt2": "2026-04-21", "gpt26": "2026-11-04", "grok-image2": "2026-08-07",
     "midjourney81": "2026-04-30", "ideogram45": "2026-09-30", "krea3": "2026-10-15", "minimax-h3-2k": "2026-07-31", "gpt25": "2026-09-08", "gpt15": "2025-12-16",
     "seedream5-pro": "2026-07-08", "seedream5-flash": "2026-09-15", "seedream5-lite": "2026-02-13",

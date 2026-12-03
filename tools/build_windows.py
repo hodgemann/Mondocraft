@@ -28,7 +28,8 @@ ASSETS = {
 }
 RUNTIME_DATA = ('index.html', 'ui_core.js', 'tooltips.js', 'themes.js', 'themes.css',
                 'viewer3d.html', 'favicon.ico', 'VERSION', 'LICENSE', 'docs/setup.md',
-                'providers/video_catalog.json', 'providers/meshy_catalog.json')
+                'providers/video_catalog.json', 'providers/meshy_catalog.json',
+                'providers/wavespeed_3d_catalog.json')
 PRIVATE_NAMES = {'config.json', 'history.jsonl', 'prompts.json', 'remix_rejections.json',
                  'prompt_rejections.json', 'model_updates.json', 'refurls.json',
                  'AGENTS.md', 'CLAUDE.md', 'TODO.md', 'UI_STYLE_BIBLE.md', 'mondo_check.md'}
