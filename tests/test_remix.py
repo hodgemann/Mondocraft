@@ -813,7 +813,7 @@ class BflGenerationTests(BflConnection):
         self.assertIsNone(self.s.cached_url("file:" + job["files"][0]))  # 10-minute delivery URLs are not reused
 
     def test_safety_tolerance_defaults_to_each_models_least_strict_level(self):
-        expected = {"bfl-flux31": 7, "bfl-flux3": 4, "bfl-flux3-klein": 4, "bfl-flux3-video": 4, "bfl-flux2-max": 5, "bfl-flux2-pro": 5,
+        expected = {"bfl-flux31": 4, "bfl-flux3": 4, "bfl-flux3-klein": 4, "bfl-flux3-video": 4, "bfl-flux2-max": 5, "bfl-flux2-pro": 5,
                     "bfl-flux2-flex": 5, "bfl-flux2-klein": 5, "bfl-kontext-max": 6, "bfl-kontext-pro": 6,
                     "bfl-flux11-ultra": 6, "bfl-flux11-pro": 6}
         found = {k: o for k, m in self.s.MODELS.items() if m["provider"] == "bfl"
@@ -833,7 +833,7 @@ class BflGenerationTests(BflConnection):
         self.assertEqual(path, "/v1/flux-3.1-image")
         self.assertEqual((payload["mode"], payload["resolution"], payload["aspect_ratio"], payload["output_format"]),
                          ("fast", "2MP", "3:2", "png"))
-        self.assertEqual(payload["safety_tolerance"], 7)
+        self.assertEqual(payload["safety_tolerance"], 4)
         self.assertEqual(payload["grounding"], "auto")
         self.assertNotIn("seed", payload)
         self.assertNotIn("width", payload)
@@ -845,7 +845,7 @@ class BflGenerationTests(BflConnection):
         self.assertEqual(path, "/v1/flux-3.1-image")
         self.assertEqual((payload["mode"], payload["resolution"], payload["output_format"]), ("quality", "1MP", "png"))
         self.assertEqual(payload["images"], ["https://example.com/a.png"])
-        self.assertEqual(payload["safety_tolerance"], 7)
+        self.assertEqual(payload["safety_tolerance"], 4)
         self.assertNotIn("grounding", payload)  # off is the API default: not sent unless chosen
         self.assertEqual(self.s.estimate_cost("bfl-flux31", "16MP", {}, 10, 1)["total_list_usd"], 0.28)
 

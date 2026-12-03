@@ -104,7 +104,7 @@ MODELS = {
             "fast": dict(per_tier={"1MP": .015, "2MP": .024, "4MP": .04, "8MP": .066, "12MP": .089, "16MP": .11})}),
         options=[dict(key="variant", label="Mode", type="select", choices=["quality", "fast"], default="quality"),
                  dict(key="grounding", label="Web research", type="select", choices=["off", "auto", "force"], default="off"),
-                 _safety(7)]),
+                 _safety(4)]),
     "bfl-flux3": _model(
         "FLUX 3 Image", "flux-3-image", "2026-10-01", size="tier", aspects=FLUX3_ASPECTS,
         resolutions=["768sq", "1k", "1.5k", "2k", "4k"], default_resolution="1k", max_refs=10, ref_style="images",
