@@ -2472,6 +2472,69 @@ def list_folders(path: str = "") -> dict:
 
 
 # --------------------------------------------------------------------------
+# The folder button on a result tile: opens this computer's folder window on the output, with the file selected.
+# Windows and WSL go through explorer's /select switch, both through the same base64-encoded PowerShell script the
+# folder dialog uses, so the path never passes through a shell's quoting or cmd's %NAME% expansion.
+# --------------------------------------------------------------------------
+_REVEAL_PS = """$p = __PATH__
+$psi = New-Object System.Diagnostics.ProcessStartInfo
+$psi.FileName = 'explorer.exe'
+$psi.Arguments = ('/select,"{0}"' -f $p)
+[void][System.Diagnostics.Process]::Start($psi)"""
+
+
+def _reveal_ps(path: str) -> list[str]:
+    """powershell.exe running the explorer /select script for a Windows path, base64-encoded so no shell quotes it."""
+    script = _REVEAL_PS.replace("__PATH__", _ps_quote(path))
+    return ["powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand",
+            base64.b64encode(script.encode("utf-16-le")).decode()]
+
+
+def reveal_command(file: str, system: str | None = None, has=None) -> tuple[list[str], bool] | None:
+    """The command that shows `file` in this computer's folder window with it selected, as (command, shell), or None
+    when this computer has no folder window. `system` is "windows", "wsl", "mac" or "linux" (default: detected here);
+    `has(name)` says whether a program is installed (default: shutil.which)."""
+    import shutil
+    import subprocess
+    system = system or ("windows" if sys.platform == "win32" else "mac" if sys.platform == "darwin"
+                        else "wsl" if _is_wsl() else "linux")
+    has = has or shutil.which
+    path = Path(file)
+    if system == "windows":
+        return _reveal_ps(str(path)), False
+    if system == "wsl":
+        win = subprocess.run(["wslpath", "-w", str(path)], capture_output=True, text=True, check=True).stdout.strip()
+        return _reveal_ps(win), False
+    if system == "mac":
+        return ["open", "-R", str(path)], False
+    for exe, args in (("nautilus", ["--select", str(path)]), ("dolphin", ["--select", str(path)]),
+                      ("caja", ["--select", path.as_uri()])):   # caja selects from 1.26 on, with a file URI
+        if has(exe):
+            return [exe, *args], False
+    for exe in ("thunar", "nemo", "pcmanfm", "xdg-open"):   # these open the folder; none of them selects a file
+        if has(exe):
+            return [exe, str(path.parent)], False
+    return None
+
+
+def reveal_file(file: str) -> None:
+    """Open this computer's folder window on `file`, with the file selected. Raises ValueError when `file` is not one
+    of the generated outputs or this computer has no folder window."""
+    with _lock:
+        job = next((j for j in JOBS.values() if file in j["files"]), None)
+        if not job or not safe_image_path(file):
+            raise ValueError("That file is not one of the generated images or videos.")
+    cmd = reveal_command(file)
+    if cmd is None:
+        raise ValueError("This computer has no folder window to open.")
+    command, shell = cmd
+    import subprocess
+    proc = subprocess.Popen(command, shell=shell, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if proc.wait():   # the helper's own exit: a failed start is reported to the page instead of a silent ok
+        raise ValueError("The folder window did not open on this computer.")
+
+
+# --------------------------------------------------------------------------
 # Backup and restore (Options → Backup): one zip of the user's own files, never the generated images and videos.
 # The zip holds config.json, the main workspace's prompt, rejection and history files, refurls.json,
 # model_updates.json, every file in secrets/, and each other workspace's four files under workspace-files/<id>/.
@@ -5253,7 +5316,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "wrong code", "wrong_code": True}, 403)
             return self._send(200, b'{"ok": true}', extra={
                 "Set-Cookie": f"{DEVICE_COOKIE}={token}; Max-Age=315360000; Path=/; Secure; HttpOnly; SameSite=Strict"})
-        if (path.startswith("/api/network") or path == "/api/browse-folder") and not self._local():
+        if (path.startswith("/api/network") or path in ("/api/browse-folder", "/api/reveal")) and not self._local():
             return self._json({"error": "This works on the Mondocraft computer only."}, 403)
         try:
             if path == "/api/network":
@@ -5323,6 +5386,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"path": export_batch_info(body.get("batch", ""), body.get("file") or None)})
             if path == "/api/fave":
                 return self._json({"path": set_fave(body.get("file", ""), body.get("on"))})
+            if path == "/api/reveal":
+                reveal_file(str(body.get("file", "")))
+                return self._json({"ok": True})
             if path == "/api/retry":
                 job = JOBS.get(body.get("job", ""))
                 if not job or job["status"] != "failed":

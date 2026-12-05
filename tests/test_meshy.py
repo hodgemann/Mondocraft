@@ -20,7 +20,7 @@ class MeshyTests(unittest.TestCase):
 
     def test_all_ws_3d_schemas_and_reference_modes(self):
         keys = [k for k, m in ws.MODELS.items() if m.get('kind') == '3d']
-        self.assertEqual(len(keys), 12)
+        self.assertEqual(len(keys), 15)   # six Meshy + nine WaveSpeed 3D endpoints
         for key in keys:
             m = ws.MODELS[key]
             n = max(m.get('min_refs', 0), min(4 if m.get('priority_refs') else 1, m['max_refs']))

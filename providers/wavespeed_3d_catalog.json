@@ -310,6 +310,418 @@
       ]
     }
   },
+  "tripo3d/h3.5/multiview-to-3d": {
+    "model_id": "tripo3d/h3.5/multiview-to-3d",
+    "name": "tripo3d/h3.5/multiview-to-3d",
+    "base_price": 0.48,
+    "description": "Tripo3D H3.5 Multiview-to-3D generates high-quality 3D models from 2-4 multi-angle images with textures and PBR materials.",
+    "type": "image-to-3d",
+    "sort_order": 10000,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/tripo3d/h3.5/multiview-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "auto_size": {
+                "default": false,
+                "description": "Estimate the object size and express model dimensions in meters. Requires textured output. Check the scale before use.",
+                "type": "boolean"
+              },
+              "delight": {
+                "default": false,
+                "description": "Reduce lighting baked into the source before texturing.",
+                "type": "boolean"
+              },
+              "enable_image_autofix": {
+                "default": false,
+                "description": "Request input-image correction before generation. Results and processing time can vary.",
+                "type": "boolean"
+              },
+              "export_uv": {
+                "default": true,
+                "description": "Enable UV unwrapping during generation. Disabling it skips this step; UVs can still be generated during texturing.",
+                "type": "boolean"
+              },
+              "face_limit": {
+                "description": "Maximum number of faces. Omit for adaptive. Up to 2,000,000 (5,000,000 with detailed geometry); at least 5,000.",
+                "maximum": 5000000,
+                "minimum": 5000,
+                "type": "integer"
+              },
+              "generate_parts": {
+                "default": false,
+                "description": "Generate the model as separate editable parts. Parts are untextured.",
+                "type": "boolean"
+              },
+              "geometry_quality": {
+                "default": "standard",
+                "description": "Geometry quality: standard (up to 2 million faces) or detailed (Ultra, up to 5 million faces).",
+                "enum": [
+                  "standard",
+                  "detailed"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "images": {
+                "description": "2 to 4 views of the same object. Positions are front, left, back, right. The first image must be the front view; the second is interpreted as the left view.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 2,
+                "type": "array",
+                "x-accept": "image/*",
+                "x-ui-component": "uploaders"
+              },
+              "model_seed": {
+                "description": "Optional seed for geometry generation. Reuse it with the same inputs and settings for more repeatable results; identical output is not guaranteed.",
+                "type": "integer"
+              },
+              "orientation": {
+                "default": "default",
+                "description": "align_image rotates the model to the source image viewpoint (textured models only).",
+                "enum": [
+                  "default",
+                  "align_image"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "pbr": {
+                "default": true,
+                "description": "Generate PBR materials (base color, metallic, roughness, normal). Turning it on also turns on texture.",
+                "type": "boolean"
+              },
+              "texture": {
+                "default": true,
+                "description": "Generate texture maps. Turn off (with pbr) for an untextured model at a lower price.",
+                "type": "boolean"
+              },
+              "texture_alignment": {
+                "default": "original_image",
+                "description": "What the texture follows: the source image colors or the generated geometry.",
+                "enum": [
+                  "original_image",
+                  "geometry"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "texture_quality": {
+                "default": "standard",
+                "description": "Texture quality: standard, detailed (high resolution), extreme (8K) or fast (same size as standard, quicker).",
+                "enum": [
+                  "standard",
+                  "detailed",
+                  "extreme",
+                  "fast"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "texture_seed": {
+                "description": "Optional seed for texture generation. Keep the other inputs and settings fixed when comparing texture variations; identical output is not guaranteed.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "images"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "images",
+              "texture",
+              "pbr",
+              "texture_quality",
+              "delight",
+              "geometry_quality",
+              "generate_parts",
+              "face_limit",
+              "texture_alignment",
+              "orientation",
+              "enable_image_autofix",
+              "auto_size",
+              "export_uv",
+              "model_seed",
+              "texture_seed"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "tripo3d/h3.5/image-to-3d": {
+    "model_id": "tripo3d/h3.5/image-to-3d",
+    "name": "tripo3d/h3.5/image-to-3d",
+    "base_price": 0.48,
+    "description": "Tripo3D H3.5 Image-to-3D converts a single image into high-quality 3D models with textures and PBR materials.",
+    "type": "image-to-3d",
+    "sort_order": 10000,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/tripo3d/h3.5/image-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "auto_size": {
+                "default": false,
+                "description": "Estimate the object size and express model dimensions in meters. Requires textured output. Check the scale before use.",
+                "type": "boolean"
+              },
+              "delight": {
+                "default": false,
+                "description": "Reduce lighting baked into the source before texturing.",
+                "type": "boolean"
+              },
+              "enable_image_autofix": {
+                "default": false,
+                "description": "Request input-image correction before generation. Results and processing time can vary.",
+                "type": "boolean"
+              },
+              "export_uv": {
+                "default": true,
+                "description": "Enable UV unwrapping during generation. Disabling it skips this step; UVs can still be generated during texturing.",
+                "type": "boolean"
+              },
+              "face_limit": {
+                "description": "Maximum number of faces. Omit for adaptive. Up to 2,000,000 (5,000,000 with detailed geometry); at least 5,000.",
+                "maximum": 5000000,
+                "minimum": 5000,
+                "type": "integer"
+              },
+              "generate_parts": {
+                "default": false,
+                "description": "Generate the model as separate editable parts. Parts are untextured.",
+                "type": "boolean"
+              },
+              "geometry_quality": {
+                "default": "standard",
+                "description": "Geometry quality: standard (up to 2 million faces) or detailed (Ultra, up to 5 million faces).",
+                "enum": [
+                  "standard",
+                  "detailed"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "image": {
+                "description": "Image of the object (PNG, JPEG or WebP, up to 20 MB). A clean background and little occlusion work best.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "model_seed": {
+                "description": "Optional seed for geometry generation. Reuse it with the same inputs and settings for more repeatable results; identical output is not guaranteed.",
+                "type": "integer"
+              },
+              "orientation": {
+                "default": "default",
+                "description": "align_image rotates the model to the source image viewpoint (textured models only).",
+                "enum": [
+                  "default",
+                  "align_image"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "pbr": {
+                "default": true,
+                "description": "Generate PBR materials (base color, metallic, roughness, normal). Turning it on also turns on texture.",
+                "type": "boolean"
+              },
+              "texture": {
+                "default": true,
+                "description": "Generate texture maps. Turn off (with pbr) for an untextured model at a lower price.",
+                "type": "boolean"
+              },
+              "texture_alignment": {
+                "default": "original_image",
+                "description": "What the texture follows: the source image colors or the generated geometry.",
+                "enum": [
+                  "original_image",
+                  "geometry"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "texture_quality": {
+                "default": "standard",
+                "description": "Texture quality: standard, detailed (high resolution), extreme (8K) or fast (same size as standard, quicker).",
+                "enum": [
+                  "standard",
+                  "detailed",
+                  "extreme",
+                  "fast"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "texture_seed": {
+                "description": "Optional seed for texture generation. Keep the other inputs and settings fixed when comparing texture variations; identical output is not guaranteed.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "image",
+              "texture",
+              "pbr",
+              "texture_quality",
+              "delight",
+              "geometry_quality",
+              "generate_parts",
+              "face_limit",
+              "texture_alignment",
+              "orientation",
+              "enable_image_autofix",
+              "auto_size",
+              "export_uv",
+              "model_seed",
+              "texture_seed"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "tripo3d/h3.5/text-to-3d": {
+    "model_id": "tripo3d/h3.5/text-to-3d",
+    "name": "tripo3d/h3.5/text-to-3d",
+    "base_price": 0.48,
+    "description": "Tripo3D H3.5 Text-to-3D generates high-quality 3D models from text descriptions with optional textures and PBR materials.",
+    "type": "text-to-3d",
+    "sort_order": 10000,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/tripo3d/h3.5/text-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "auto_size": {
+                "default": false,
+                "description": "Estimate the object size and express model dimensions in meters. Requires textured output. Check the scale before use.",
+                "type": "boolean"
+              },
+              "delight": {
+                "default": false,
+                "description": "Reduce lighting baked into the source before texturing.",
+                "type": "boolean"
+              },
+              "export_uv": {
+                "default": true,
+                "description": "Enable UV unwrapping during generation. Disabling it skips this step; UVs can still be generated during texturing.",
+                "type": "boolean"
+              },
+              "face_limit": {
+                "description": "Maximum number of faces. Omit for adaptive. Up to 2,000,000 (5,000,000 with detailed geometry); at least 5,000.",
+                "maximum": 5000000,
+                "minimum": 5000,
+                "type": "integer"
+              },
+              "generate_parts": {
+                "default": false,
+                "description": "Generate the model as separate editable parts. Parts are untextured.",
+                "type": "boolean"
+              },
+              "geometry_quality": {
+                "default": "standard",
+                "description": "Geometry quality: standard (up to 2 million faces) or detailed (Ultra, up to 5 million faces).",
+                "enum": [
+                  "standard",
+                  "detailed"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "image_seed": {
+                "description": "Seed for the text-to-image step.",
+                "type": "integer",
+                "x-hidden": true
+              },
+              "model_seed": {
+                "description": "Optional seed for geometry generation. The internal image-generation step has its own seed, so fixing model_seed alone does not guarantee identical output.",
+                "type": "integer"
+              },
+              "negative_prompt": {
+                "description": "What the model should avoid. Up to 255 characters.",
+                "maxLength": 255,
+                "type": "string"
+              },
+              "pbr": {
+                "default": true,
+                "description": "Generate PBR materials (base color, metallic, roughness, normal). Turning it on also turns on texture.",
+                "type": "boolean"
+              },
+              "prompt": {
+                "description": "Description of the 3D object: shape, material, style and scale. Up to 1024 characters.",
+                "maxLength": 1024,
+                "type": "string",
+                "x-ui-component": "textarea"
+              },
+              "texture": {
+                "default": true,
+                "description": "Generate texture maps. Turn off (with pbr) for an untextured model at a lower price.",
+                "type": "boolean"
+              },
+              "texture_quality": {
+                "default": "standard",
+                "description": "Texture quality: standard, detailed (high resolution), extreme (8K) or fast (same size as standard, quicker).",
+                "enum": [
+                  "standard",
+                  "detailed",
+                  "extreme",
+                  "fast"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "texture_seed": {
+                "description": "Optional seed for texture generation. Keep the other inputs and settings fixed when comparing texture variations; identical output is not guaranteed.",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "prompt",
+              "negative_prompt",
+              "image_seed",
+              "texture",
+              "pbr",
+              "texture_quality",
+              "delight",
+              "geometry_quality",
+              "generate_parts",
+              "face_limit",
+              "auto_size",
+              "export_uv",
+              "model_seed",
+              "texture_seed"
+            ]
+          }
+        }
+      ]
+    }
+  },
   "bytedance/seed3d-3.0/image-to-3d": {
     "model_id": "bytedance/seed3d-3.0/image-to-3d",
     "name": "bytedance/seed3d-3.0/image-to-3d",

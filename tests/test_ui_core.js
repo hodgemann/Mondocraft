@@ -97,14 +97,22 @@ test('all six Meshy endpoints have 3D controls, reference requirements and a sep
 const ws3d = (over = {}) => img({kind: '3d', no_aspect: true, aspects: ['auto'], default_aspect: 'auto',
   resolutions: [], formats: [], options: [], api_fields: {}, seed: false, negative: false, ...over});
 
-test('the six new WaveSpeed 3D endpoints keep named views, slot order and a leading front view', () => {
+test('the nine WaveSpeed 3D endpoints keep named views, slot order and a leading front view', () => {
   const catalog = require('../providers/wavespeed_3d_catalog.json');
   assert.deepEqual(Object.keys(catalog).sort(), [
-    'bytedance/seed3d-3.0/image-to-3d', 'tripo3d/v2.5/image-to-3d', 'tripo3d/v2.5/multiview-to-3d',
+    'bytedance/seed3d-3.0/image-to-3d', 'tripo3d/h3.5/image-to-3d', 'tripo3d/h3.5/multiview-to-3d',
+    'tripo3d/h3.5/text-to-3d', 'tripo3d/v2.5/image-to-3d', 'tripo3d/v2.5/multiview-to-3d',
     'wavespeed-ai/hunyuan-3d-v3.6/image-to-3d', 'wavespeed-ai/hunyuan-3d-v3.6/text-to-3d',
     'wavespeed-ai/idol/image-to-3d'].sort());
-  const multi = catalog['tripo3d/v2.5/multiview-to-3d'].api_schema.api_schemas[0].request_schema.properties.images;
-  assert.equal(multi.minItems, 2); assert.equal(multi.maxItems, 4);
+  for (const id of ['tripo3d/v2.5/multiview-to-3d', 'tripo3d/h3.5/multiview-to-3d']) {
+    const multi = catalog[id].api_schema.api_schemas[0].request_schema.properties.images;
+    assert.equal(multi.minItems, 2, id); assert.equal(multi.maxItems, 4, id);
+  }
+  for (const id of ['wavespeed-ai/hunyuan-3d-v3.6/text-to-3d', 'tripo3d/h3.5/text-to-3d']) {
+    const fields = catalog[id].api_schema.api_schemas[0].request_schema.properties;
+    assert.ok(fields.prompt, id);   // a prompt, and no image uploader field, so the panel shows no slots
+    assert.ok(!Object.values(fields).some(p => ['uploader', 'uploaders'].includes(p['x-ui-component'])), id);
+  }
 
   const url = 'https://example.com/view.png', f = form();
   // Named views (Seed3D): a gap keeps each view in its own slot, and the front view leads.
@@ -619,12 +627,25 @@ test('batchHTML gives image and video tiles a fave star, filled for faves', () =
     faves: {'/x/b +++.png': ' +++', '/x/d.png': '', '/x/e +++.webm': ' +++'} }] };
   const html = C.batchHTML({}, b, '', null, '_new');
   assert.equal((html.match(/data-fave=/g) || []).length, 5);
-  assert.match(html, /<div class="tile vid"><video [^>]*><\/video><button class="act fave" data-fave="%2Fx%2Fc.mp4" aria-label="[^"]*" aria-pressed="false" data-tooltip="Mark as a fave: adds _new to the file name">☆/);
-  assert.match(html, /<div class="tile vid"><video [^>]*><\/video><button class="act fave on" data-fave="%2Fx%2Fe%20%2B%2B%2B.webm" aria-label="[^"]*" aria-pressed="true"[^>]*>★/);
+  assert.match(html, /<div class="tile vid"><video [^>]*><\/video><button class="act reveal"[^>]*>.*?<\/button><button class="act fave" data-fave="%2Fx%2Fc.mp4" aria-label="[^"]*" aria-pressed="false" data-tooltip="Mark as a fave: adds _new to the file name">☆/);
+  assert.match(html, /<div class="tile vid"><video [^>]*><\/video><button class="act reveal"[^>]*>.*?<\/button><button class="act fave on" data-fave="%2Fx%2Fe%20%2B%2B%2B.webm" aria-label="[^"]*" aria-pressed="true"[^>]*>★/);
   assert.match(html, /class="act fave on" data-fave="%2Fx%2Fb%20%2B%2B%2B.png" aria-label="[^"]*" aria-pressed="true" data-tooltip="Fave. Click to remove \+\+\+ from the file name.">★/);
   assert.match(html, /class="act fave on" data-fave="%2Fx%2Fd.png" aria-label="[^"]*" aria-pressed="true" data-tooltip="Fave. Click to unmark it.">★/);
   assert.match(html, /class="act fave" data-fave="%2Fx%2Fa.png" aria-label="[^"]*" aria-pressed="false" data-tooltip="Mark as a fave: adds _new to the file name">☆/);
   assert.match(C.batchHTML({}, b, '', null, ''), /data-fave="%2Fx%2Fa.png" aria-label="[^"]*" aria-pressed="false" data-tooltip="Mark as a fave">☆/);
+});
+test('batchHTML gives image and video tiles a reveal button, and 3D and zip tiles none', () => {
+  const b = { id: 'b', model: 'm', prompt: 'p', jobs: [{ id: 'j', status: 'done', files: ['/x/a.png', '/x/c.mp4'] }] };
+  const html = C.batchHTML({}, b, '', null, '_new');
+  assert.equal((html.match(/data-reveal=/g) || []).length, 2);
+  assert.match(html, /data-full="%2Fx%2Fa.png"[^>]*><button class="act reveal" data-reveal="%2Fx%2Fa.png" aria-label="Show in folder" data-tooltip="Show in folder"><svg width="14" height="14"/);
+  assert.match(html, /<button class="act reveal" data-reveal="%2Fx%2Fa.png"[^>]*>.*?<\/button><button class="act fave" data-fave="%2Fx%2Fa.png"/);
+  assert.match(html, /<button class="act reveal" data-reveal="%2Fx%2Fc.mp4" aria-label="Show in folder" data-tooltip="Show in folder"><svg width="14" height="14"/);
+  const mesh = {id: 'mesh', model: 'gone', kind: '3d', created: 1, prompt: 'A wooden chair',
+    jobs: [{id: 'j', status: 'done', files: ['/x/model.glb', '/x/model.stl', '/x/frames.zip']}]};
+  const meshHtml = C.batchHTML({}, mesh, '', null);
+  assert.match(meshHtml, /data-model-result="%2Fx%2Fmodel.glb"/);
+  assert.doesNotMatch(meshHtml, /data-reveal=/);
 });
 test('resultJob finds the job that holds an output', () => {
   const j2 = {id: 'j2', files: ['/x/v.mp4']}, bs = [{jobs: [{id: 'j1', files: ['/x/a.png']}]}, {jobs: [j2, {id: 'j3'}]}];

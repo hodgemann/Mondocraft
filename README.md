@@ -42,7 +42,7 @@ Generated files are saved on the computer running the app. Downloaded outputs ke
 
 ## Installation
 
-Download the [Windows x64 installer (1.132.1)](https://github.com/hodgemann/Mondocraft/releases/download/v1.132.1/Mondocraft-1.132.1-windows-x64-setup.exe) or its [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.132.1/Mondocraft-1.132.1-windows-x64-setup.exe.sha256).
+Download the [Windows x64 installer (1.135.4)](https://github.com/hodgemann/Mondocraft/releases/download/v1.135.4/Mondocraft-1.135.4-windows-x64-setup.exe) or its [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.135.4/Mondocraft-1.135.4-windows-x64-setup.exe.sha256).
 It bundles the runtime and dependencies. Choose an
 installation folder, then open **Mondocraft** from the Start menu. See
 [Windows installer](docs/windows-installer.md) for requirements, uninstall support
@@ -87,6 +87,7 @@ Video-frame references require ffmpeg. The [setup guide](docs/setup.md) covers d
 3. **Codex (OpenAI)** — AI development assistant.
 4. **Claude (Anthropic)** — AI development assistant.
 5. **Qwen Code (Alibaba)** — AI development assistant.
+6. **Grok Build (xAI)** — AI development assistant.
 
 ## License
 

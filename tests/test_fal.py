@@ -187,6 +187,40 @@ class FalTests(unittest.TestCase):
         self.assertIs(body["enable_safety_checker"], False)
         self.assertEqual(body["image_size"], {"width": 1024, "height": 1024})
 
+    def test_flux31_fast_uses_its_own_endpoints_tiers_and_release(self):
+        key = "fal-flux31-fast"
+        model = fal.MODELS[key]
+        p = dict(model=key, prompt="a fox", aspect="16:9", resolution="2k", format="png", options={})
+        path, body = fal.build_payload(p, [], 0, fal.MODELS)
+        self.assertEqual(path, "blackforestlabs/flux-3.1/fast/text-to-image")
+        self.assertEqual((body["aspect_ratio"], body["resolution"], body["output_format"]), ("16:9", "2k", "png"))
+        self.assertIs(body["enable_prompt_expansion"], False)
+        self.assertEqual(body["safety_tolerance"], 2)
+        path, body = fal.build_payload(p, ["https://example.com/fox.png"], 0, fal.MODELS)
+        self.assertEqual((path, body["image_urls"]),
+                         ("blackforestlabs/flux-3.1/fast/edit-image", ["https://example.com/fox.png"]))
+        self.assertEqual(model["resolutions"], ["1k", "2k", "4k"])
+        self.assertEqual(model["released"], "2026-12-03")   # BFL's GA; the provider variant carries the base date
+        self.assertNotIn("priority_refs", model)
+        self.assertFalse(model.get("default_visible"))
+        import server
+        self.assertNotIn(key, server.DEFAULT_VISIBLE_MODELS)   # opt-in: enabled under Options → Models
+
+        # Page price read 2026-12-04: "$0.015 at 1K, $0.04 at 2K, and $0.11 at 4K per image." The estimate
+        # scales the pricing API's base rate by the tier ratios, so a live price drop updates the quote.
+        def http(rate):
+            def send(method, url, **kwargs):
+                self.assertEqual(method, "GET")
+                self.assertIn("blackforestlabs/flux-3.1/fast/", url)
+                return 200, json.dumps({"prices": [{"unit_price": rate, "unit": "images", "currency": "USD"}]}).encode()
+            return send
+        for res, price in (("1k", .015), ("2k", .04), ("4k", .11)):
+            q = fal.estimate_cost(http(.015), fal.BASE, "k", model,
+                                  dict(resolution=res, aspect="1:1", options={}), 0, 1)
+            self.assertAlmostEqual(q["unit_list_usd"], price)
+        q = fal.estimate_cost(http(.01), fal.BASE, "k", model, dict(resolution="2k", aspect="1:1", options={}), 0, 1)
+        self.assertAlmostEqual(q["unit_list_usd"], round(.01 * .04 / .015, 6))
+
     def test_h3_and_flux_max_frame_routes(self):
         p = dict(model="fal-h3-max", prompt="walking", resolution="768P", duration=5, options={"enable_safety_checker": False})
         path, body = fal.build_payload(p, ["https://example.com/a.png", "https://example.com/b.png"], 0, fal.MODELS)

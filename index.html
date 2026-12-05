@@ -124,6 +124,8 @@ span.mini[role=button]{display:inline-block;background:var(--panel2);color:var(-
 .act{font-size:11px;padding:2px 7px;background:#000b;border-color:#fff3;pointer-events:auto}
 .fave{position:absolute;top:6px;right:6px;z-index:2;font-size:14px;line-height:1;padding:3px 6px;color:#fff;opacity:0}
 .tile:hover .fave,.fave:focus-visible,.fave.on{opacity:1}.fave.on{color:var(--accent)}.tile.vid .fave{top:32px}
+.reveal{position:absolute;top:6px;right:38px;z-index:2;font-size:14px;line-height:1;padding:3px 6px;color:#fff;opacity:0;display:flex;align-items:center}
+.tile:hover .reveal,.reveal:focus-visible{opacity:1}.tile.vid .reveal{top:32px}
 .eta{display:block;margin-top:2px;font-variant-numeric:tabular-nums}
 .spin{width:22px;height:22px;border:3px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:s 1s linear infinite;margin:0 auto 6px}
 @keyframes s{to{transform:rotate(360deg)}}
@@ -1507,6 +1509,7 @@ $('out').addEventListener('click',async e=>{
   const fr=e.target.closest('[data-frame]');if(fr){grabFrame(fr);return}
   const dr=e.target.closest('[data-draft]');if(dr){reopen(dr.dataset.draft);return}
   const fv=e.target.closest('[data-fave]');if(fv){toggleFave(fv);return}
+  const rv=e.target.closest('[data-reveal]');if(rv){revealFile(rv);return}
   const ex=e.target.closest('[data-export]');if(ex){exportInfo(ex);return}
   const us=e.target.closest('[data-unsave]');if(us){try{await deletePrompt(us.dataset.unsave)}catch(err){alert(err.message)}return}
   const r=e.target.closest('[data-retry]');if(r){try{await api('/api/retry',{job:r.dataset.retry});poll()}catch(err){alert(err.message)}}
@@ -1521,13 +1524,18 @@ async function setFave(file,on){
   if(path!==file)followRename(file,path);
   poll();return path;
 }
+// The folder button on a tile: opens this computer's folder window on the file, with it selected
+async function revealFile(btn){btn.disabled=true;
+  try{await api('/api/reveal',{file:decodeURIComponent(btn.dataset.reveal)})}
+  catch(err){alert(err.message)}
+  finally{btn.disabled=false}}
 // A renamed result: the results grid, reference slots, video reference boxes and the viewer holding the old path follow
 // it at once. The grid is renamed in place before the next results refresh rebuilds it, so the viewer keeps finding its
 // place: stepping on from a result just made a fave goes to its neighbour.
 function followRename(file,path){
   const old=encodeURIComponent(file),neu=encodeURIComponent(path);
-  for(const el of $('out').querySelectorAll('[data-full],[data-result],[data-fave],[data-useref]'))
-    for(const k of ['full','result','fave','useref'])if(el.dataset[k]===old)el.dataset[k]=neu;
+  for(const el of $('out').querySelectorAll('[data-full],[data-result],[data-fave],[data-useref],[data-reveal]'))
+    for(const k of ['full','result','fave','useref','reveal'])if(el.dataset[k]===old)el.dataset[k]=neu;
   if(state.refs.some(r=>r?.file===file)){commit({refs:state.refs.map(r=>r?.file===file?{...r,file:path}:r)});renderSlots()}
   for(const box of $('apiinputs').querySelectorAll('[data-video-refs]')){
     const v=Core.renamedVideoBox(box.value,!!box.dataset.single,file,path);

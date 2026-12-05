@@ -47,6 +47,7 @@ const CASES = [
   ['seedance25', 'motion'], ['seedance25', 'avatar'], ['kling4', 'frames'], ['kling4', 'extend'],
   ['kling3', 'motion'], ['wan3', 'refs'], ['seedance25-spicy', 'frames'],
   ['bfl-flux31', null], ['bfl-flux3', null], ['bfl-flux2-pro', null], ['bfl-flux2-klein', null], ['bfl-kontext-pro', null],
+  ['flux31', null], ['fal-flux31-fast', null],
   ['bfl-flux3-video', 'frames'], ['bfl-flux3-video', 'extend'],
   ...['upscale', 'hdr', 'reframe', 'alpha-gen'].map(x => ['fal-ltx25-' + x, 'edit']),
   ['minimax-h3-image', null], ['fal-h3-image', null], ['fal-h3-image-highspeed', null],
@@ -55,6 +56,7 @@ const CASES = [
   ['meshy-t2-text-to-3d', null], ['meshy-t2-image-to-3d', null],
   ['meshy-relief', null], ['meshy-n1-retexture', null],
   ['tripo3d-v2.5-image-to-3d', null], ['tripo3d-v2.5-multiview-to-3d', null],
+  ['tripo3d-h3.5-image-to-3d', null], ['tripo3d-h3.5-multiview-to-3d', null], ['tripo3d-h3.5-text-to-3d', null],
   ['bytedance-seed3d-3.0-image-to-3d', null], ['wavespeed-ai-idol-image-to-3d', null],
   ['wavespeed-ai-hunyuan-3d-v3.6-text-to-3d', null], ['wavespeed-ai-hunyuan-3d-v3.6-image-to-3d', null],
   ['fal-hunyuan3d-36', null], ['fal-seedream5-pro-us', null], ['fal-seedream5-pro-us-edit', null],
@@ -104,9 +106,19 @@ const meshyFailures = report => Object.entries(report).filter(([k]) => k.startsW
 const TRIPO_OPTS = ['auto_size', 'delight', 'enable_image_autofix', 'export_uv', 'face_limit', 'generate_parts',
   'model_seed', 'orientation', 'pbr', 'quad', 'smart_low_poly', 'texture', 'texture_alignment', 'texture_quality',
   'texture_seed', 'texture_version'];
+// Tripo H3.5 has no texture_version, quad or smart_low_poly fields and adds geometry_quality; its
+// text-to-3d endpoint drops the image-only fields and adds image_seed and a negative prompt.
+const H35_OPTS = ['auto_size', 'delight', 'enable_image_autofix', 'export_uv', 'face_limit', 'generate_parts',
+  'geometry_quality', 'model_seed', 'orientation', 'pbr', 'texture', 'texture_alignment', 'texture_quality',
+  'texture_seed'];
 const NEW_3D = {
   'tripo3d-v2.5-image-to-3d': {refs: 1, prompt: false, options: TRIPO_OPTS},
   'tripo3d-v2.5-multiview-to-3d': {refs: 4, prompt: false, slots: ['Front view', 'Left view', 'Back view'], options: TRIPO_OPTS},
+  'tripo3d-h3.5-image-to-3d': {refs: 1, prompt: false, options: H35_OPTS},
+  'tripo3d-h3.5-multiview-to-3d': {refs: 4, prompt: false, slots: ['Front view', 'Left view', 'Back view'], options: H35_OPTS},
+  'tripo3d-h3.5-text-to-3d': {refs: 0, prompt: true, options: ['auto_size', 'delight', 'export_uv', 'face_limit',
+    'generate_parts', 'geometry_quality', 'image_seed', 'model_seed', 'pbr', 'texture', 'texture_quality',
+    'texture_seed']},
   'bytedance-seed3d-3.0-image-to-3d': {refs: 6, prompt: false, slots: ['Front view', 'Back view', 'Left view'], options: ['file_format', 'geometry_quality', 'texture_resolution']},
   'wavespeed-ai-idol-image-to-3d': {refs: 1, prompt: false, options: ['num_gaussians', 'remove_background']},
   'wavespeed-ai-hunyuan-3d-v3.6-text-to-3d': {refs: 0, prompt: true, options: ['enable_pbr', 'face_count', 'face_strict_mode', 'generate_type', 'seamless_texture', 'style', 'texture_resolution']},
@@ -151,9 +163,12 @@ const pickerFailures = p => [
     'meshy-n1-retexture': 'October 30, 2026', 'seedream55': 'November 9, 2026',
     'seedream55-layers': 'November 9, 2026',
     'tripo3d-v2.5-image-to-3d': 'January 23, 2025', 'tripo3d-v2.5-multiview-to-3d': 'January 23, 2025',
+    'tripo3d-h3.5-image-to-3d': 'November 25, 2026', 'tripo3d-h3.5-multiview-to-3d': 'November 25, 2026',
+    'tripo3d-h3.5-text-to-3d': 'November 25, 2026',
     'wavespeed-ai-idol-image-to-3d': 'November 16, 2026',
     'wavespeed-ai-hunyuan-3d-v3.6-text-to-3d': 'November 27, 2026',
     'wavespeed-ai-hunyuan-3d-v3.6-image-to-3d': 'November 27, 2026',
+    'flux31': 'December 3, 2026',
   }).flatMap(([key, date]) => p.releaseTitles[key] === 'WaveSpeed · Released ' + date
     ? [] : [key + ' hover text: ' + p.releaseTitles[key]]),
   // Seed3D 3.0 has no confirmed launch date, so its hover names the provider only, never an invented date.
@@ -169,6 +184,8 @@ const pickerFailures = p => [
     p.releaseTitles[key] === 'fal · Released July 8, 2026' ? [] : [key + ': release tooltip']),
   ...(p.releaseTitles['bfl-flux31'] === 'Black Forest Labs · Released December 3, 2026' ? [] :
     ['FLUX 3.1 release tooltip: ' + p.releaseTitles['bfl-flux31']]),
+  ...(p.releaseTitles['fal-flux31-fast'] === 'fal · Released December 3, 2026' ? [] :
+    ['fal FLUX 3.1 Fast release tooltip: ' + p.releaseTitles['fal-flux31-fast']]),
   // Provider filter: Black Forest Labs shows only BFL rows, Include all checks only those, and the hidden rows keep their state.
   ...(!p.filter.options.includes('bfl') ? ['provider filter has no Black Forest Labs option'] : []),
   ...(!p.filter.shown.length || p.filter.shown.some(x => x !== 'bfl') ? ['provider filter shows other providers: ' + p.filter.shown] : []),
@@ -220,6 +237,23 @@ const bflFlux31Failures = report => {
     ...(!r.prompt || !r.aspect || !r.resolution || !r.format || r.duration || r.modes || r.api_inputs.length
       ? ['FLUX 3.1 input controls: ' + JSON.stringify(r)] : []),
   ];
+};
+// FLUX 3.1 on WaveSpeed (quality/fast Mode, the provider content filter) and FLUX 3.1 Image Fast on fal (fast
+// mode already, prompt expansion and safety tolerance): up to 10 references and the usual image controls; no
+// video duration, modes or extra source inputs.
+const flux31Failures = report => {
+  const one = (key, name, options) => {
+    const r = report[key];
+    if (typeof r !== 'object') return [];   // already reported by caseFailures (a missing model)
+    return [
+      ...(r.max_images !== 10 ? [name + ' reference slots: ' + r.max_images] : []),
+      ...(!sameSet(r.options, options) ? [name + ' settings: ' + JSON.stringify(r.options)] : []),
+      ...(!r.prompt || !r.aspect || !r.resolution || !r.format || r.duration || r.modes || r.api_inputs.length
+        ? [name + ' input controls: ' + JSON.stringify(r)] : []),
+    ];
+  };
+  return [...one('flux31', 'FLUX 3.1', ['mode', 'enable_content_filter']),
+          ...one('fal-flux31-fast', 'FLUX 3.1 Fast', ['enable_prompt_expansion', 'safety_tolerance'])];
 };
 // down/up: [offline class, Generate filter, offline-ok dimmed, thumbnail action-row background, version dimmed, Options filter, Options open]
 const offlineFailures = (down, up) => [
@@ -373,7 +407,7 @@ async function reportPicker() {
                .filter(k => k.startsWith('meshy-') || k.startsWith('seedream55') || k.startsWith('fal-ltx25-') || k.startsWith('fal-seedream55')
                  || k.startsWith('tripo3d-') || k.startsWith('bytedance-seed3d-') || k.startsWith('wavespeed-ai-idol-')
                  || k.startsWith('wavespeed-ai-hunyuan-3d-') || k === 'fal-hunyuan3d-36' || k.startsWith('fal-seedream5-pro-us')
-                 || k === 'bfl-flux31').map(k => [k, row(k).dataset.tooltip])),
+                 || k === 'bfl-flux31' || k === 'flux31' || k === 'fal-flux31-fast').map(k => [k, row(k).dataset.tooltip])),
              expected: state.server.money_bag, bflTitle: row('bfl-flux2-pro').dataset.tooltip, wsTitle: row('gpt2').dataset.tooltip, filter,
              autosave: { cancelKept, includeAllSaved, clearAll, boxSaved, menuKept: state.server.visible_models.join() === kept.join() } };
   } finally { window.fetch = realFetch; window.confirm = realConfirm; }
@@ -2065,13 +2099,19 @@ async function reportViewer(page) {
   await page.evaluate(() => { document.getElementById('right').scrollTop = 100; });
   await page.keyboard.press('End'); r.paneEnd = await pane();
   await page.keyboard.press('Home'); r.paneHome = await pane();
-  await page.focus('#rsearchq'); await page.keyboard.press('End'); r.paneField = await pane();
+  // A closed search is visibility:hidden and cannot take focus, so open it first; otherwise End reaches the page and scrolls it
+  await page.evaluate(() => openResultsSearch()); r.fieldFocused = await page.evaluate(() => document.activeElement === document.getElementById('rsearchq'));
+  await page.keyboard.press('End'); r.paneField = await pane();
   await page.evaluate(() => document.getElementById('rsearchq').blur());
   await page.click('#out img[data-full="viewer-s2.svg"]'); await page.waitForTimeout(400);
-  await page.keyboard.press('End'); r.paneViewer = await pane();
+  // Clicking the image scrolls it into view and closing the viewer scrolls back to it, so each guarded End starts from a
+  // settled pane parked at 100: End must leave it there, where an unguarded End would send it to the bottom
+  const park = async () => { let last = -1, now = (await pane()).top; while (now !== last) { await page.waitForTimeout(150); last = now; now = (await pane()).top; }
+    await page.evaluate(() => { document.getElementById('right').scrollTop = 100; }); };
+  await park(); await page.keyboard.press('End'); r.paneViewer = await pane();
   await page.keyboard.press('Escape'); await page.waitForTimeout(100);
   await page.evaluate(() => { document.getElementById('modal').style.display = 'flex'; });
-  await page.keyboard.press('End'); r.paneDialog = await pane();
+  await park(); await page.keyboard.press('End'); r.paneDialog = await pane();
   await page.evaluate(() => { document.getElementById('modal').style.display = 'none'; });
   await page.evaluate(() => { const out = document.getElementById('out'); out.innerHTML = out.dataset.saved; delete out.dataset.saved; poll(); });
   await page.unroute(/\/file\?p=viewer-/);
@@ -2126,9 +2166,10 @@ const viewerFailures = r => [
     ? ['leaving the viewer did not show the last viewed result where the clicked one was: ' + JSON.stringify([r.returned, r.returnedFull])] : []),
   ...(r.paneEnd.max <= 0 || r.paneEnd.top !== r.paneEnd.max ? ['End did not scroll the output pane to its bottom: ' + JSON.stringify(r.paneEnd)] : []),
   ...(r.paneHome.top !== 0 ? ['Home did not scroll the output pane to its top: ' + JSON.stringify(r.paneHome)] : []),
+  ...(!r.fieldFocused ? ['the results search did not take focus, so the text-field End case was not tested'] : []),
   ...(r.paneField.top !== 0 ? ['End scrolled the output pane while the search field had focus'] : []),
-  ...(r.paneViewer.top !== 0 ? ['End scrolled the output pane under the open viewer'] : []),
-  ...(r.paneDialog.top !== 0 ? ['End scrolled the output pane under an open dialog'] : []),
+  ...(r.paneViewer.top !== 100 ? ['End scrolled the output pane under the open viewer: ' + JSON.stringify(r.paneViewer)] : []),
+  ...(r.paneDialog.top !== 100 ? ['End scrolled the output pane under an open dialog: ' + JSON.stringify(r.paneDialog)] : []),
 ];
 // The page asks /api/batches with the filters and search as query fields; the fake results answer both forms.
 const BATCHES_URL = /\/api\/batches(\?|$)/;
@@ -2192,7 +2233,10 @@ async function reportResultPages(page) {
   await page.keyboard.press('PageDown'); await page.waitForTimeout(300); r.keyOlder = await look(); r.keyOlderAsked = asked.at(-1);
   await page.keyboard.press('PageUp'); await page.waitForTimeout(300); r.keyNewer = await look();
   await page.keyboard.press('PageUp'); await page.waitForTimeout(300); r.keyHeldNewer = await look();
-  await page.focus('#rsearchq'); await page.keyboard.press('PageDown'); await page.waitForTimeout(300); r.keyField = await look();
+  // A closed search is visibility:hidden and cannot take focus, so open it first; otherwise the key reaches the page and turns it
+  await page.evaluate(() => openResultsSearch()); await page.waitForTimeout(200);
+  r.fieldFocused = await page.evaluate(() => document.activeElement === document.getElementById('rsearchq'));
+  await page.keyboard.press('PageDown'); await page.waitForTimeout(300); r.keyField = await look();
   await page.evaluate(() => document.getElementById('rsearchq').blur());
   await page.click('#rolder'); await page.waitForTimeout(300);
   await page.keyboard.press('PageDown'); await page.waitForTimeout(300); r.keyHeldOlder = await look();
@@ -2218,6 +2262,7 @@ const resultPagesFailures = r => [
     ? ['PageDown did not turn to the older page: ' + JSON.stringify([r.keyOlder, r.keyOlderAsked])] : []),
   ...(r.keyNewer.label !== 'Page 1' || r.keyNewer.ids.join() !== 'pg0,pg1,pg2' ? ['PageUp did not turn back to the newer page: ' + JSON.stringify(r.keyNewer)] : []),
   ...(r.keyHeldNewer.label !== 'Page 1' ? ['PageUp on the newest page changed the page'] : []),
+  ...(!r.fieldFocused ? ['the results search did not take focus, so the text-field PageDown case was not tested'] : []),
   ...(r.keyField.label !== 'Page 1' ? ['PageDown turned the page while the search field had focus'] : []),
   ...(r.keyHeldOlder.label !== 'Page 2' ? ['PageDown on the last page changed the page'] : []),
   ...(r.keySingle.shown || r.keySingle.label !== 'Page 1' ? ['PageDown changed a single-page result list'] : []),
@@ -3722,7 +3767,7 @@ async function run(cfg, browser) {
     fs.writeFileSync(cfg.dumpFile, JSON.stringify(await dumpPage(page), null, 1));
     console.log('DOM snapshots written to', cfg.dumpFile);
   }
-  return { page, errors, failures: [...optionsSections, ...tooltips, ...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...bflVideoFailures(report), ...bflFlux31Failures(report), ...groupFailures(groups), ...pickerFailures(picker), ...priceFailures(price), ...multiAspectFailures(multiAspect), ...tagFailures(tags), ...refClearFailures(refClear), ...slotDragFailures(slotDrag), ...aspectDragFailures(aspectDrag), ...balanceRowFailures(balanceRows), ...cheaperFailures(cheaper), ...versionFailures(version), ...browseFailures(browse), ...workspaceFailures(workspaces), ...backupFailures(backup), ...workspaceExportFailures(workspaceExport), ...workspaceImportFailures(workspaceImport), ...promptViewerFailures(promptViewer), ...registeredTestFailures(registeredTest), ...framePickerFailures(framePicker), ...remixFailures(remix), ...rejectRemixFailures(rejectRemix), ...remixWarmupFailures(remixWarmup), ...remixLoadWarmupFailures(remixLoadWarmup), ...viewerFailures(viewer), ...viewer3dFailures(viewer3d), ...viewer3dFailures(meshResults), ...titleBarFailures(titleBar), ...resultPagesFailures(resultPages), ...filterFailures(filters), ...samePromptFailures(samePrompt), ...exportDragFailures(exportDrag), ...faveFailures(fave), ...failedCopyFailures(failedCopy), ...countdownFailures(countdown), ...devModeFailures(devMode)] };
+  return { page, errors, failures: [...optionsSections, ...tooltips, ...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...bflVideoFailures(report), ...bflFlux31Failures(report), ...flux31Failures(report), ...groupFailures(groups), ...pickerFailures(picker), ...priceFailures(price), ...multiAspectFailures(multiAspect), ...tagFailures(tags), ...refClearFailures(refClear), ...slotDragFailures(slotDrag), ...aspectDragFailures(aspectDrag), ...balanceRowFailures(balanceRows), ...cheaperFailures(cheaper), ...versionFailures(version), ...browseFailures(browse), ...workspaceFailures(workspaces), ...backupFailures(backup), ...workspaceExportFailures(workspaceExport), ...workspaceImportFailures(workspaceImport), ...promptViewerFailures(promptViewer), ...registeredTestFailures(registeredTest), ...framePickerFailures(framePicker), ...remixFailures(remix), ...rejectRemixFailures(rejectRemix), ...remixWarmupFailures(remixWarmup), ...remixLoadWarmupFailures(remixLoadWarmup), ...viewerFailures(viewer), ...viewer3dFailures(viewer3d), ...viewer3dFailures(meshResults), ...titleBarFailures(titleBar), ...resultPagesFailures(resultPages), ...filterFailures(filters), ...samePromptFailures(samePrompt), ...exportDragFailures(exportDrag), ...faveFailures(fave), ...failedCopyFailures(failedCopy), ...countdownFailures(countdown), ...devModeFailures(devMode)] };
 }
 async function reportFavicon(browser, cfg) {
   const page = await browser.newPage();
@@ -3872,7 +3917,7 @@ async function main(cfg, env) {
         console.log('Options picker:', JSON.stringify(picker));
         console.log('fal Seedream 5.5 controls and rendered release popups:', JSON.stringify(seedream));
         console.log('November models, media inputs and rendered release popups:', JSON.stringify(november));
-        return [...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...seedream55Failures(report), ...bflFlux31Failures(report),
+        return [...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...seedream55Failures(report), ...bflFlux31Failures(report), ...flux31Failures(report),
           ...pickerFailures(picker), ...seedream, ...november, ...errors];
       }
       if (cfg.onlyTransfer) {

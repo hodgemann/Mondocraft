@@ -2,13 +2,17 @@
 
 Verified on 2026-12-01 using WaveSpeed's authenticated **GET /api/v3/models**, free
 **POST /api/v3/model/price** quotes, fal's free **GET /v1/models/pricing** reads and the
-public model pages. No generation was submitted. The six WaveSpeed request schemas are
-saved in `providers/wavespeed_3d_catalog.json`.
+public model pages. No generation was submitted. The nine WaveSpeed request schemas are
+saved in `providers/wavespeed_3d_catalog.json`; the Tripo H3.5 trio was re-read the same way
+on 2026-12-04, and the other six schemas were byte-identical to the saved copies.
 
 | WaveSpeed endpoint | Inputs | List price at the shipped defaults |
 | --- | --- | --- |
 | [tripo3d/v2.5/image-to-3d](https://wavespeed.ai/models/tripo3d/v2.5/image-to-3d) | One source image | $0.324 (standard texture, v3.5 texture model, PBR on) |
 | [tripo3d/v2.5/multiview-to-3d](https://wavespeed.ai/models/tripo3d/v2.5/multiview-to-3d) | 2–4 views, order front, left, back, right; front required | $0.324 (same defaults) |
+| [tripo3d/h3.5/image-to-3d](https://wavespeed.ai/models/tripo3d/h3.5/image-to-3d) | One source image | $0.48 (standard geometry, standard texture, PBR on) |
+| [tripo3d/h3.5/multiview-to-3d](https://wavespeed.ai/models/tripo3d/h3.5/multiview-to-3d) | 2–4 views, order front, left, back, right; front required | $0.48 (same defaults) |
+| [tripo3d/h3.5/text-to-3d](https://wavespeed.ai/models/tripo3d/h3.5/text-to-3d) | Prompt, optional negative prompt | $0.48 (same defaults) |
 | [bytedance/seed3d-3.0/image-to-3d](https://wavespeed.ai/models/bytedance/seed3d-3.0/image-to-3d) | Front view + optional back/left/right/top/bottom | $0.70 (low geometry, 4K texture) |
 | [wavespeed-ai/idol/image-to-3d](https://wavespeed.ai/models/wavespeed-ai/idol/image-to-3d) | One source image | $0.05 (262,144 gaussians) |
 | [wavespeed-ai/hunyuan-3d-v3.6/text-to-3d](https://wavespeed.ai/models/wavespeed-ai/hunyuan-3d-v3.6/text-to-3d) | Prompt, optional style | $3.00 (Normal, 8K, PBR on) |
@@ -19,13 +23,22 @@ Cheapest-best defaults, each confirmed by a free quote to cost the same as the l
 - Tripo texture model `v3.5-20260815` is the same $0.324 as `v2.5-20250123` at standard quality.
   Detailed $0.432, extreme (8K) $0.540, untextured $0.216, quad $0.378, smart_low_poly and
   generate_parts $0.432. Multiview takes its views as a positional array in slot order, no gaps.
+- Tripo H3.5 needs no default override: its own schema defaults are already the cheapest tier.
+  Free quotes 2026-12-04 (identical for all three endpoints): standard geometry with standard or
+  fast textures $0.48, detailed textures $0.60, extreme (8K) $0.72; detailed geometry $0.54
+  geometry-only, $0.66 with standard textures, $0.90 with extreme; separate parts $0.72. `fast`
+  costs the same as `standard` and is the lesser setting, so `standard` stays the default. PBR on,
+  texture on, delight off and export_uv on are the maker's own defaults and free. H3.5 has no
+  `texture_version`, `quad` or `smart_low_poly` field; it adds `geometry_quality` (standard up to
+  2M faces, detailed up to 5M), and its text-to-3d endpoint adds `image_seed` and a negative
+  prompt while dropping `orientation`, `texture_alignment` and `enable_image_autofix`.
 - Seed3D geometry `low` is $0.70 at 4K; medium/high/ultra are $0.80/$1.10/$1.20 and ultra at 8K
   $3.80; 8K adds $0.25. The catalog's own default is medium, so `low` is set explicitly.
 - Hunyuan `texture_resolution` 8K and `enable_pbr` on are free: Normal text-to-3d is $3.00 at
   2K/4K/8K alike (Geometry $1.20); image-to-3d single view $2.10 (Geometry $0.90), multi-view $3.00.
 - Idol outputs a Gaussian-splat `.ply`; it downloads as a file tile, not the mesh viewer.
 
-All nine additions (the six WaveSpeed endpoints and the three fal models) are opt-in: none is a
+All twelve additions (the nine WaveSpeed endpoints and the three fal models) are opt-in: none is a
 program default or in the picker until the user ticks it under Options → Models.
 
 Named views keep their own slot: `params["refs"]` carries the slot each URL came from, so a gap
@@ -33,7 +46,9 @@ Named views keep their own slot: `params["refs"]` carries the slot each URL came
 slot info fill the views in order from the front. Drafts reopen with the gaps preserved.
 
 Release dates (maker launch preferred; a provider variant carries the base model's date):
-Tripo 2.5 both 2025-01-23 (VAST launch, `v2.5-20250123` tag); Idol 2026-11-16 (WaveSpeed record);
+Tripo 2.5 both 2025-01-23 (VAST launch, `v2.5-20250123` tag); Tripo H3.5 all three 2026-11-25
+(VAST announcement "Tripo H3.5 Preview: A New Standard for True Fidelity and 3D Printability",
+https://www.tripo3d.ai/blog/tripo-h3-5); Idol 2026-11-16 (WaveSpeed record);
 Hunyuan 3.6 all three 2026-11-27 (Tencent launch). Seed3D 3.0 has no confirmed launch date, so it
 is left undated rather than given an invented one.
 
@@ -59,7 +74,7 @@ Recheck schemas and prices without generating:
 
 ```sh
 .venv/bin/python tools/inspect_ws_3d.py --output /tmp/ws-3d-catalog.json
-.venv/bin/python tools/check_model_catalog.py --catalog /tmp/ws-3d-catalog.json --models tripo3d-v2.5-image-to-3d tripo3d-v2.5-multiview-to-3d bytedance-seed3d-3.0-image-to-3d wavespeed-ai-idol-image-to-3d wavespeed-ai-hunyuan-3d-v3.6-text-to-3d wavespeed-ai-hunyuan-3d-v3.6-image-to-3d --quote
+.venv/bin/python tools/check_model_catalog.py --catalog /tmp/ws-3d-catalog.json --models tripo3d-v2.5-image-to-3d tripo3d-v2.5-multiview-to-3d tripo3d-h3.5-image-to-3d tripo3d-h3.5-multiview-to-3d tripo3d-h3.5-text-to-3d bytedance-seed3d-3.0-image-to-3d wavespeed-ai-idol-image-to-3d wavespeed-ai-hunyuan-3d-v3.6-text-to-3d wavespeed-ai-hunyuan-3d-v3.6-image-to-3d --quote
 ```
 
 Offline/mocked regression coverage:

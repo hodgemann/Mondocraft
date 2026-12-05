@@ -1,4 +1,4 @@
-"""Re-read the six non-Meshy WaveSpeed 3D endpoints without generating anything.
+"""Re-read the nine non-Meshy WaveSpeed 3D endpoints without generating anything.
 
 Usage: .venv/bin/python tools/inspect_ws_3d.py --output providers/wavespeed_3d_catalog.json
 Only GET /models is called; no credentials are printed. Compare the result with the checked-in
@@ -15,6 +15,7 @@ import server
 
 ENDPOINTS = (
     'tripo3d/v2.5/multiview-to-3d', 'tripo3d/v2.5/image-to-3d',
+    'tripo3d/h3.5/multiview-to-3d', 'tripo3d/h3.5/image-to-3d', 'tripo3d/h3.5/text-to-3d',
     'bytedance/seed3d-3.0/image-to-3d', 'wavespeed-ai/idol/image-to-3d',
     'wavespeed-ai/hunyuan-3d-v3.6/text-to-3d', 'wavespeed-ai/hunyuan-3d-v3.6/image-to-3d',
 )

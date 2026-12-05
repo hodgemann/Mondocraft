@@ -55,6 +55,9 @@ from providers import ProviderError  # noqa: E402  (re-exported: server uses pro
 #   aspects         aspect-ratio choices ("auto" = omit, let the model decide)
 #   aspects_edit    optional narrower list when reference images are present
 #   resolutions     "1k"/"2k"/"4k" style tiers (sequential model turns them into pixels)
+#   size_max        longest side in pixels for models whose size field is "width*height"; the tier is
+#                   scaled down to fit it. edit_size_max replaces it when reference images are present,
+#                   because the generate and edit endpoints of one model can accept different maxima.
 #   formats         output_format choices; empty = model has no such field
 #   options         extra per-model controls, sent as-is in the payload
 #   seed            model accepts "seed" (-1 = random)
@@ -131,6 +134,7 @@ def _image(label: str, t2i: str, edit: str, *, max_refs: int, aspects: list[str]
            resolutions: list[str] | None = None, default_resolution: str | None = None,
            formats: list[str] | None = None, seed: bool = False, negative: bool = False,
            options: list[dict] | None = None, size_max: int | None = None,
+           edit_size_max: int | None = None,
            size_map: dict[str, str] | None = None, edit_image_field: str = "images",
            variants: dict[str, tuple[str, str]] | None = None,
            t2i_only_options: tuple[str, ...] = (), edit_only_options: tuple[str, ...] = (),
@@ -144,7 +148,8 @@ def _image(label: str, t2i: str, edit: str, *, max_refs: int, aspects: list[str]
                 default_resolution=default_resolution or (resolutions[0] if resolutions else None),
                 formats=formats, default_format=_default_format(formats),
                 seed=seed, negative=negative, sequential=False, options=options or [],
-                size_max=size_max, size_map=size_map, edit_image_field=edit_image_field,
+                size_max=size_max, edit_size_max=edit_size_max, size_map=size_map,
+                edit_image_field=edit_image_field,
                 variants=variants, t2i_only_options=t2i_only_options, edit_only_options=edit_only_options,
                 count_per_request=count_per_request, remote_price=True,
                 **({"aspects_edit": aspects_edit} if aspects_edit else {}),
@@ -286,15 +291,36 @@ MODELS.update({
                      max_refs=3, resolutions=["1k", "2k", "4k"], default_resolution="4k", size_max=4096, seed=True),
     "qwen": _image("Qwen Image", "wavespeed-ai/qwen-image/text-to-image", "wavespeed-ai/qwen-image/edit",
                     max_refs=1, resolutions=["1k"], formats=_FMT, size_max=1536, seed=True, edit_image_field="image"),
+    # Alibaba caps WAN image output by total pixels, and the cap differs between the generate and edit
+    # endpoints (maker API references read 2026-12-04): wan2.7-image offers 1K/2K only — 4K is Pro-only;
+    # wan2.6-t2i tops out at 1440*1440 while wan2.6-image reaches 2048*2048; wan2.5-t2i-preview tops out at
+    # 1440*1440 while wan2.5-i2i-preview reaches only 1280*1280. WaveSpeed's schema maxima (4096 / 2880 /
+    # 2560) are looser than what its endpoints accept, so the tiers are clamped to the maker's own limits.
     "wan27-image": _image("WAN 2.7", "alibaba/wan-2.7/text-to-image", "alibaba/wan-2.7/image-edit",
-                           max_refs=9, resolutions=["1k", "2k", "4k"], default_resolution="4k", size_max=4096, seed=True,
+                           max_refs=9, resolutions=["1k", "2k"], default_resolution="2k", size_max=2048, seed=True,
                            options=[dict(key="thinking_mode", label="Thinking mode", type="bool", default=True)],
                            t2i_only_options=("thinking_mode",)),
     "wan26-image": _image("WAN 2.6", "alibaba/wan-2.6/text-to-image", "alibaba/wan-2.6/image-edit",
-                           max_refs=3, resolutions=["1k", "2k"], default_resolution="2k", size_max=2880, seed=True, options=_EXPAND),
+                           max_refs=3, resolutions=["1k", "2k"], default_resolution="2k", size_max=1440,
+                           edit_size_max=2048, seed=True, options=_EXPAND),
     "wan25-image": _image("WAN 2.5", "alibaba/wan-2.5/text-to-image", "alibaba/wan-2.5/image-edit",
-                           max_refs=2, resolutions=["1k", "2k"], default_resolution="2k", size_max=2560, seed=True, negative=True,
+                           max_refs=2, resolutions=["1k", "2k"], default_resolution="2k", size_max=1440,
+                           edit_size_max=1280, seed=True, negative=True,
                            options=_EXPAND, t2i_only_options=("enable_prompt_expansion",)),
+    # FLUX 3.1 Image (BFL GA 2026-12-03): quality and fast modes, 1K/2K/4K tiers, up to 10 reference images,
+    # no seed field. Schemas from GET /api/v3/models and free price quotes on 2026-12-04: quality $0.03/$0.06/$0.28
+    # and fast $0.015/$0.04/$0.11 at 1k/2k/4k; the edit endpoint prices the same and its references are free.
+    # Omitting aspect_ratio on edit follows the first image ("auto"); bounding_boxes and mask_image have no page
+    # control and are not sent, like the BFL provider's own FLUX 3.1 entry.
+    "flux31": _image("FLUX 3.1", "black-forest-labs/flux-3.1-image/text-to-image",
+                     "black-forest-labs/flux-3.1-image/edit", max_refs=10,
+                     aspects=["21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1",
+                              "4:5", "3:4", "5:7", "2:3", "9:16", "1:2"],
+                     aspects_edit=["auto", "21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1",
+                                   "4:5", "3:4", "5:7", "2:3", "9:16", "1:2"],
+                     resolutions=["1k", "2k", "4k"], formats=["jpeg", "png"],
+                     options=[dict(key="mode", label="Mode", type="select",
+                                   choices=["quality", "fast"], default="quality")]),
     "flux3-klein": _image("FLUX 3 Klein", "wavespeed-ai/flux-3-klein-image-distilled/text-to-image",
                            "wavespeed-ai/flux-3-klein-image-distilled/edit", max_refs=3,
                            resolutions=["1k", "1.5k", "2k"], formats=_FMT, seed=True,
@@ -661,13 +687,18 @@ def _meshy_models() -> dict:
 MODELS.update(_meshy_models())
 
 
-# Tripo 2.5, Seed3D 3.0, Idol and Hunyuan 3D 3.6: GET /models entries checked in on 2026-12-01
-# (tools/inspect_ws_3d.py re-reads them). Defaults follow verified free price quotes: the cheapest tier,
-# and the next tier up when it costs the same — Hunyuan's 8k textures are free, and Tripo's v3.5 texturer
-# costs the same as v2.5 while delight (on by default) only works with it.
+# Tripo 2.5 and H3.5, Seed3D 3.0, Idol and Hunyuan 3D 3.6: GET /models entries checked in on 2026-12-01,
+# the H3.5 trio on 2026-12-04 (tools/inspect_ws_3d.py re-reads them). Defaults follow verified free price
+# quotes: the cheapest tier, and the next tier up when it costs the same — Hunyuan's 8k textures are free, and
+# Tripo's v3.5 texturer costs the same as v2.5 while delight (on by default) only works with it. Tripo H3.5
+# needs no override: its own schema defaults are already the cheapest tier ($0.48), and its "fast" texture
+# quality costs the same as "standard" while being the lesser setting, so standard stays the default.
 _WS_3D_LABELS = {
     'tripo3d/v2.5/image-to-3d': 'Tripo 2.5 Image to 3D',
     'tripo3d/v2.5/multiview-to-3d': 'Tripo 2.5 Multiview to 3D',
+    'tripo3d/h3.5/image-to-3d': 'Tripo H3.5 Image to 3D',
+    'tripo3d/h3.5/multiview-to-3d': 'Tripo H3.5 Multiview to 3D',
+    'tripo3d/h3.5/text-to-3d': 'Tripo H3.5 Text to 3D',
     'bytedance/seed3d-3.0/image-to-3d': 'Seed3D 3.0 Image to 3D',
     'wavespeed-ai/idol/image-to-3d': 'Idol Image to 3D',
     'wavespeed-ai/hunyuan-3d-v3.6/text-to-3d': 'Hunyuan 3D 3.6 Text to 3D',
@@ -680,8 +711,9 @@ _WS_3D_DEFAULTS = {
     'wavespeed-ai/hunyuan-3d-v3.6/text-to-3d': {'texture_resolution': '8k', 'enable_pbr': True},
     'wavespeed-ai/hunyuan-3d-v3.6/image-to-3d': {'texture_resolution': '8k', 'enable_pbr': True},
 }
-_WS_3D_BASE_PRICE = {  # list price at the defaults above, from free quotes on 2026-12-01
+_WS_3D_BASE_PRICE = {  # list price at the defaults above, from free quotes on 2026-12-01 (H3.5: 2026-12-04)
     'tripo3d/v2.5/image-to-3d': 0.324, 'tripo3d/v2.5/multiview-to-3d': 0.324,
+    'tripo3d/h3.5/image-to-3d': 0.48, 'tripo3d/h3.5/multiview-to-3d': 0.48, 'tripo3d/h3.5/text-to-3d': 0.48,
     'bytedance/seed3d-3.0/image-to-3d': 0.70,   # low geometry; the catalog's 0.80 is its medium default
     'wavespeed-ai/idol/image-to-3d': 0.05,
     'wavespeed-ai/hunyuan-3d-v3.6/text-to-3d': 3.00,
@@ -690,10 +722,11 @@ _WS_3D_BASE_PRICE = {  # list price at the defaults above, from free quotes on 2
 
 
 def _ws_3d_models() -> dict:
-    """Six more 3D endpoints from the same catalog shape as Meshy's.
+    """Nine more 3D endpoints from the same catalog shape as Meshy's.
 
     Named views (Seed3D, Hunyuan image-to-3d) map one reference slot to one API field, in the schema's
-    x-order-properties order; Tripo multiview takes one positional array, front first, 2 to 4 views.
+    x-order-properties order; Tripo multiview (v2.5 and H3.5) takes one positional array, front first,
+    2 to 4 views.
     """
     catalog = json.loads(Path(__file__).with_name('wavespeed_3d_catalog.json').read_text())
     result = {}
@@ -961,8 +994,9 @@ def _model_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tu
     elif m.get("size_map"):
         payload["size"] = m["size_map"].get(p.get("aspect"), m["size_map"][m["default_aspect"]])
     elif m.get("size_max"):
+        limit = m.get("edit_size_max") if refs and m.get("edit_size_max") else m["size_max"]
         payload["size"] = pixel_size(p.get("aspect") or m["default_aspect"],
-                                     p.get("resolution") or m["default_resolution"], m["size_max"])
+                                     p.get("resolution") or m["default_resolution"], limit)
     else:
         if p.get("aspect") and p["aspect"] != "auto":
             payload["aspect_ratio"] = p["aspect"]
@@ -1291,6 +1325,11 @@ RELEASED = {
     # Tripo v2.5's launch: VAST's open-source month post (www.tripo3d.ai/blog/vast-open-source-month);
     # the maker's own texture_version tag v2.5-20250123 carries the same day.
     "tripo3d-v2.5-image-to-3d": "2025-01-23", "tripo3d-v2.5-multiview-to-3d": "2025-01-23",
+    # Tripo H3.5 Preview: VAST's announcement, "Tripo H3.5 Preview: A New Standard for True Fidelity and
+    # 3D Printability", Tripo Team, Nov 25, 2026 (https://www.tripo3d.ai/blog/tripo-h3-5). The three
+    # WaveSpeed endpoints are that release, so all three carry its day.
+    "tripo3d-h3.5-image-to-3d": "2026-11-25", "tripo3d-h3.5-multiview-to-3d": "2026-11-25",
+    "tripo3d-h3.5-text-to-3d": "2026-11-25",
     # WaveSpeed's public Idol model record (created_at).
     "wavespeed-ai-idol-image-to-3d": "2026-11-16",
     # Tencent's Hunyuan 3D 3.6 launch, 2026-11-27:
@@ -1310,6 +1349,10 @@ RELEASED = {
     "wan25-image": "2025-09-24", "wan25-video": "2025-09-24", "wan26-image": "2025-12-16", "wan26-video": "2025-12-16",
     "wan26-spicy": "2025-12-16", "wan27-image": "2026-04-01", "wan27-video": "2026-04-07", "wan27-spicy": "2026-04-07",
     "wan3": "2026-08-24", "wan3-spicy": "2026-08-24",
+    # FLUX 3.1 Image: Black Forest Labs' general availability, 2026-12-03 (the API reference at
+    # https://docs.bfl.ml/api-reference/utility/generate-an-image-with-flux-3-1.md and the 3 December 2026
+    # launch coverage); a provider variant carries the base model's date.
+    "flux31": "2026-12-03",
     "flux3-klein": "2026-10-15", "flux2-klein": "2026-01-15", "z-image-turbo": "2025-11-27",
     "seedance20": "2026-02-12", "seedance20-spicy": "2026-02-12", "seedance20-mini": "2026-06-15",
     "seedance25": "2026-07-31", "seedance25-spicy": "2026-07-31",

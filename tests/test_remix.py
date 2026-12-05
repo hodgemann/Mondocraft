@@ -488,14 +488,14 @@ class ImageCatalogTests(Base):
                     "GPT Image 2.6", "GPT Image 2.5", "GPT Image 2", "GPT Image 1.5", "Nano Banana 2.1", "Nano Banana 2",
                     "Nano Banana Pro", "Nano Banana 2 Lite", "Nano Banana", "MiniMax H3", "P-H3 Image", "Qwen Image 3.0",
                     "Qwen Image 2.0", "Qwen Image", "WAN 2.7", "WAN 2.6", "WAN 2.5",
-                    "FLUX 3 Klein", "FLUX 2 Klein", "Z-Image Turbo",
+                    "FLUX 3.1", "FLUX 3 Klein", "FLUX 2 Klein", "Z-Image Turbo",
                     "Grok Imagine Image 2.0", "Midjourney V8.1", "Ideogram 4.5", "Krea 3", "MiniMax H3 Image",
                     "Ideogram 4.6", "MAI Image 2.7", "MAI Image 2.7 Flash", "Bria RMBG 3.0",
                     "Kling Image 4.0 Edit", "Kling Image 4.0 Image Set"}
         labels = {m["label"] for m in self.s.MODELS.values() if not self.s.is_video(m)}
         self.assertTrue(expected <= labels, expected - labels)
         self.assertEqual(len([m for m in self.s.MODELS.values()
-                              if m.get("remote_price") and m.get('kind') != '3d' and not self.s.is_video(m) and m["provider"] == "wavespeed"]), 37)
+                              if m.get("remote_price") and m.get('kind') != '3d' and not self.s.is_video(m) and m["provider"] == "wavespeed"]), 38)
         self.assertTrue(all(k in self.s.visible_models() for k in self.s.DEFAULT_VISIBLE_MODELS))
         self.assertFalse(any(k in self.s.visible_models() for k, m in self.s.MODELS.items()
                              if m.get("remote_price") and not m.get("default_visible")))
@@ -523,7 +523,7 @@ class ImageCatalogTests(Base):
         self.assertEqual((path, body["sref"], body["quality"], body["stylize"]), ("midjourney/text-to-image", U[0], 4, 250))
         self.assertNotIn("images", body)
         for key in ("gpt26", "grok-image2", "midjourney81", "ideogram45", "krea3", "minimax-h3-2k", "minimax-h3-image",
-                    "fal-h3-image", "fal-h3-image-highspeed"):
+                    "fal-h3-image", "fal-h3-image-highspeed", "flux31"):
             self.assertTrue(self.s.MODELS[key]["released"])
             self.assertNotIn(key, self.s.visible_models())
 
@@ -595,6 +595,44 @@ class ImageCatalogTests(Base):
         self.assertEqual(path, "wavespeed-ai/p-h3-image/edit")
         self.assertEqual(body["images"], ["https://example.com/ref.png"])
         self.assertEqual(self.s.MODELS["p-h3"]["default_resolution"], "1k")
+
+    def test_flux31_offers_both_modes_and_follows_the_first_image_on_auto(self):
+        ref = ["https://example.com/ref.png"]
+        build = lambda refs=(), aspect="1:1", **options: self.s.build_payload(
+            dict(model="flux31", prompt="a cat", aspect=aspect, resolution="2k", format="png",
+                 options={"mode": "fast", **options}), list(refs), 0)
+        path, payload = build()
+        self.assertEqual((path, payload["mode"], payload["resolution"]),
+                         ("black-forest-labs/flux-3.1-image/text-to-image", "fast", "2k"))
+        self.assertNotIn("seed", payload)   # the endpoint has no seed field
+        path, payload = build(ref[:1], aspect="auto")
+        self.assertEqual(path, "black-forest-labs/flux-3.1-image/edit")
+        self.assertEqual(payload["images"], ref)
+        self.assertNotIn("aspect_ratio", payload)   # auto: the edit endpoint follows the first image
+        model = self.s.MODELS["flux31"]
+        self.assertEqual((model["released"], model["default_format"]), ("2026-12-03", "png"))
+        self.assertEqual(model["aspects_edit"][0], "auto")
+        self.assertNotIn("priority_refs", model)
+        self.assertNotIn("flux31", self.s.DEFAULT_VISIBLE_MODELS)   # opt-in: enabled under Options → Models
+
+    def test_wan_image_sizes_stay_within_the_maker_resolution_limits(self):
+        # Longest side of the "width*height" field that keeps the total pixels inside the maker's cap,
+        # per endpoint (Alibaba API references read 2026-12-04). 4K is beyond every one of them.
+        ref = ["https://example.com/ref.png"]
+        limits = {"wan25-image": (1440, 1280), "wan26-image": (1440, 2048), "wan27-image": (2048, 2048)}
+        for model, (generate_side, edit_side) in limits.items():
+            m = self.s.MODELS[model]
+            self.assertNotIn("4k", m["resolutions"], model)
+            for refs, side in (((), generate_side), (ref, edit_side)):
+                _, body = self.s.build_payload(dict(model=model, prompt="a cat", aspect="1:1",
+                                                    resolution=m["default_resolution"], options={}), refs, 0)
+                self.assertEqual(body["size"], f"{side}*{side}", model)
+                for aspect in ("16:9", "9:16", "21:9", "3:4"):
+                    for tier in m["resolutions"]:
+                        _, body = self.s.build_payload(dict(model=model, prompt="a cat", aspect=aspect,
+                                                            resolution=tier, options={}), refs, 0)
+                        width, height = (int(x) for x in body["size"].split("*"))
+                        self.assertLessEqual(max(width, height), side, f"{model} {tier} {aspect}")
 
     def test_new_model_payloads_use_their_own_fields_and_endpoints(self):
         p = dict(model="gpt25", prompt="a cat", aspect="3:2", resolution="2k", format="png",

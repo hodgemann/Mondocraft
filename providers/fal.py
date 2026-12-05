@@ -197,10 +197,10 @@ def _new_image_estimate(m, p, n_refs, count):
                 upper_bound=upper_bound)
 
 
-def _image(label, text, edit, released, *, klein=False, family=None):
+def _image(label, text, edit, released, *, klein=False, family=None, resolutions=None):
     return dict(label=label, provider=KEY_NAME, kind="image", released=released, endpoint=text, edit_endpoint=edit,
                 max_refs=10, aspects=IMAGE_ASPECTS, aspects_edit=["auto"] + IMAGE_ASPECTS,
-                default_aspect="1:1", resolutions=["768sq", "1k", "1.5k", "2k", "4k"],
+                default_aspect="1:1", resolutions=resolutions or ["768sq", "1k", "1.5k", "2k", "4k"],
                 default_resolution="1k", formats=["png", "jpeg", "webp"] if klein else ["jpeg", "png"],
                 default_format="png", seed=klein, negative=False, sequential=False,
                 count_per_request=1, remote_price=True, family=family,
@@ -464,6 +464,13 @@ MODELS = {
     "fal-h3-max": _video("H3 Max by fal", "minimax/h3-max/image-to-video", "2026-08-23", h3=True),
     "fal-h3-max-turbo": _video("H3 Max Turbo by fal", "minimax/h3-max-turbo/image-to-video", "2026-09-02", h3=True, turbo=True),
     "fal-flux3-max-video": _video("FLUX 3 Max by fal", "blackforestlabs/flux-3-max/text-to-video", "2026-10-16"),
+    # FLUX 3.1 Image Fast: fal's fast-mode endpoints of Black Forest Labs' 2026-12-03 release, so they carry the
+    # base model's date. Published OpenAPI schemas read 2026-12-04: aspect_ratio and the 1K/2K/4K resolution
+    # tiers, prompt expansion off by default, safety tolerance 0-4 default 2, and up to 10 reference images on
+    # edit ("the first controls auto aspect ratio"). No quality mode here: fast is a separate endpoint.
+    "fal-flux31-fast": _image("FLUX 3.1 Image Fast on fal", "blackforestlabs/flux-3.1/fast/text-to-image",
+                              "blackforestlabs/flux-3.1/fast/edit-image", "2026-12-03",
+                              resolutions=["1k", "2k", "4k"]),
     "fal-flux3-image": _image("FLUX 3 Image on fal", "blackforestlabs/flux-3/text-to-image",
                               "blackforestlabs/flux-3/edit-image", "2026-10-01", family="flux-3-image"),
     "fal-flux3-klein": _image("FLUX 3 Klein on fal", "blackforestlabs/flux-3/klein/text-to-image",
@@ -471,6 +478,11 @@ MODELS = {
     "fal-h3-image": _h3_image("H3 Image by fal", "minimax/h3-image", "2026-11-10", "standard"),
     "fal-h3-image-highspeed": _h3_image("H3 Image Highspeed by fal", "minimax/h3-image/highspeed", "2026-11-10", "highspeed"),
 }
+
+# FLUX 3.1 Image Fast page price (model page read 2026-12-04): "$0.015 at 1K, $0.04 at 2K, and $0.11 at 4K per
+# image. The price depends only on the selected resolution; aspect ratio does not change it." estimate_cost scales
+# the pricing API's $0.015 base rate by these tiers, so a live price change keeps the tier ratios.
+MODELS["fal-flux31-fast"].update(price_base=.015, price_tiers={"1k": .015, "2k": .04, "4k": .11})
 
 
 def _data_uri(value: str) -> str:
@@ -824,9 +836,10 @@ def estimate_cost(http, base: str, key: str, m: dict, p: dict, n_refs: int, coun
         unit = round(rate * factor * seconds, 6)
         note = f"Estimate: {count} × {seconds} s at fal's current base rate, adjusted for {res}."
     else:
-        base_rate = .009 if m["image_style"] == "klein" else .048
-        tiers = ({"768sq": .008, "1k": .009, "1.5k": .011, "2k": .014, "4k": .036} if m["image_style"] == "klein" else
-                 {"768sq": .041, "1k": .048, "1.5k": .07, "2k": .10, "4k": .607})
+        base_rate = m.get("price_base") or (.009 if m["image_style"] == "klein" else .048)
+        tiers = m.get("price_tiers") or (
+            {"768sq": .008, "1k": .009, "1.5k": .011, "2k": .014, "4k": .036} if m["image_style"] == "klein" else
+            {"768sq": .041, "1k": .048, "1.5k": .07, "2k": .10, "4k": .607})
         unit = round(rate * tiers[res] / base_rate, 6)
         note = f"Estimate: {count} × fal's current {res} image rate."
     return dict(unit_list_usd=unit, count=count, total_list_usd=round(unit * count, 6), discount_pct=0,
