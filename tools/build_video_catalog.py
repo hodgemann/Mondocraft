@@ -15,6 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 MODES = (("text", "text-to-video"), ("frames", "image-to-video"), ("refs", "reference-to-video"),
          ("edit", "video-edit"), ("extend", "video-extend"), ("motion", "motion-control"), ("avatar", "talking-avatar"))
 EDIT_PART = {"grok": "edit-video"}
+# Fields WaveSpeed documents for an endpoint but leaves out of its machine-readable schema; added when absent.
+# MAGI-2 seed: the 2026-12-07 schema dropped it from text, frames and refs, while WaveSpeed's MAGI-2 docs and model
+# pages still list "seed | No | Integer from 0 to 2147483647. Omit for a random seed." (checked 2026-12-07).
+DOCUMENTED_FIELDS = {"magi-2": {mode: {"seed": {"type": "integer", "minimum": 0, "maximum": 2147483647}}
+                                for mode in ("text", "frames", "refs")}}
 # The original flagship video models: shown in the model menu by default.
 DEFAULT_VISIBLE = {"seedance25", "seedance20", "kling4", "wan3"}
 
@@ -30,6 +35,8 @@ FAMILIES = {
     "minimax-h3-video": ("MiniMax H3", "wavespeed-ai/minimax-h3", ""),
     "minimax-h3-2k": ("MiniMax H3 2K", "minimax/h3", ""),   # MiniMax's own hosted H3, up to 2K
     "wan3-prime": ("WAN 3.0 Prime", "alibaba/wan-3.0-prime", ""),
+    "happywan": ("HappyWan", "alibaba/happywan", ""),
+    "happywan-prime": ("HappyWan Prime", "alibaba/happywan-prime", ""),
     "kling4-flash": ("Kling 4.0 Flash", "kwaivgi/kling-v4.0-flash", ""),
     "kling3": ("Kling 3.0", "kwaivgi/kling-v3.0-pro", ""),
     "kling3-turbo": ("Kling 3.0 Turbo", "kwaivgi/kling-v3-turbo-pro", ""),
@@ -83,6 +90,8 @@ def main(path):
                     fields[name]["items_type"] = prop["items"]["type"]
                 if "maxLength" in prop.get("items", {}):
                     fields[name]["item_max_length"] = prop["items"]["maxLength"]
+            for name, prop in DOCUMENTED_FIELDS.get(key, {}).get(mode, {}).items():
+                fields.setdefault(name, prop)
             endpoints[mode] = {"id": endpoint, "fields": fields, "required": schema.get("required", [])}
         if key == "veo31-lite":
             endpoint = base + "/start-end-to-video"

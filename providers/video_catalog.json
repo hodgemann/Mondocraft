@@ -27,6 +27,14 @@
             "type": "boolean",
             "default": true
           },
+          "output_format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "mov"
+            ],
+            "default": "mp4"
+          },
           "prompt": {
             "type": "string"
           },
@@ -79,6 +87,14 @@
           "last_image": {
             "type": "string"
           },
+          "output_format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "mov"
+            ],
+            "default": "mp4"
+          },
           "prompt": {
             "type": "string"
           },
@@ -123,6 +139,14 @@
             "type": "boolean",
             "default": true
           },
+          "output_format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "mov"
+            ],
+            "default": "mp4"
+          },
           "prompt": {
             "type": "string"
           },
@@ -162,6 +186,14 @@
           "generate_audio": {
             "type": "boolean",
             "default": true
+          },
+          "output_format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "mov"
+            ],
+            "default": "mp4"
           },
           "prompt": {
             "type": "string"
@@ -625,6 +657,14 @@
             ],
             "default": 5
           },
+          "dynamic_range": {
+            "type": "string",
+            "enum": [
+              "sdr",
+              "hdr"
+            ],
+            "default": "sdr"
+          },
           "prompt": {
             "type": "string"
           },
@@ -632,7 +672,8 @@
             "type": "string",
             "enum": [
               "720p",
-              "1080p"
+              "1080p",
+              "4k"
             ],
             "default": "720p"
           }
@@ -687,6 +728,14 @@
             ],
             "default": 5
           },
+          "dynamic_range": {
+            "type": "string",
+            "enum": [
+              "sdr",
+              "hdr"
+            ],
+            "default": "sdr"
+          },
           "image": {
             "type": "string"
           },
@@ -705,13 +754,15 @@
             "type": "string",
             "enum": [
               "720p",
-              "1080p"
+              "1080p",
+              "4k"
             ],
             "default": "720p"
           }
         },
         "required": [
-          "image"
+          "image",
+          "prompt"
         ]
       },
       "refs": {
@@ -767,6 +818,14 @@
             ],
             "default": 5
           },
+          "dynamic_range": {
+            "type": "string",
+            "enum": [
+              "sdr",
+              "hdr"
+            ],
+            "default": "sdr"
+          },
           "images": {
             "type": "array",
             "maxItems": 10,
@@ -783,7 +842,8 @@
             "type": "string",
             "enum": [
               "720p",
-              "1080p"
+              "1080p",
+              "4k"
             ],
             "default": "720p"
           },
@@ -863,7 +923,8 @@
             "type": "string",
             "enum": [
               "720p",
-              "1080p"
+              "1080p",
+              "4k"
             ],
             "default": "720p"
           },
@@ -923,7 +984,8 @@
             "type": "string",
             "enum": [
               "720p",
-              "1080p"
+              "1080p",
+              "4k"
             ],
             "default": "720p"
           },
@@ -1948,6 +2010,10 @@
             ],
             "default": 5
           },
+          "enable_prompt_expansion": {
+            "type": "boolean",
+            "default": true
+          },
           "prompt": {
             "type": "string"
           },
@@ -1990,6 +2056,10 @@
               15
             ],
             "default": 5
+          },
+          "enable_prompt_expansion": {
+            "type": "boolean",
+            "default": true
           },
           "image": {
             "type": "string"
@@ -2053,6 +2123,10 @@
               15
             ],
             "default": 5
+          },
+          "enable_prompt_expansion": {
+            "type": "boolean",
+            "default": true
           },
           "prompt": {
             "type": "string"
@@ -2123,6 +2197,10 @@
               15
             ]
           },
+          "enable_prompt_expansion": {
+            "type": "boolean",
+            "default": true
+          },
           "generate_audio": {
             "type": "boolean",
             "default": true
@@ -2183,6 +2261,10 @@
               15
             ],
             "default": 5
+          },
+          "enable_prompt_expansion": {
+            "type": "boolean",
+            "default": true
           },
           "last_image": {
             "type": "string"
@@ -2251,7 +2333,8 @@
             "default": 5
           },
           "prompt": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 7000
           },
           "resolution": {
             "type": "string",
@@ -2294,7 +2377,8 @@
             "type": "string"
           },
           "prompt": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 7000
           },
           "resolution": {
             "type": "string",
@@ -2344,7 +2428,8 @@
             "default": 5
           },
           "prompt": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 7000
           },
           "reference_audios": {
             "type": "array",
@@ -2640,6 +2725,586 @@
       }
     }
   },
+  "happywan": {
+    "label": "HappyWan",
+    "endpoints": {
+      "text": {
+        "id": "alibaba/happywan/text-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4",
+              "21:9"
+            ],
+            "default": "16:9"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 45,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "frames": {
+        "id": "alibaba/happywan/image-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4",
+              "21:9"
+            ]
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 45,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "image": {
+            "type": "string"
+          },
+          "last_image": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "refs": {
+        "id": "alibaba/happywan/reference-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4",
+              "21:9"
+            ],
+            "default": "16:9"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 45,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_audios": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 50,
+            "items_type": "string"
+          },
+          "reference_videos": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "edit": {
+        "id": "alibaba/happywan/video-edit",
+        "fields": {
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_audios": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 50,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          },
+          "video": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "video"
+        ]
+      },
+      "extend": {
+        "id": "alibaba/happywan/video-extend",
+        "fields": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "backward",
+              "both"
+            ],
+            "default": "forward"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 45,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          },
+          "video": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "video",
+          "prompt"
+        ]
+      },
+      "motion": {
+        "id": "alibaba/happywan/motion-control",
+        "fields": {
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 50,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          },
+          "video": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "video"
+        ]
+      },
+      "avatar": {
+        "id": "alibaba/happywan/talking-avatar",
+        "fields": {
+          "audio": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "image",
+          "audio"
+        ]
+      }
+    }
+  },
+  "happywan-prime": {
+    "label": "HappyWan Prime",
+    "endpoints": {
+      "text": {
+        "id": "alibaba/happywan-prime/text-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4",
+              "21:9"
+            ],
+            "default": "16:9"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 45,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "frames": {
+        "id": "alibaba/happywan-prime/image-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4",
+              "21:9"
+            ]
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 45,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "image": {
+            "type": "string"
+          },
+          "last_image": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "refs": {
+        "id": "alibaba/happywan-prime/reference-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "4:3",
+              "3:4",
+              "21:9"
+            ],
+            "default": "16:9"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 45,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_audios": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 50,
+            "items_type": "string"
+          },
+          "reference_videos": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "edit": {
+        "id": "alibaba/happywan-prime/video-edit",
+        "fields": {
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_audios": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 50,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          },
+          "video": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "video"
+        ]
+      },
+      "extend": {
+        "id": "alibaba/happywan-prime/video-extend",
+        "fields": {
+          "direction": {
+            "type": "string",
+            "enum": [
+              "forward",
+              "backward",
+              "both"
+            ],
+            "default": "forward"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 45,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          },
+          "video": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "video",
+          "prompt"
+        ]
+      },
+      "motion": {
+        "id": "alibaba/happywan-prime/motion-control",
+        "fields": {
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 50,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          },
+          "video": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "video"
+        ]
+      },
+      "avatar": {
+        "id": "alibaba/happywan-prime/talking-avatar",
+        "fields": {
+          "audio": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "480p",
+              "720p"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "image",
+          "audio"
+        ]
+      }
+    }
+  },
   "kling4-flash": {
     "label": "Kling 4.0 Flash",
     "endpoints": {
@@ -2732,7 +3397,8 @@
           }
         },
         "required": [
-          "image"
+          "image",
+          "prompt"
         ]
       },
       "refs": {
@@ -2845,12 +3511,6 @@
             ],
             "default": "16:9"
           },
-          "cfg_scale": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1,
-            "default": 0.5
-          },
           "duration": {
             "type": "integer",
             "enum": [
@@ -2870,40 +3530,20 @@
             ],
             "default": 5
           },
-          "multi_prompt": {
-            "type": "array",
-            "maxItems": 6,
-            "items_type": "object"
-          },
-          "negative_prompt": {
-            "type": "string"
-          },
           "prompt": {
             "type": "string"
-          },
-          "shot_type": {
-            "type": "string",
-            "enum": [
-              "customize",
-              "intelligence"
-            ],
-            "default": "customize"
           },
           "sound": {
             "type": "boolean"
           }
         },
-        "required": []
+        "required": [
+          "prompt"
+        ]
       },
       "frames": {
         "id": "kwaivgi/kling-v3.0-pro/image-to-video",
         "fields": {
-          "cfg_scale": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1,
-            "default": 0.5
-          },
           "duration": {
             "type": "integer",
             "enum": [
@@ -2922,11 +3562,6 @@
               15
             ],
             "default": 5
-          },
-          "element_list": {
-            "type": "array",
-            "maxItems": 3,
-            "items_type": "object"
           },
           "image": {
             "type": "string"
@@ -2934,31 +3569,16 @@
           "last_image": {
             "type": "string"
           },
-          "multi_prompt": {
-            "type": "array",
-            "maxItems": 6,
-            "items_type": "object"
-          },
-          "negative_prompt": {
-            "type": "string"
-          },
           "prompt": {
             "type": "string"
-          },
-          "shot_type": {
-            "type": "string",
-            "enum": [
-              "customize",
-              "intelligence"
-            ],
-            "default": "customize"
           },
           "sound": {
             "type": "boolean"
           }
         },
         "required": [
-          "image"
+          "image",
+          "prompt"
         ]
       },
       "motion": {
@@ -2972,20 +3592,12 @@
             ],
             "default": "video"
           },
-          "element_list": {
-            "type": "array",
-            "maxItems": 3,
-            "items_type": "object"
-          },
           "image": {
             "type": "string"
           },
           "keep_original_sound": {
             "type": "boolean",
             "default": true
-          },
-          "negative_prompt": {
-            "type": "string"
           },
           "prompt": {
             "type": "string"
@@ -2996,7 +3608,8 @@
         },
         "required": [
           "image",
-          "video"
+          "video",
+          "prompt"
         ]
       }
     }
@@ -3016,12 +3629,6 @@
             ],
             "default": "16:9"
           },
-          "cfg_scale": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1,
-            "default": 0.5
-          },
           "duration": {
             "type": "integer",
             "enum": [
@@ -3041,26 +3648,17 @@
             ],
             "default": 5
           },
-          "multi_prompt": {
-            "type": "array",
-            "maxItems": 6,
-            "items_type": "object"
-          },
           "prompt": {
             "type": "string"
           }
         },
-        "required": []
+        "required": [
+          "prompt"
+        ]
       },
       "frames": {
         "id": "kwaivgi/kling-v3-turbo-pro/image-to-video",
         "fields": {
-          "cfg_scale": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1,
-            "default": 0.5
-          },
           "duration": {
             "type": "integer",
             "enum": [
@@ -3083,17 +3681,13 @@
           "image": {
             "type": "string"
           },
-          "multi_prompt": {
-            "type": "array",
-            "maxItems": 6,
-            "items_type": "object"
-          },
           "prompt": {
             "type": "string"
           }
         },
         "required": [
-          "image"
+          "image",
+          "prompt"
         ]
       }
     }
@@ -3132,33 +3726,17 @@
             ],
             "default": 5
           },
-          "element_list": {
-            "type": "array",
-            "maxItems": 3,
-            "items_type": "object"
-          },
-          "multi_prompt": {
-            "type": "array",
-            "maxItems": 6,
-            "items_type": "object"
-          },
           "prompt": {
             "type": "string"
-          },
-          "shot_type": {
-            "type": "string",
-            "enum": [
-              "customize",
-              "intelligence"
-            ],
-            "default": "customize"
           },
           "sound": {
             "type": "boolean",
             "default": false
           }
         },
-        "required": []
+        "required": [
+          "prompt"
+        ]
       },
       "frames": {
         "id": "kwaivgi/kling-video-o3-pro/image-to-video",
@@ -3182,32 +3760,14 @@
             ],
             "default": 5
           },
-          "element_list": {
-            "type": "array",
-            "maxItems": 3,
-            "items_type": "object"
-          },
           "image": {
             "type": "string"
           },
           "last_image": {
             "type": "string"
           },
-          "multi_prompt": {
-            "type": "array",
-            "maxItems": 6,
-            "items_type": "object"
-          },
           "prompt": {
             "type": "string"
-          },
-          "shot_type": {
-            "type": "string",
-            "enum": [
-              "customize",
-              "intelligence"
-            ],
-            "default": "customize"
           },
           "sound": {
             "type": "boolean",
@@ -3215,7 +3775,8 @@
           }
         },
         "required": [
-          "image"
+          "image",
+          "prompt"
         ]
       },
       "refs": {
@@ -3249,11 +3810,6 @@
             ],
             "default": 5
           },
-          "element_list": {
-            "type": "array",
-            "maxItems": 3,
-            "items_type": "object"
-          },
           "images": {
             "type": "array",
             "maxItems": 7,
@@ -3263,21 +3819,8 @@
             "type": "boolean",
             "default": true
           },
-          "multi_prompt": {
-            "type": "array",
-            "maxItems": 6,
-            "items_type": "object"
-          },
           "prompt": {
             "type": "string"
-          },
-          "shot_type": {
-            "type": "string",
-            "enum": [
-              "customize",
-              "intelligence"
-            ],
-            "default": "customize"
           },
           "sound": {
             "type": "boolean",
@@ -3287,16 +3830,13 @@
             "type": "string"
           }
         },
-        "required": []
+        "required": [
+          "prompt"
+        ]
       },
       "edit": {
         "id": "kwaivgi/kling-video-o3-pro/video-edit",
         "fields": {
-          "element_list": {
-            "type": "array",
-            "maxItems": 3,
-            "items_type": "object"
-          },
           "images": {
             "type": "array",
             "maxItems": 4,
@@ -4305,12 +4845,6 @@
             ],
             "default": "1:1"
           },
-          "cfg_scale": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1,
-            "default": 0.5
-          },
           "duration": {
             "type": "integer",
             "enum": [
@@ -4318,9 +4852,6 @@
               10
             ],
             "default": 5
-          },
-          "negative_prompt": {
-            "type": "string"
           },
           "prompt": {
             "type": "string"
@@ -4337,12 +4868,6 @@
       "frames": {
         "id": "kwaivgi/kling-v2.6-pro/image-to-video",
         "fields": {
-          "cfg_scale": {
-            "type": "number",
-            "minimum": 0,
-            "maximum": 1,
-            "default": 0.5
-          },
           "duration": {
             "type": "integer",
             "enum": [
@@ -4355,9 +4880,6 @@
             "type": "string"
           },
           "last_image": {
-            "type": "string"
-          },
-          "negative_prompt": {
             "type": "string"
           },
           "prompt": {
@@ -4395,9 +4917,6 @@
             "type": "boolean",
             "default": true
           },
-          "negative_prompt": {
-            "type": "string"
-          },
           "prompt": {
             "type": "string"
           },
@@ -4407,7 +4926,8 @@
         },
         "required": [
           "image",
-          "video"
+          "video",
+          "prompt"
         ]
       }
     }
@@ -5669,6 +6189,14 @@
           "prompt": {
             "type": "string"
           },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "480p"
+            ],
+            "default": "720p"
+          },
           "video": {
             "type": "string"
           }
@@ -6057,15 +6585,15 @@
             "type": "string",
             "maxLength": 15000
           },
-          "seed": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 2147483647
-          },
           "videos": {
             "type": "array",
             "maxItems": 5,
             "items_type": "string"
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
           }
         },
         "required": [

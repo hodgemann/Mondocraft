@@ -1300,7 +1300,8 @@ MODELS["wavespeed-ai-hunyuan-3d-v3.6-image-to-3d"].update(family="hunyuan-3d-3.6
 # such as Spicy, Ultra or Multi, carries its base model's date). Shown when hovering a model in Options.
 # Researched 2026-11-06 from the makers' announcements and launch coverage. A model whose launch day could not
 # be confirmed has no date (P-H3 Image, Seedance 2.5 Turbo, Seedance 2.0 Turbo, Kling 4.0 Flash, WAN 3.0 Prime,
-# Seed3D 3.0).
+# Seed3D 3.0, and HappyWan and HappyWan Prime: on 2026-12-07 launch coverage disagreed between Dec 5, 7 and 8 and
+# no Alibaba announcement or Model Studio page could be found).
 RELEASED = {
     # Sand AI's launch, MiniMax H3 Image Highspeed's first public API availability,
     # and WaveSpeed's public Copycat model records (created_at, release_stage=release).

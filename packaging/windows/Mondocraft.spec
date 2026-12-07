@@ -6,7 +6,8 @@ root = Path(SPECPATH).parents[1]
 datas = [(str(root / name), '.') for name in (
     'index.html', 'ui_core.js', 'tooltips.js', 'themes.js', 'themes.css',
     'viewer3d.html', 'favicon.ico', 'VERSION', 'LICENSE')]
-datas += [(str(root / 'locales'), 'locales')]
+# Language files only: locales/ also holds the development-only GLOSSARY.md.
+datas += [(str(path), 'locales') for path in sorted((root / 'locales').glob('*.json'))]
 datas += [(str(root / 'docs/setup.md'), 'docs')]
 datas += [(str(root / 'providers' / name), 'providers') for name in (
     'video_catalog.json', 'meshy_catalog.json', 'wavespeed_3d_catalog.json')]

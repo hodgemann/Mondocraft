@@ -130,6 +130,19 @@ class PackageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'viewer3d'):
                 builder.audit_payload(folder)
 
+    def test_development_files_under_locales_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            self.payload(folder)
+            (folder / 'runtime/locales/GLOSSARY.md').write_text('# glossary')
+            with self.assertRaisesRegex(ValueError, 'GLOSSARY.md'):
+                builder.audit_payload(folder)
+
+    def test_spec_collects_only_language_json(self):
+        spec = (Path(builder.__file__).resolve().parents[1] / 'packaging/windows/Mondocraft.spec').read_text()
+        self.assertNotIn("(str(root / 'locales'), 'locales')", spec)
+        self.assertIn("(root / 'locales').glob('*.json')", spec)
+
     def test_legacy_cleanup_contains_only_exact_owned_files(self):
         from pathlib import PurePosixPath
         import re

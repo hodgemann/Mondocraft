@@ -555,6 +555,20 @@ class ImageCatalogTests(Base):
         with self.assertRaises(self.s.provider.ProviderError):
             self.s.build_payload(dict(base, ref_mode="refs"), [], 0)
 
+    def test_video_schema_refresh_2026_12_07(self):
+        models = self.s.MODELS
+        self.assertTrue(models["magi-2"]["seed"])   # documented by WaveSpeed though its schema dropped it
+        self.assertEqual(models["kling4"]["resolutions"], ["720p", "1080p", "4k"])
+        self.assertEqual(models["kling4"]["default_resolution"], "720p")
+        for key in ("kling3", "kling26"):
+            self.assertFalse(models[key]["negative"])
+        for key in ("kling3", "kling-o3"):
+            self.assertNotIn("shot_type", [o["key"] for o in models[key]["options"]])
+        path, body = self.s.build_payload(dict(model="kling4", prompt="A neutral clip", resolution="4k"), [], 0)
+        self.assertEqual((path, body["resolution"]), ("kwaivgi/kling-v4.0/text-to-video", "4k"))
+        path, body = self.s.build_payload(dict(model="kling3", prompt="A neutral clip", negative="blur"), [], 0)
+        self.assertNotIn("negative_prompt", body)
+
     def test_image_endpoint_inputs_are_all_offered(self):
         self.U = ["https://example.com/a.png"]
         build = lambda model, refs=(), **options: self.s.build_payload(
@@ -1080,7 +1094,7 @@ class ReleaseDateTests(Base):
         import datetime
         undated = {k for k, m in self.s.MODELS.items() if not m.get("released")}
         self.assertEqual(undated, {"p-h3", "seedance25-turbo", "seedance20-turbo",
-                                   "wan3-prime", "kling4-flash", "meshy-relief",
+                                   "wan3-prime", "happywan", "happywan-prime", "kling4-flash", "meshy-relief",
                                    "bytedance-seed3d-3.0-image-to-3d"})
         for k, m in self.s.MODELS.items():
             if m.get("released"):
@@ -1552,7 +1566,7 @@ class VideoTests(Base):
 
     def test_new_video_catalog_covers_screenshot_and_endpoint_fields(self):
         expected = {"Seedance 2.5", "Seedance 2.0", "Kling 4.0", "Wan 3.0", "Seedance 2.5 Turbo", "Seedance 2.0 Turbo", "Seedance 2.0 Mini", "MiniMax H3",
-                    "WAN 3.0 Prime", "Kling 4.0 Flash", "Kling 3.0", "Kling 3.0 Turbo", "Kling O3",
+                    "WAN 3.0 Prime", "HappyWan", "HappyWan Prime", "Kling 4.0 Flash", "Kling 3.0", "Kling 3.0 Turbo", "Kling O3",
                     "WAN 2.7", "WAN 2.6", "WAN 2.5", "Happy Horse 1.1", "Happy Horse 1.0",
                     "Kling 2.6", "Gemini Omni 1.2 Flash", "Gemini Omni 1.1 Flash", "Veo 3.1", "Veo 3.1 Lite",
                     "Vidu Q4", "Vidu Q3", "Hailuo 2.3", "Grok Imagine 1.5", "Grok Imagine", "MiniMax H3 2K",
@@ -1598,10 +1612,29 @@ class VideoTests(Base):
         self.assertEqual(edit["grok"], "x-ai/grok-imagine-video/edit-video")
         self.assertEqual(edit["seedance25-turbo"], "bytedance/seedance-2.5/video-edit-turbo")
         self.assertEqual(set(edit), {"seedance25", "seedance20", "kling4", "wan3", "seedance25-turbo", "seedance20-turbo", "seedance20-mini", "minimax-h3-video",
-                                     "wan3-prime", "kling4-flash", "kling-o3", "wan27-video", "happyhorse10",
+                                     "wan3-prime", "happywan", "happywan-prime", "kling4-flash", "kling-o3", "wan27-video", "happyhorse10",
                                      "gemini-omni12", "gemini-omni11", "grok"})
         for key in edit:
             self.assertIn("edit", self.s.MODELS[key]["modes"])
+
+    def test_happywan_tiers_offer_every_endpoint(self):
+        for key, base in (("happywan", "alibaba/happywan"), ("happywan-prime", "alibaba/happywan-prime")):
+            m = self.s.MODELS[key]
+            self.assertEqual(m["modes"], ["frames", "refs", "edit", "extend", "motion", "avatar"])
+            self.assertEqual({mode: e["id"] for mode, e in m["catalog_endpoints"].items()},
+                             {"text": base + "/text-to-video", "frames": base + "/image-to-video",
+                              "refs": base + "/reference-to-video", "edit": base + "/video-edit",
+                              "extend": base + "/video-extend", "motion": base + "/motion-control",
+                              "avatar": base + "/talking-avatar"})
+            self.assertEqual((m["max_duration"], m["default_resolution"], m["refs_max"]), (45, "720p", 50))
+            self.assertIn("21:9", m["aspects"])
+            _, (path, body) = self.vid(key, duration=45, aspect="21:9")
+            self.assertTrue(path.endswith(base + "/text-to-video"))
+            self.assertEqual((body["duration"], body["aspect_ratio"]), (45, "21:9"))
+            _, (path, body) = self.vid(key, ref_mode="extend", aspect="auto",
+                                       api_inputs={"video": "https://example.com/a.mp4", "direction": "both"})
+            self.assertTrue(path.endswith(base + "/video-extend"))
+            self.assertEqual(body["direction"], "both")
 
     def test_source_modes_fill_their_image_inputs_from_the_slots(self):
         src = {"video": "https://example.com/source.mp4"}

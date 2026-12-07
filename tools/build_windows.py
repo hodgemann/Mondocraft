@@ -136,6 +136,9 @@ def audit_payload(folder):
         relative = file.relative_to(folder)
         if file.is_symlink() or file.name in PRIVATE_NAMES or relative.parts[0] in ('secrets', 'downloads', 'workspaces', 'dev', '.git'):
             raise ValueError('Private or unsafe payload path: ' + relative.as_posix())
+    stray = sorted(p.name for p in (resources / 'locales').glob('*') if p.suffix != '.json')
+    if stray:
+        raise ValueError('Non-language file in runtime/locales: ' + ', '.join(stray))
     if len(list((resources / 'locales').glob('*.json'))) != 56:
         raise ValueError('Incomplete language data.')
     manifest = {p.relative_to(folder).as_posix(): sha256(p) for p in sorted(folder.rglob('*'))
