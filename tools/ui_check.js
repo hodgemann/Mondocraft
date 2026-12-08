@@ -48,7 +48,7 @@ const CASES = [
   ['kling3', 'motion'], ['wan3', 'refs'], ['seedance25-spicy', 'frames'],
   ['bfl-flux31', null], ['bfl-flux3', null], ['bfl-flux2-pro', null], ['bfl-flux2-klein', null], ['bfl-kontext-pro', null],
   ['flux31', null], ['fal-flux31-fast', null],
-  ...['', '-upsample', '-svg', '-segment', '-layers', '-perception'].map(x => ['fal-nano-banana3' + x, null]),
+  ...['', '-video', '-upsample', '-svg', '-segment', '-layers', '-perception'].map(x => ['fal-nano-banana3' + x, null]),
   ['bfl-flux3-video', 'frames'], ['bfl-flux3-video', 'extend'],
   ...['upscale', 'hdr', 'reframe', 'alpha-gen'].map(x => ['fal-ltx25-' + x, 'edit']),
   ['minimax-h3-image', null], ['fal-h3-image', null], ['fal-h3-image-highspeed', null],
@@ -264,6 +264,7 @@ const flux31Failures = report => {
 const nb3Failures = report => {
   const want = {
     'fal-nano-banana3': [14, true, true, true, ['thinking_level', 'background', 'enable_web_search', 'enable_image_search', 'limit_generations', 'safety_tolerance', 'system_prompt', 'video_url', 'pdf_url']],
+    'fal-nano-banana3-video': [14, true, true, true, ['video_url', 'thinking_level', 'enable_web_search', 'limit_generations', 'safety_tolerance', 'system_prompt']],
     'fal-nano-banana3-upsample': [14, false, false, true, ['safety_tolerance']],
     'fal-nano-banana3-svg': [14, true, true, false, ['thinking_level', 'safety_tolerance', 'system_prompt']],
     'fal-nano-banana3-segment': [2, true, true, false, ['objects', 'placement', 'thinking_level', 'safety_tolerance']],

@@ -34,7 +34,7 @@ The 3D viewer provides space to explore form, materials, lighting and stereo vie
 
 The app provides a bare metal API experience, with no middle-man between the prompt and the selected model. Numbered reference tags are translated into the model’s syntax. The inputs and settings follow the selected model, while the surrounding interface stays consistent.
 
-Generation runs through the selected provider’s API and is billed to the account there. Mondocraft currently supports **140 models from three API providers**: WaveSpeed, Black Forest Labs and fal. The MCP knows how to add new providers.
+Generation runs through the selected provider’s API and is billed to the account there. Mondocraft currently supports **141 models from three API providers**: WaveSpeed, Black Forest Labs and fal. The MCP knows how to add new providers.
 
 The price is visible before generating and is calculated from the selected settings and generation count. When the same model costs less from another provider, the user has a visual notification and a one-click switch loads that version. Hourly checks announce new models and discounts. The [models and providers guide](docs/models.md) explains model selection, reference modes, pricing and balances.
 
@@ -42,7 +42,7 @@ Generated files are saved on the computer running the app. Downloaded outputs ke
 
 ## Installation
 
-Download the [Windows x64 installer (1.137.0)](https://github.com/hodgemann/Mondocraft/releases/download/v1.137.0/Mondocraft-1.137.0-windows-x64-setup.exe) or its [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.137.0/Mondocraft-1.137.0-windows-x64-setup.exe.sha256).
+Download the [Windows x64 installer (1.138.0)](https://github.com/hodgemann/Mondocraft/releases/download/v1.138.0/Mondocraft-1.138.0-windows-x64-setup.exe) or its [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.138.0/Mondocraft-1.138.0-windows-x64-setup.exe.sha256).
 It bundles the runtime and dependencies. Choose an
 installation folder, then open **Mondocraft** from the Start menu. See
 [Windows installer](docs/windows-installer.md) for requirements, uninstall support

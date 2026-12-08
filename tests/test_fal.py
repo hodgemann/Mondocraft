@@ -564,17 +564,18 @@ class NanoBanana3Tests(unittest.TestCase):
     def test_catalog_entries_are_opt_in_with_the_google_release_date(self):
         import server
         keys = [k for k in fal.MODELS if k.startswith("fal-nano-banana3")]
-        self.assertEqual(len(keys), 6)   # text-to-image and edit share one entry
+        self.assertEqual(len(keys), 7)   # text-to-image and edit share one entry
         endpoints = {fal.MODELS[k][e] for k in keys for e in ("endpoint", "edit_endpoint")}
         self.assertEqual(endpoints, {"google/nano-banana-3", "google/nano-banana-3/edit", "google/nano-banana-3/upsample",
                                      "google/nano-banana-3/svg-layering", "google/nano-banana-3/segment",
-                                     "google/nano-banana-3/layer-decomposition", "google/nano-banana-3/dense-perception"})
+                                     "google/nano-banana-3/layer-decomposition", "google/nano-banana-3/dense-perception",
+                                     "google/nano-banana-3/video-to-image"})
         for k in keys:
             self.assertEqual(fal.MODELS[k]["released"], "2026-12-08")   # Gemini API changelog: GA 2026-12-08
             self.assertFalse(fal.MODELS[k]["default_visible"])
             self.assertNotIn(k, server.DEFAULT_VISIBLE_MODELS)
         # Google: up to 14 references, "Up to 10 images of objects with high-fidelity".
-        for k in ("fal-nano-banana3", "fal-nano-banana3-svg"):
+        for k in ("fal-nano-banana3", "fal-nano-banana3-svg", "fal-nano-banana3-video"):
             self.assertEqual((fal.MODELS[k]["max_refs"], fal.MODELS[k]["priority_refs"]), (14, 10))
 
     def test_generate_and_edit_routes(self):
@@ -601,6 +602,19 @@ class NanoBanana3Tests(unittest.TestCase):
             self.build("fal-nano-banana3", options={"safety_tolerance": 7})
         with self.assertRaisesRegex(ProviderError, "Prompt"):
             self.build("fal-nano-banana3", prompt=" ")
+
+    def test_video_to_image_needs_a_video(self):
+        path, body = self.build("fal-nano-banana3-video", 1, options={"video_url": "https://youtu.be/abc"})
+        self.assertEqual((path, body["video_url"], body["image_urls"], body["num_images"], body["output_format"]),
+                         ("google/nano-banana-3/video-to-image", "https://youtu.be/abc", [self.REF], 1, "png"))
+        self.assertEqual((body["safety_tolerance"], body["resolution"]), ("6", "1K"))
+        self.assertNotIn("enable_image_search", body)   # not in this endpoint's schema
+        _, body = self.build("fal-nano-banana3-video", options={"video_url": "https://example.com/v.mp4"})
+        self.assertNotIn("image_urls", body)
+        with self.assertRaisesRegex(ProviderError, "video URL"):
+            self.build("fal-nano-banana3-video")
+        with self.assertRaisesRegex(ProviderError, "Prompt"):
+            self.build("fal-nano-banana3-video", prompt="", options={"video_url": "https://youtu.be/abc"})
 
     def test_tool_endpoints(self):
         path, body = self.build("fal-nano-banana3-upsample", 3, prompt="")

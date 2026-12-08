@@ -380,6 +380,20 @@ def _nb3(operation=None):
         return dict(base, label="Nano Banana 3 by fal", endpoint=root, edit_endpoint=root + "/edit",
                     max_refs=14, priority_refs=10, default_resolution="1k", formats=["png", "jpeg", "webp"],
                     default_format="png", options=options, edit_only_options=("mask_image_url",))
+    if operation == "video-to-image":
+        options = [
+            dict(key="video_url", label="Video URL", type="text", default="",
+                 help="Video file (up to 15 MB) or YouTube link the image is made from."),
+            _nb3_thinking(),
+            dict(key="enable_web_search", label="Web search", type="bool", default=False),
+            dict(key="limit_generations", label="One image per request", type="bool", default=True,
+                 help="Ignores any number of images the prompt asks for."),
+            _nb3_safety(),
+            dict(key="system_prompt", label="System prompt", type="text", default="", placeholder=""),
+        ]
+        return dict(base, label="Nano Banana 3 Video to Image by fal", endpoint=root + "/video-to-image",
+                    edit_endpoint=root + "/video-to-image", max_refs=14, priority_refs=10, default_resolution="1k",
+                    formats=["png", "jpeg", "webp"], default_format="png", options=options)
     if operation == "upsample":
         return dict(base, label="Nano Banana 3 Upsample by fal", endpoint=root + "/upsample",
                     edit_endpoint=root + "/upsample", max_refs=14, needs_image=True, prompt_optional=True,
@@ -497,6 +511,17 @@ def _nb3_payload(m: dict, p: dict, refs: list[str], job_index: int = 0) -> tuple
             path = m["edit_endpoint"]
             if refs:
                 payload["image_urls"] = refs
+    elif op == "video-to-image":
+        if not prompt:
+            raise ProviderError("Prompt is required.")
+        if not payload["video_url"]:
+            raise ProviderError("Add a video URL or YouTube link.")
+        payload["video_url"] = _data_uri(payload["video_url"])
+        if not payload["system_prompt"]:
+            del payload["system_prompt"]
+        payload.update(prompt=p.get("prompt"), num_images=1)
+        if refs:
+            payload["image_urls"] = refs
     elif op == "upsample":
         payload["image_urls"] = refs   # fal: "8K requires at least a 2K-tier input image"; it checks the input
     elif op == "svg-layering":
@@ -549,7 +574,7 @@ def _nb3_estimate(http, base, key, m, p, n_refs, count):
     outputs = (n_refs if op == "upsample" else
                len(payload.get("objects") or []) or 1 if op == "segment" else
                len(payload.get("layers") or []) or payload.get("num_layers", 1) if op == "layer-decomposition" else 1)
-    prompt_tokens = max(1, len(p.get("prompt") or "") // 4) if op in ("generate", "svg-layering") else 0
+    prompt_tokens = max(1, len(p.get("prompt") or "") // 4) if op in ("generate", "svg-layering", "video-to-image") else 0
     usd = (outputs * out_tokens * NB3_RATES["image_out"] + n_refs * NB3_IN_IMAGE_TOKENS * NB3_RATES["image_in"]
            + prompt_tokens * NB3_RATES["text_in"]) / 1e6
     unit = round(rate * usd, 6)
@@ -560,7 +585,8 @@ def _nb3_estimate(http, base, key, m, p, n_refs, count):
     if op == "upsample":
         note = f"Upper bound: {count} × {what} at fal's {payload['resolution']} token rate{inputs}."
     else:
-        extra = "SVG text, thinking and search tokens" if op == "svg-layering" else "Thinking and search tokens"
+        extra = ("SVG text, thinking and search tokens" if op == "svg-layering" else
+                 "Video, thinking and search tokens" if op == "video-to-image" else "Thinking and search tokens")
         note = (f"Estimate: {count} × {what} at fal's {payload['resolution']} token rate{inputs}. "
                 f"{extra} are billed on top.")
     return dict(unit_list_usd=unit, count=count, total_list_usd=round(unit * count, 6), discount_pct=0,
@@ -721,6 +747,7 @@ MODELS = {
     "fal-h3-image": _h3_image("H3 Image by fal", "minimax/h3-image", "2026-11-10", "standard"),
     "fal-h3-image-highspeed": _h3_image("H3 Image Highspeed by fal", "minimax/h3-image/highspeed", "2026-11-10", "highspeed"),
     "fal-nano-banana3": _nb3(),
+    "fal-nano-banana3-video": _nb3("video-to-image"),
     "fal-nano-banana3-upsample": _nb3("upsample"),
     "fal-nano-banana3-svg": _nb3("svg-layering"),
     "fal-nano-banana3-segment": _nb3("segment"),
