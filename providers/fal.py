@@ -324,6 +324,249 @@ def _hunyuan3d_36():
                 ref_tag="image {n}")
 
 
+# Nano Banana 3 (Google `gemini-nano-banana-3`, GA 2026-12-08 per https://aistudio.google.com/docs/changelog).
+# Schemas: fal's published OpenAPI for google/nano-banana-3[/edit|/upsample|/svg-layering|/segment|
+# /layer-decomposition|/dense-perception], read 2026-12-08. Google's image guide
+# (https://aistudio.google.com/docs/image-generation, read 2026-12-08): "up to 14 reference images", of them
+# "Up to 10 images of objects with high-fidelity", so slots 1-10 glow, as for Nano Banana 2.1.
+# Billing (fal model pages, 2026-12-08): tokens at $1 per unit; input text and image $1.764, output text and
+# thinking $8.823, output image $35.294 per million. Google's output image tokens per tier: 1K 1,120, 2K 1,680,
+# 4K 3,780, 8K 11,340; an upsampled input image counts 1,120 input tokens.
+NB3_ASPECTS = ["21:9", "16:9", "3:2", "4:3", "5:4", "1:1", "4:5", "3:4", "2:3", "9:16", "4:1", "1:4", "8:1", "1:8"]
+NB3_RESOLUTIONS = ["1k", "2k", "4k", "8k"]
+NB3_OUT_TOKENS = {"1k": 1120, "2k": 1680, "4k": 3780, "8k": 11340}
+NB3_IN_IMAGE_TOKENS = 1120
+NB3_RATES = dict(text_in=1.764, image_in=1.764, text_out=8.823, image_out=35.294)   # USD per million tokens
+NB3_SPLIT = ";"   # list options (objects, layer descriptions) are typed as one line split on semicolons
+
+
+def _nb3_thinking(default="medium"):
+    return dict(key="thinking_level", label="Thinking level", type="select",
+                choices=["minimal", "medium", "high"], default=default)
+
+
+def _nb3_safety():
+    # Least strict by default, as for every other content filter (1.13.2).
+    return dict(key="safety_tolerance", label="Safety tolerance (1 strictest, 6 least strict)",
+                label_key="Safety tolerance (1 strictest, {n} least strict)", label_vars={"n": 6},
+                type="number", default=6, minimum=1, maximum=6, step=1)
+
+
+def _nb3(operation=None):
+    """One Mondocraft model per fal endpoint family; text-to-image and edit share one entry, like FLUX."""
+    root = "google/nano-banana-3"
+    base = dict(provider=KEY_NAME, kind="image", released="2026-12-08", image_style="nb3",
+                nb3_operation=operation or "generate", default_visible=False, negative=False, sequential=False,
+                count_per_request=1, remote_price=True, ref_tag="image {n}", seed=True,
+                aspects=["auto"] + NB3_ASPECTS, aspects_edit=["auto"] + NB3_ASPECTS, default_aspect="auto",
+                resolutions=NB3_RESOLUTIONS, formats=[], default_format=None)
+    if operation is None:
+        options = [
+            _nb3_thinking(),
+            dict(key="background", label="Background", type="select", choices=["auto", "opaque", "transparent"],
+                 default="auto", help="Transparent requires PNG output."),
+            dict(key="enable_web_search", label="Web search", type="bool", default=False),
+            dict(key="enable_image_search", label="Image search", type="bool", default=False),
+            dict(key="limit_generations", label="One image per request", type="bool", default=True,
+                 help="Ignores any number of images the prompt asks for."),
+            _nb3_safety(),
+            dict(key="system_prompt", label="System prompt", type="text", default="", placeholder=""),
+            dict(key="mask_image_url", label="Mask image URL", type="text", default="",
+                 help="White pixels are edited, black pixels are kept. Reference 1 is the base image."),
+            dict(key="video_url", label="Video URL", type="text", default="",
+                 help="Video file or YouTube link used as context."),
+            dict(key="pdf_url", label="PDF URL", type="text", default=""),
+        ]
+        return dict(base, label="Nano Banana 3 by fal", endpoint=root, edit_endpoint=root + "/edit",
+                    max_refs=14, priority_refs=10, default_resolution="1k", formats=["png", "jpeg", "webp"],
+                    default_format="png", options=options, edit_only_options=("mask_image_url",))
+    if operation == "upsample":
+        return dict(base, label="Nano Banana 3 Upsample by fal", endpoint=root + "/upsample",
+                    edit_endpoint=root + "/upsample", max_refs=14, needs_image=True, prompt_optional=True,
+                    no_prompt=True, no_aspect=True, seed=False, aspects=["auto"], aspects_edit=["auto"],
+                    resolutions=["2k", "4k", "8k"], default_resolution="2k", formats=["png", "jpeg", "webp"],
+                    default_format="png", slot_labels=[], options=[_nb3_safety()])
+    if operation == "svg-layering":
+        return dict(base, label="Nano Banana 3 SVG Layering by fal", endpoint=root + "/svg-layering",
+                    edit_endpoint=root + "/svg-layering", max_refs=14, priority_refs=10, default_resolution="1k",
+                    options=[_nb3_thinking(), _nb3_safety(),
+                             dict(key="system_prompt", label="System prompt", type="text", default="", placeholder="")])
+    if operation == "segment":
+        return dict(base, label="Nano Banana 3 Segment by fal", endpoint=root + "/segment",
+                    edit_endpoint=root + "/segment", max_refs=2, needs_image=True, prompt_optional=True,
+                    default_resolution="2k", slot_labels=["source", "marked"],
+                    options=[dict(key="objects", label="Objects", type="text", default="", placeholder="",
+                                  help="Up to 10, separated by semicolons. Each becomes its own transparent PNG."),
+                             dict(key="placement", label="Placement", type="select", choices=["original", "centered"],
+                                  default="original"),
+                             _nb3_thinking(), _nb3_safety()])
+    if operation == "layer-decomposition":
+        return dict(base, label="Nano Banana 3 Layer Decomposition by fal", endpoint=root + "/layer-decomposition",
+                    edit_endpoint=root + "/layer-decomposition", max_refs=1, needs_image=True, prompt_optional=True,
+                    default_resolution="2k", slot_labels=["source"],
+                    options=[dict(key="num_layers", label="Number of layers", type="number", default=4,
+                                  minimum=3, maximum=6, step=1),
+                             dict(key="layers", label="Layer descriptions", type="text", default="", placeholder="",
+                                  help="3 to 6, separated by semicolons, background first. Replaces the number of layers."),
+                             _nb3_thinking("high"), _nb3_safety()])
+    if operation == "dense-perception":
+        return dict(base, label="Nano Banana 3 Dense Perception by fal", endpoint=root + "/dense-perception",
+                    edit_endpoint=root + "/dense-perception", max_refs=1, needs_image=True, prompt_optional=True,
+                    default_resolution="2k", slot_labels=["source"],
+                    options=[dict(key="task", label="Task", type="select",
+                                  choices=["instance_segmentation", "metric_depth", "surface_normals"],
+                                  default="instance_segmentation"),
+                             dict(key="target", label="Target", type="text", default="", placeholder="",
+                                  help="Object category for instance segmentation."),
+                             _nb3_thinking("high"), _nb3_safety()])
+    raise ValueError(operation)
+
+
+def _nb3_list(value, label, low, high):
+    items = [x.strip() for x in str(value or "").split(NB3_SPLIT) if x.strip()]
+    if items and not low <= len(items) <= high:
+        raise ProviderError(f"{label} takes {low} to {high} items separated by semicolons.")
+    return items
+
+
+def _nb3_payload(m: dict, p: dict, refs: list[str], job_index: int = 0) -> tuple[str, dict]:
+    """One request per job, sync_mode off so the queue returns downloadable URLs. Validates every setting
+    before any upload or paid submission."""
+    op = m["nb3_operation"]
+    opts = p.get("options") or {}
+    if len(refs) > m["max_refs"] or (m.get("needs_image") and not refs):
+        raise ProviderError(f"{m['label']} needs between {int(bool(m.get('needs_image')))} and {m['max_refs']} images.")
+    payload = dict(sync_mode=False)
+    for option in m["options"]:
+        value = opts.get(option["key"], option["default"])
+        if value is None:
+            value = option["default"]
+        if option["type"] == "bool":
+            if type(value) is not bool:
+                raise ProviderError(f"{option['label']} must be true or false.")
+        elif option["type"] == "number":
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise ProviderError(f"{option['label']} must be a whole number.") from None
+            if not math.isfinite(number) or not option["minimum"] <= number <= option["maximum"] or number != int(number):
+                raise ProviderError(f"{option['label']} must be a whole number from {option['minimum']} to {option['maximum']}.")
+            value = int(number)
+        elif option.get("choices"):
+            if value not in option["choices"]:
+                raise ProviderError(f"Choose an offered {option['label'].lower()}.")
+        else:
+            value = str(value).strip()
+        payload[option["key"]] = value
+    payload["safety_tolerance"] = str(payload["safety_tolerance"])   # the schema's enum is "1".."6"
+    res = p.get("resolution") or m["default_resolution"]
+    if res not in m["resolutions"]:
+        raise ProviderError("Choose a resolution offered by this model.")
+    payload["resolution"] = res.upper()
+    if not m.get("no_aspect"):
+        aspect = p.get("aspect") or m["default_aspect"]
+        if aspect not in m["aspects"]:
+            raise ProviderError("Choose an aspect ratio offered by this model.")
+        payload["aspect_ratio"] = aspect
+    if m["formats"]:
+        fmt = p.get("format") or m["default_format"]
+        if fmt not in m["formats"]:
+            raise ProviderError("Choose a file format offered by this model.")
+        payload["output_format"] = fmt
+    refs = [_data_uri(ref) for ref in refs]
+    prompt = (p.get("prompt") or "").strip()
+    seed = p.get("seed") if m.get("seed") else None
+    if seed not in (None, ""):
+        payload["seed"] = int(seed) + job_index
+    path = m["endpoint"]
+    if op == "generate":
+        if not prompt:
+            raise ProviderError("Prompt is required.")
+        for key in ("system_prompt", "mask_image_url", "video_url", "pdf_url"):
+            if not payload[key]:
+                del payload[key]
+        if "mask_image_url" in payload and not refs:
+            raise ProviderError("A mask needs the base image in reference slot 1.")
+        for key in ("mask_image_url", "video_url", "pdf_url"):
+            if key in payload:
+                payload[key] = _data_uri(payload[key])
+        if payload["background"] == "transparent" and payload["output_format"] != "png":
+            raise ProviderError("Transparent requires PNG output.")
+        payload.update(prompt=p.get("prompt"), num_images=1)
+        if refs or "video_url" in payload or "pdf_url" in payload:
+            path = m["edit_endpoint"]
+            if refs:
+                payload["image_urls"] = refs
+    elif op == "upsample":
+        payload["image_urls"] = refs   # fal: "8K requires at least a 2K-tier input image"; it checks the input
+    elif op == "svg-layering":
+        if not prompt:
+            raise ProviderError("Prompt is required.")
+        if not payload["system_prompt"]:
+            del payload["system_prompt"]
+        payload["prompt"] = p.get("prompt")
+        if refs:
+            payload["image_urls"] = refs
+    elif op == "segment":
+        objects = _nb3_list(payload.pop("objects"), "Objects", 1, 10)
+        if objects:
+            payload["objects"] = objects
+        payload["image_url"] = refs[0]
+        if len(refs) > 1:
+            payload["marked_image_url"] = refs[1]
+        if prompt:
+            payload["prompt"] = p.get("prompt")
+        elif not objects and len(refs) < 2:
+            raise ProviderError("Name the objects, add a marked image in slot 2, or write segmentation instructions.")
+    elif op == "layer-decomposition":
+        layers = _nb3_list(payload.pop("layers"), "Layer descriptions", 3, 6)
+        if layers:
+            payload["layers"] = layers
+            del payload["num_layers"]
+        payload["image_url"] = refs[0]
+        if prompt:
+            payload["prompt"] = p.get("prompt")
+    else:   # dense-perception
+        if not payload["target"]:
+            del payload["target"]
+        payload["image_url"] = refs[0]
+        if prompt:
+            payload["prompt"] = p.get("prompt")
+    return path, payload
+
+
+def _nb3_estimate(http, base, key, m, p, n_refs, count):
+    """fal's token rates for the selected tier, scaled by the live price of a unit (listed at $1), so a fal price
+    change moves the quote. Thinking tokens, the layered SVG text and search grounding are billed on top."""
+    if n_refs < 0:
+        raise ValueError("Reference count must be nonnegative.")
+    _, payload = _nb3_payload(m, {**p, "prompt": "Price quote"}, ["https://example.com/ref.png"] * n_refs)
+    rate, billing_unit = live_unit_price(http, base, key, m["endpoint"])
+    if billing_unit != "units":
+        raise ProviderError("fal changed this model's billing unit; its price needs review.")
+    op = m["nb3_operation"]
+    out_tokens = NB3_OUT_TOKENS[payload["resolution"].lower()]
+    outputs = (n_refs if op == "upsample" else
+               len(payload.get("objects") or []) or 1 if op == "segment" else
+               len(payload.get("layers") or []) or payload.get("num_layers", 1) if op == "layer-decomposition" else 1)
+    prompt_tokens = max(1, len(p.get("prompt") or "") // 4) if op in ("generate", "svg-layering") else 0
+    usd = (outputs * out_tokens * NB3_RATES["image_out"] + n_refs * NB3_IN_IMAGE_TOKENS * NB3_RATES["image_in"]
+           + prompt_tokens * NB3_RATES["text_in"]) / 1e6
+    unit = round(rate * usd, 6)
+    plural = lambda n, word: f"{n} {word}{'s' if n != 1 else ''}"
+    what = {"upsample": plural(outputs, "upscaled image"), "segment": plural(outputs, "cutout"),
+            "layer-decomposition": plural(outputs, "layer")}.get(op, "one image")
+    inputs = f" plus {plural(n_refs, 'input image')}" if n_refs else ""
+    if op == "upsample":
+        note = f"Upper bound: {count} × {what} at fal's {payload['resolution']} token rate{inputs}."
+    else:
+        extra = "SVG text, thinking and search tokens" if op == "svg-layering" else "Thinking and search tokens"
+        note = (f"Estimate: {count} × {what} at fal's {payload['resolution']} token rate{inputs}. "
+                f"{extra} are billed on top.")
+    return dict(unit_list_usd=unit, count=count, total_list_usd=round(unit * count, 6), discount_pct=0,
+                total_after_discount_usd=round(unit * count, 6), note=note, upper_bound=op == "upsample")
+
+
 def _video(label, endpoint, released, *, h3=False, turbo=False):
     max_refs = 2 if h3 else 10
     res = ["480P", "768P", "1080P"] if h3 else ["720p", "1080p"]
@@ -477,6 +720,12 @@ MODELS = {
                               "blackforestlabs/flux-3/klein/edit-image", "2026-10-14", klein=True, family="flux-3-klein"),
     "fal-h3-image": _h3_image("H3 Image by fal", "minimax/h3-image", "2026-11-10", "standard"),
     "fal-h3-image-highspeed": _h3_image("H3 Image Highspeed by fal", "minimax/h3-image/highspeed", "2026-11-10", "highspeed"),
+    "fal-nano-banana3": _nb3(),
+    "fal-nano-banana3-upsample": _nb3("upsample"),
+    "fal-nano-banana3-svg": _nb3("svg-layering"),
+    "fal-nano-banana3-segment": _nb3("segment"),
+    "fal-nano-banana3-layers": _nb3("layer-decomposition"),
+    "fal-nano-banana3-perception": _nb3("dense-perception"),
 }
 
 # FLUX 3.1 Image Fast page price (model page read 2026-12-04): "$0.015 at 1K, $0.04 at 2K, and $0.11 at 4K per
@@ -532,6 +781,8 @@ def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tup
         return _seedream55_payload(m, p, refs)
     if m.get("image_style") == "seedream-us":
         return _seedream_us_payload(m, p, refs)
+    if m.get("image_style") == "nb3":
+        return _nb3_payload(m, p, refs, job_index)
     if m.get("kind") == "3d":
         return _hunyuan3d_payload(m, p, refs)
     if len(refs) > m["max_refs"]:
@@ -804,6 +1055,8 @@ def estimate_cost(http, base: str, key: str, m: dict, p: dict, n_refs: int, coun
         return _seedream55_estimate(http, base, key, m, p, n_refs, count)
     if m.get("image_style") == "seedream-us":
         return _seedream_us_estimate(http, base, key, m, p, n_refs, count)
+    if m.get("image_style") == "nb3":
+        return _nb3_estimate(http, base, key, m, p, n_refs, count)
     if m.get("kind") == "3d":
         return _hunyuan3d_estimate(http, base, key, m, p, n_refs, count)
     if n_refs < 0 or n_refs > m["max_refs"]:
@@ -950,7 +1203,8 @@ def poll(http, base: str, rid: str, key: str) -> tuple[str, list[str]]:
                             rejected=state in ("FAILED", "CANCELED"))
     status, raw = http("GET", url, headers=_auth(key), timeout=30)
     data = _json_response(status, raw, "result")
-    media = data.get("images") or [data[name] for name in ("image", "video", "exr_frames", "matte_video", "cutout_video",
+    # Nano Banana 3: layer decomposition returns "layers"; SVG layering returns "svg" and a PNG "preview_image".
+    media = data.get("images") or data.get("layers") or [data[name] for name in ("svg", "preview_image", "image", "video", "exr_frames", "matte_video", "cutout_video",
                                                            "model_glb", "model_obj_zip", "thumbnail") if data.get(name)]
     urls = [item.get("url") for item in media if isinstance(item, dict) and item.get("url")]
     if not urls:

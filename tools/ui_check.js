@@ -48,6 +48,7 @@ const CASES = [
   ['kling3', 'motion'], ['wan3', 'refs'], ['seedance25-spicy', 'frames'],
   ['bfl-flux31', null], ['bfl-flux3', null], ['bfl-flux2-pro', null], ['bfl-flux2-klein', null], ['bfl-kontext-pro', null],
   ['flux31', null], ['fal-flux31-fast', null],
+  ...['', '-upsample', '-svg', '-segment', '-layers', '-perception'].map(x => ['fal-nano-banana3' + x, null]),
   ['bfl-flux3-video', 'frames'], ['bfl-flux3-video', 'extend'],
   ...['upscale', 'hdr', 'reframe', 'alpha-gen'].map(x => ['fal-ltx25-' + x, 'edit']),
   ['minimax-h3-image', null], ['fal-h3-image', null], ['fal-h3-image-highspeed', null],
@@ -186,6 +187,8 @@ const pickerFailures = p => [
     ['FLUX 3.1 release tooltip: ' + p.releaseTitles['bfl-flux31']]),
   ...(p.releaseTitles['fal-flux31-fast'] === 'fal · Released December 3, 2026' ? [] :
     ['fal FLUX 3.1 Fast release tooltip: ' + p.releaseTitles['fal-flux31-fast']]),
+  ...Object.entries(p.releaseTitles).filter(([key]) => key.startsWith('fal-nano-banana3')).flatMap(([key, title]) =>
+    title === 'fal · Released December 8, 2026' ? [] : [key + ' release tooltip: ' + title]),
   // Provider filter: Black Forest Labs shows only BFL rows, Include all checks only those, and the hidden rows keep their state.
   ...(!p.filter.options.includes('bfl') ? ['provider filter has no Black Forest Labs option'] : []),
   ...(!p.filter.shown.length || p.filter.shown.some(x => x !== 'bfl') ? ['provider filter shows other providers: ' + p.filter.shown] : []),
@@ -254,6 +257,29 @@ const flux31Failures = report => {
   };
   return [...one('flux31', 'FLUX 3.1', ['mode', 'enable_content_filter']),
           ...one('fal-flux31-fast', 'FLUX 3.1 Fast', ['enable_prompt_expansion', 'safety_tolerance'])];
+};
+// Nano Banana 3 on fal (schemas read 2026-12-08): generate/edit takes 14 references, of which the first 10 glow;
+// the tools take a source image (Segment adds a marked copy, Upsample up to 14), no prompt for Upsample, and
+// no file format where the endpoint has none.
+const nb3Failures = report => {
+  const want = {
+    'fal-nano-banana3': [14, true, true, true, ['thinking_level', 'background', 'enable_web_search', 'enable_image_search', 'limit_generations', 'safety_tolerance', 'system_prompt', 'video_url', 'pdf_url']],
+    'fal-nano-banana3-upsample': [14, false, false, true, ['safety_tolerance']],
+    'fal-nano-banana3-svg': [14, true, true, false, ['thinking_level', 'safety_tolerance', 'system_prompt']],
+    'fal-nano-banana3-segment': [2, true, true, false, ['objects', 'placement', 'thinking_level', 'safety_tolerance']],
+    'fal-nano-banana3-layers': [1, true, true, false, ['num_layers', 'layers', 'thinking_level', 'safety_tolerance']],
+    'fal-nano-banana3-perception': [1, true, true, false, ['task', 'target', 'thinking_level', 'safety_tolerance']],
+  };
+  return Object.entries(want).flatMap(([key, [refs, prompt, aspect, format, options]]) => {
+    const r = report[key];
+    if (typeof r !== 'object') return [];
+    return [
+      ...(r.max_images !== refs ? [key + ' reference slots: ' + r.max_images] : []),
+      ...(!!r.prompt !== prompt || !!r.aspect !== aspect || !!r.format !== format || !r.resolution || r.duration || r.modes
+        ? [key + ' input controls: ' + JSON.stringify(r)] : []),
+      ...(!sameSet(r.options, options) ? [key + ' settings: ' + JSON.stringify(r.options)] : []),
+    ];
+  });
 };
 // down/up: [offline class, Generate filter, offline-ok dimmed, thumbnail action-row background, version dimmed, Options filter, Options open]
 const offlineFailures = (down, up) => [
@@ -407,7 +433,7 @@ async function reportPicker() {
                .filter(k => k.startsWith('meshy-') || k.startsWith('seedream55') || k.startsWith('fal-ltx25-') || k.startsWith('fal-seedream55')
                  || k.startsWith('tripo3d-') || k.startsWith('bytedance-seed3d-') || k.startsWith('wavespeed-ai-idol-')
                  || k.startsWith('wavespeed-ai-hunyuan-3d-') || k === 'fal-hunyuan3d-36' || k.startsWith('fal-seedream5-pro-us')
-                 || k === 'bfl-flux31' || k === 'flux31' || k === 'fal-flux31-fast').map(k => [k, row(k).dataset.tooltip])),
+                 || k === 'bfl-flux31' || k === 'flux31' || k === 'fal-flux31-fast' || k.startsWith('fal-nano-banana3')).map(k => [k, row(k).dataset.tooltip])),
              expected: state.server.money_bag, bflTitle: row('bfl-flux2-pro').dataset.tooltip, wsTitle: row('gpt2').dataset.tooltip, filter,
              autosave: { cancelKept, includeAllSaved, clearAll, boxSaved, menuKept: state.server.visible_models.join() === kept.join() } };
   } finally { window.fetch = realFetch; window.confirm = realConfirm; }
@@ -3767,7 +3793,7 @@ async function run(cfg, browser) {
     fs.writeFileSync(cfg.dumpFile, JSON.stringify(await dumpPage(page), null, 1));
     console.log('DOM snapshots written to', cfg.dumpFile);
   }
-  return { page, errors, failures: [...optionsSections, ...tooltips, ...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...bflVideoFailures(report), ...bflFlux31Failures(report), ...flux31Failures(report), ...groupFailures(groups), ...pickerFailures(picker), ...priceFailures(price), ...multiAspectFailures(multiAspect), ...tagFailures(tags), ...refClearFailures(refClear), ...slotDragFailures(slotDrag), ...aspectDragFailures(aspectDrag), ...balanceRowFailures(balanceRows), ...cheaperFailures(cheaper), ...versionFailures(version), ...browseFailures(browse), ...workspaceFailures(workspaces), ...backupFailures(backup), ...workspaceExportFailures(workspaceExport), ...workspaceImportFailures(workspaceImport), ...promptViewerFailures(promptViewer), ...registeredTestFailures(registeredTest), ...framePickerFailures(framePicker), ...remixFailures(remix), ...rejectRemixFailures(rejectRemix), ...remixWarmupFailures(remixWarmup), ...remixLoadWarmupFailures(remixLoadWarmup), ...viewerFailures(viewer), ...viewer3dFailures(viewer3d), ...viewer3dFailures(meshResults), ...titleBarFailures(titleBar), ...resultPagesFailures(resultPages), ...filterFailures(filters), ...samePromptFailures(samePrompt), ...exportDragFailures(exportDrag), ...faveFailures(fave), ...failedCopyFailures(failedCopy), ...countdownFailures(countdown), ...devModeFailures(devMode)] };
+  return { page, errors, failures: [...optionsSections, ...tooltips, ...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...bflVideoFailures(report), ...bflFlux31Failures(report), ...flux31Failures(report), ...nb3Failures(report), ...groupFailures(groups), ...pickerFailures(picker), ...priceFailures(price), ...multiAspectFailures(multiAspect), ...tagFailures(tags), ...refClearFailures(refClear), ...slotDragFailures(slotDrag), ...aspectDragFailures(aspectDrag), ...balanceRowFailures(balanceRows), ...cheaperFailures(cheaper), ...versionFailures(version), ...browseFailures(browse), ...workspaceFailures(workspaces), ...backupFailures(backup), ...workspaceExportFailures(workspaceExport), ...workspaceImportFailures(workspaceImport), ...promptViewerFailures(promptViewer), ...registeredTestFailures(registeredTest), ...framePickerFailures(framePicker), ...remixFailures(remix), ...rejectRemixFailures(rejectRemix), ...remixWarmupFailures(remixWarmup), ...remixLoadWarmupFailures(remixLoadWarmup), ...viewerFailures(viewer), ...viewer3dFailures(viewer3d), ...viewer3dFailures(meshResults), ...titleBarFailures(titleBar), ...resultPagesFailures(resultPages), ...filterFailures(filters), ...samePromptFailures(samePrompt), ...exportDragFailures(exportDrag), ...faveFailures(fave), ...failedCopyFailures(failedCopy), ...countdownFailures(countdown), ...devModeFailures(devMode)] };
 }
 async function reportFavicon(browser, cfg) {
   const page = await browser.newPage();
@@ -3917,7 +3943,7 @@ async function main(cfg, env) {
         console.log('Options picker:', JSON.stringify(picker));
         console.log('fal Seedream 5.5 controls and rendered release popups:', JSON.stringify(seedream));
         console.log('November models, media inputs and rendered release popups:', JSON.stringify(november));
-        return [...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...seedream55Failures(report), ...bflFlux31Failures(report), ...flux31Failures(report),
+        return [...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...seedream55Failures(report), ...bflFlux31Failures(report), ...flux31Failures(report), ...nb3Failures(report),
           ...pickerFailures(picker), ...seedream, ...november, ...errors];
       }
       if (cfg.onlyTransfer) {

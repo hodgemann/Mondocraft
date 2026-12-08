@@ -136,6 +136,15 @@ class ResponseHeaders(Base):
         self.assertEqual((r.status, r.getheader("Content-Type"), data), (200, "image/png", b"0123456789"))
         self.assertEqual(r.getheader("Content-Disposition"), "inline; filename*=UTF-8''Cat%20%C3%BCnd%20dog.png")
 
+    def test_svg_result_is_sandboxed(self):
+        # Nano Banana 3 SVG Layering saves an SVG; opened on its own it must not run script in this origin.
+        p = self._register("layers.svg", b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+        r, _ = self.get("/file?p=" + p)
+        self.assertEqual((r.status, r.getheader("Content-Type")), (200, "image/svg+xml"))
+        self.assertEqual(r.headers.get_all("Content-Security-Policy"), ["sandbox", "frame-ancestors 'self'"])
+        r, _ = self.get("/file?p=" + self._register("plain.png", b"0123456789"))
+        self.assertEqual(r.headers.get_all("Content-Security-Policy"), ["frame-ancestors 'self'"])
+
 
 if __name__ == "__main__":
     import unittest

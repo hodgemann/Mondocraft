@@ -468,7 +468,7 @@ function retagPrompt(text, count, from, to) {
  *  section then glows so the forgotten images are noticed. Source images and video frames are not tagged. */
 const untaggedRefs = (m, mode, text, refs) => {
   if (!m) return false;
-  const tagged = isV(m) ? mode === 'refs' : !(m.no_aspect && m.needs_image);
+  const tagged = isV(m) ? mode === 'refs' : !(m.no_aspect && m.needs_image) && !m.slot_labels;
   return tagged && usedCount(refs) > 0 && !String(text ?? '').match(REF_TAG);
 };
 /** The highlight layer behind the prompt box: the same text, tags marked; a final line break keeps its line. */
@@ -483,6 +483,8 @@ function slotLabel(m, mode, i) {
   }
   if (is3D(m) && m.priority_refs) return i === 0 ? t('Front view') : t('View {n}', n);
   if (is3D(m) && !m.needs_image) return t('Texture image');
+  // Named image slots (Nano Banana 3 Segment: source, then a marked copy); an empty list numbers plain images.
+  if (!isV(m) && m.slot_labels) return {source: t('Source image'), marked: t('Marked image')}[m.slot_labels[i]] || t('Image {n}', n);
   if (!isV(m)) return (m.no_aspect && m.needs_image) || (m.image_style === 'ideogram46' && i === 0 && m.max_refs)
     ? t('Source image') : t('Ref {n}', n);
   const plan = slotPlan(m, mode);

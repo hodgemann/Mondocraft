@@ -60,7 +60,8 @@ mimetypes.add_type('model/gltf-binary', '.glb')
 mimetypes.add_type('model/gltf+json', '.gltf')
 # Pinned so the Windows registry cannot change them: answers carry nosniff, so the type must be right.
 for _mime, _ext in (("image/png", ".png"), ("image/jpeg", ".jpg"), ("image/jpeg", ".jpeg"), ("image/webp", ".webp"),
-                    ("image/avif", ".avif"), ("image/gif", ".gif"), ("model/obj", ".obj"), ("model/stl", ".stl")):
+                    ("image/avif", ".avif"), ("image/gif", ".gif"), ("image/svg+xml", ".svg"), ("model/obj", ".obj"),
+                    ("model/stl", ".stl")):
     mimetypes.add_type(_mime, _ext)
 MODEL_EXT = {'.glb', '.gltf', '.obj', '.fbx', '.stl'}
 RESOURCES = Path(__file__).resolve().parent
@@ -2287,7 +2288,7 @@ def start_batch(p: dict) -> dict:
                          f"{'have' if len(missing) > 1 else 'has'} no image.")
     n = checked_count(m, p.get("count", 1))
     if (m.get('kind') == '3d' or m.get('no_prompt') or m.get("prompt_required") or m.get("default_mode")
-            or m.get("image_style") in ("kling-long", "ideogram46")):
+            or m.get("image_style") in ("kling-long", "ideogram46", "nb3")):
         # Validate before uploads, queueing and any paid request.
         placeholder_refs = ["https://example.com/reference.png"] * len(p.get("refs") or [])
         build_payload(mesh_source(p), placeholder_refs, 0)
@@ -5051,6 +5052,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("Cache-Control", "max-age=3600")
         self.send_header("Content-Disposition", "inline; filename*=UTF-8''" + quote(real.name))
+        if mime == "image/svg+xml":
+            # A generated SVG (Nano Banana 3 SVG Layering) opened on its own must not run script in this origin.
+            self.send_header("Content-Security-Policy", "sandbox")   # no allow-scripts: script never runs
         if partial:
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         self.end_headers()

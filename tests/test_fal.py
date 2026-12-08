@@ -553,5 +553,119 @@ class FalTests(unittest.TestCase):
         self.assertEqual({m["id"] for m in fal.recent_models(http, fal.BASE, "k")}, endpoints)
 
 
+class NanoBanana3Tests(unittest.TestCase):
+    """google/nano-banana-3 endpoints, schemas read 2026-12-08; no network or paid calls."""
+    REF = "https://example.com/a.png"
+
+    def build(self, key, refs=0, **p):
+        p = dict(model=key, prompt=p.pop("prompt", "a fox"), **p)
+        return fal.build_payload(p, [self.REF] * refs, 0, fal.MODELS)
+
+    def test_catalog_entries_are_opt_in_with_the_google_release_date(self):
+        import server
+        keys = [k for k in fal.MODELS if k.startswith("fal-nano-banana3")]
+        self.assertEqual(len(keys), 6)   # text-to-image and edit share one entry
+        endpoints = {fal.MODELS[k][e] for k in keys for e in ("endpoint", "edit_endpoint")}
+        self.assertEqual(endpoints, {"google/nano-banana-3", "google/nano-banana-3/edit", "google/nano-banana-3/upsample",
+                                     "google/nano-banana-3/svg-layering", "google/nano-banana-3/segment",
+                                     "google/nano-banana-3/layer-decomposition", "google/nano-banana-3/dense-perception"})
+        for k in keys:
+            self.assertEqual(fal.MODELS[k]["released"], "2026-12-08")   # Gemini API changelog: GA 2026-12-08
+            self.assertFalse(fal.MODELS[k]["default_visible"])
+            self.assertNotIn(k, server.DEFAULT_VISIBLE_MODELS)
+        # Google: up to 14 references, "Up to 10 images of objects with high-fidelity".
+        for k in ("fal-nano-banana3", "fal-nano-banana3-svg"):
+            self.assertEqual((fal.MODELS[k]["max_refs"], fal.MODELS[k]["priority_refs"]), (14, 10))
+
+    def test_generate_and_edit_routes(self):
+        path, body = self.build("fal-nano-banana3")
+        self.assertEqual(path, "google/nano-banana-3")
+        self.assertEqual((body["resolution"], body["aspect_ratio"], body["output_format"]), ("1K", "auto", "png"))
+        self.assertEqual((body["safety_tolerance"], body["thinking_level"], body["num_images"]), ("6", "medium", 1))
+        self.assertIs(body["sync_mode"], False)
+        self.assertNotIn("image_urls", body)
+        self.assertNotIn("system_prompt", body)
+        path, body = self.build("fal-nano-banana3", 2, resolution="8k", aspect="8:1",
+                                options={"mask_image_url": "https://example.com/m.png"})
+        self.assertEqual((path, body["image_urls"], body["resolution"], body["aspect_ratio"]),
+                         ("google/nano-banana-3/edit", [self.REF] * 2, "8K", "8:1"))
+        self.assertEqual(body["mask_image_url"], "https://example.com/m.png")
+        path, body = self.build("fal-nano-banana3", options={"video_url": "https://youtu.be/x"})
+        self.assertEqual(path, "google/nano-banana-3/edit")   # video or PDF context alone goes to edit
+        self.assertNotIn("image_urls", body)
+        with self.assertRaisesRegex(ProviderError, "base image"):
+            self.build("fal-nano-banana3", options={"mask_image_url": "https://example.com/m.png"})
+        with self.assertRaisesRegex(ProviderError, "PNG"):
+            self.build("fal-nano-banana3", format="jpeg", options={"background": "transparent"})
+        with self.assertRaisesRegex(ProviderError, "1 to 6"):
+            self.build("fal-nano-banana3", options={"safety_tolerance": 7})
+        with self.assertRaisesRegex(ProviderError, "Prompt"):
+            self.build("fal-nano-banana3", prompt=" ")
+
+    def test_tool_endpoints(self):
+        path, body = self.build("fal-nano-banana3-upsample", 3, prompt="")
+        self.assertEqual((path, body["image_urls"], body["resolution"]), ("google/nano-banana-3/upsample", [self.REF] * 3, "2K"))
+        self.assertNotIn("aspect_ratio", body)
+        self.assertNotIn("prompt", body)
+        with self.assertRaisesRegex(ProviderError, "between 1 and 14"):
+            self.build("fal-nano-banana3-upsample", 0, prompt="")
+        path, body = self.build("fal-nano-banana3-svg", 1)
+        self.assertEqual((path, body["prompt"], body["image_urls"]), ("google/nano-banana-3/svg-layering", "a fox", [self.REF]))
+        self.assertNotIn("output_format", body)
+        path, body = self.build("fal-nano-banana3-segment", 2, prompt="", options={"objects": "red car; the dog ;"})
+        self.assertEqual((body["objects"], body["image_url"], body["marked_image_url"], body["placement"]),
+                         (["red car", "the dog"], self.REF, self.REF, "original"))
+        self.assertNotIn("prompt", body)
+        with self.assertRaisesRegex(ProviderError, "Name the objects"):
+            self.build("fal-nano-banana3-segment", 1, prompt="")
+        self.build("fal-nano-banana3-segment", 1, prompt="the cup on the left")   # instructions alone are enough
+        _, body = self.build("fal-nano-banana3-layers", 1, prompt="")
+        self.assertEqual((body["num_layers"], body["thinking_level"], body["resolution"]), (4, "high", "2K"))
+        _, body = self.build("fal-nano-banana3-layers", 1, prompt="", options={"layers": "sky; tree; bird"})
+        self.assertEqual(body["layers"], ["sky", "tree", "bird"])
+        self.assertNotIn("num_layers", body)
+        with self.assertRaisesRegex(ProviderError, "3 to 6"):
+            self.build("fal-nano-banana3-layers", 1, prompt="", options={"layers": "sky; tree"})
+        path, body = self.build("fal-nano-banana3-perception", 1, prompt="", options={"task": "surface_normals"})
+        self.assertEqual((path, body["task"], body["image_url"]), ("google/nano-banana-3/dense-perception", "surface_normals", self.REF))
+        self.assertNotIn("target", body)
+
+    def test_estimates_follow_token_rates_and_the_live_unit_price(self):
+        def http(rate):
+            def send(method, url, **kwargs):
+                self.assertEqual(method, "GET")
+                self.assertIn("google/nano-banana-3", url)
+                return 200, json.dumps({"prices": [{"unit_price": rate, "unit": "units", "currency": "USD"}]}).encode()
+            return send
+        quote = lambda key, n, rate=1, **p: fal.estimate_cost(http(rate), fal.BASE, "k", fal.MODELS[key],
+                                                              dict(options={}, **p), n, 1)
+        out = {"1k": 1120, "2k": 1680, "4k": 3780, "8k": 11340}
+        for res, tokens in out.items():
+            q = quote("fal-nano-banana3", 0, resolution=res, prompt="")
+            self.assertAlmostEqual(q["unit_list_usd"], round((tokens * 35.294 + 1.764) / 1e6, 6))
+        q = quote("fal-nano-banana3", 2, resolution="2k", prompt="")
+        self.assertAlmostEqual(q["unit_list_usd"], round((1680 * 35.294 + 2 * 1120 * 1.764 + 1.764) / 1e6, 6))
+        q = quote("fal-nano-banana3-upsample", 3, resolution="4k")
+        self.assertAlmostEqual(q["unit_list_usd"], round(3 * (3780 * 35.294 + 1120 * 1.764) / 1e6, 6))
+        self.assertTrue(q["upper_bound"])
+        q = fal.estimate_cost(http(1), fal.BASE, "k", fal.MODELS["fal-nano-banana3-layers"],
+                              dict(options={"num_layers": 5}), 1, 1)
+        self.assertAlmostEqual(q["unit_list_usd"], round((5 * 1680 * 35.294 + 1120 * 1.764) / 1e6, 6))
+        q = quote("fal-nano-banana3-perception", 1, rate=.5)   # a fal price change scales the quote
+        self.assertAlmostEqual(q["unit_list_usd"], round(.5 * (1680 * 35.294 + 1120 * 1.764) / 1e6, 6))
+
+    def test_poll_keeps_layers_and_the_svg_with_its_preview(self):
+        def run(result):
+            replies = iter([{"status": "COMPLETED"}, result])
+            http = lambda *a, **kw: (200, json.dumps(next(replies)).encode())
+            return fal.poll(http, fal.BASE, "google/nano-banana-3/svg-layering::abc", "k")
+        layers = [{"url": f"https://v3.fal.media/l{i}.png"} for i in range(4)]
+        self.assertEqual(run({"layers": layers})[1], [x["url"] for x in layers])
+        self.assertEqual(run({"svg": {"url": "https://v3.fal.media/a.svg"}, "preview_image": {"url": "https://v3.fal.media/a.png"}})[1],
+                         ["https://v3.fal.media/a.svg", "https://v3.fal.media/a.png"])
+        self.assertEqual(run({"image": {"url": "https://v3.fal.media/d.png"}, "task": "metric_depth"})[1],
+                         ["https://v3.fal.media/d.png"])
+
+
 if __name__ == "__main__":
     unittest.main()
