@@ -9,6 +9,8 @@ import base64
 import json
 import math
 import re
+import threading
+import time
 from urllib.parse import quote
 
 from providers import IDEOGRAM_ASPECTS, IDEOGRAM_EDIT_OPTIONS, IDEOGRAM_QUALITY, ProviderError
@@ -340,7 +342,7 @@ NB3_RATES = dict(text_in=1.764, image_in=1.764, text_out=8.823, image_out=35.294
 NB3_SPLIT = ";"   # list options (objects, layer descriptions) are typed as one line split on semicolons
 
 
-def _nb3_thinking(default="medium"):
+def _nb3_thinking(default="high"):   # high costs the same as medium
     return dict(key="thinking_level", label="Thinking level", type="select",
                 choices=["minimal", "medium", "high"], default=default)
 
@@ -422,7 +424,7 @@ def _nb3(operation=None):
                                   minimum=3, maximum=6, step=1),
                              dict(key="layers", label="Layer descriptions", type="text", default="", placeholder="",
                                   help="3 to 6, separated by semicolons, background first. Replaces the number of layers."),
-                             _nb3_thinking("high"), _nb3_safety()])
+                             _nb3_thinking(), _nb3_safety()])
     if operation == "dense-perception":
         return dict(base, label="Nano Banana 3 Dense Perception by fal", endpoint=root + "/dense-perception",
                     edit_endpoint=root + "/dense-perception", max_refs=1, needs_image=True, prompt_optional=True,
@@ -432,7 +434,7 @@ def _nb3(operation=None):
                                   default="instance_segmentation"),
                              dict(key="target", label="Target", type="text", default="", placeholder="",
                                   help="Object category for instance segmentation."),
-                             _nb3_thinking("high"), _nb3_safety()])
+                             _nb3_thinking(), _nb3_safety()])
     raise ValueError(operation)
 
 
@@ -1036,17 +1038,70 @@ def check_key(http, base: str, key: str) -> None:
         raise ProviderError("fal key check returned no model prices.")
 
 
-def live_unit_price(http, base: str, key: str, endpoint: str) -> tuple[float, str]:
-    """fal's current base price for one endpoint: (USD per unit, unit). A free read; nothing is generated."""
-    status, raw = http("GET", f"{base}/models/pricing?endpoint_id={quote(endpoint, safe='/')}",
-                       headers=_auth(key), timeout=15)
-    prices = _json_response(status, raw, "price check").get("prices") or []
-    if not prices or prices[0].get("currency") != "USD":
+PRICE_MAX_AGE = 86400     # seconds a fetched fal price is reused: prices are read at most once a day per endpoint
+PRICE_BATCH = 50          # endpoint IDs per pricing request, fal's documented maximum
+_prices: dict[str, tuple[float, str, float]] = {}   # endpoint -> (USD per unit, unit, time fetched)
+_prices_lock = threading.Lock()
+
+
+def _parse_price(item: dict) -> tuple[float, str]:
+    if item.get("currency") != "USD":
         raise ProviderError("fal did not return a USD price for this model.")
-    price = float(prices[0]["unit_price"])
+    price = float(item["unit_price"])
     if not math.isfinite(price) or price < 0:
         raise ProviderError("fal returned an unusable price.")
-    return price, str(prices[0].get("unit") or "")
+    return price, str(item.get("unit") or "")
+
+
+def live_unit_prices(http, base: str, key: str, endpoints) -> dict[str, tuple[float, str]]:
+    """fal's current base price for many endpoints in as few requests as fal allows (50 IDs each):
+    https://fal.ai/docs/platform-apis/v1/models/pricing.md (read 2026-12-08). A free read; nothing is generated."""
+    wanted = list(dict.fromkeys(endpoints))
+    found = {}
+    for i in range(0, len(wanted), PRICE_BATCH):
+        ids = ",".join(quote(e, safe="/") for e in wanted[i:i + PRICE_BATCH])
+        status, raw = http("GET", f"{base}/models/pricing?endpoint_id={ids}", headers=_auth(key), timeout=30)
+        chunk = wanted[i:i + PRICE_BATCH]
+        for item in _json_response(status, raw, "price check").get("prices") or []:
+            if isinstance(item, dict) and len(chunk) == 1 and "endpoint_id" not in item:
+                item = {**item, "endpoint_id": chunk[0]}
+            if isinstance(item, dict) and item.get("endpoint_id") in chunk:
+                try:
+                    found[item["endpoint_id"]] = _parse_price(item)
+                except (ProviderError, KeyError, TypeError, ValueError):
+                    continue
+    now = time.time()
+    with _prices_lock:
+        _prices.update({e: (p, u, now) for e, (p, u) in found.items()})
+    return found
+
+
+def live_unit_price(http, base: str, key: str, endpoint: str) -> tuple[float, str]:
+    """fal's base price for one endpoint: (USD per unit, unit). Reuses a price fetched within the last day, and
+    falls back to the last known price when fal refuses the read (for example with Too Many Requests)."""
+    with _prices_lock:
+        cached = _prices.get(endpoint)
+    if cached and time.time() - cached[2] < PRICE_MAX_AGE:
+        return cached[0], cached[1]
+    try:
+        found = live_unit_prices(http, base, key, [endpoint])
+    except Exception:
+        if cached:
+            return cached[0], cached[1]
+        raise
+    if endpoint not in found:
+        if cached:
+            return cached[0], cached[1]
+        raise ProviderError("fal did not return a USD price for this model.")
+    return found[endpoint]
+
+
+def remember_prices(prices: dict[str, tuple[float, str]], fetched: float) -> None:
+    """Seed the cache from prices saved by an earlier run, so a restart does not read them again."""
+    with _prices_lock:
+        for endpoint, (price, unit) in prices.items():
+            if endpoint not in _prices or _prices[endpoint][2] < fetched:
+                _prices[endpoint] = (price, unit, fetched)
 
 
 NEW_MODEL_CATEGORIES = re.compile(r"image|video|3d")  # Mondocraft makes images, videos and 3D; skip LLM, audio, training
@@ -1100,15 +1155,9 @@ def estimate_cost(http, base: str, key: str, m: dict, p: dict, n_refs: int, coun
         endpoint = "blackforestlabs/flux-3-max/" + ("keyframes-to-video" if n_refs > 2 else "image-to-video")
     else:
         endpoint = m["endpoint"]
-    status, raw = http("GET", f"{base}/models/pricing?endpoint_id={quote(endpoint, safe='/')}",
-                       headers=_auth(key), timeout=15)
-    data = _json_response(status, raw, "price check")
-    prices = data.get("prices") or []
-    if not prices or prices[0].get("currency") != "USD":
-        raise ProviderError("fal did not return a USD price for this model.")
-    rate = float(prices[0]["unit_price"])
+    rate, billing_unit = live_unit_price(http, base, key, endpoint)
     if m["kind"] == "video":
-        if prices[0]["unit"] != "seconds":
+        if billing_unit != "seconds":
             raise ProviderError("fal changed this model's billing unit; its price needs review.")
         factor = ({"480P": 1, "768P": 1.6, "1080P": 3.2}[res] if m["video_style"] == "h3" else
                   {"720p": 1, "1080p": 29 / 17}[res])
@@ -1214,12 +1263,22 @@ def submit(http, base: str, path: str, payload: dict, key: str) -> str:
     return f"{path}::{rid}"
 
 
+FAL_APP_NAMESPACES = ("workflows", "comfy")
+
+
+def _queue_app(endpoint: str) -> str:
+    """The app an endpoint belongs to: status and result live at owner/app/requests/ID, without the endpoint's
+    sub-path (google/nano-banana-3/edit polls google/nano-banana-3), as fal_client's AppId builds them."""
+    parts = endpoint.split("/")
+    return "/".join(parts[:3] if parts[0] in FAL_APP_NAMESPACES else parts[:2])
+
+
 def poll(http, base: str, rid: str, key: str) -> tuple[str, list[str]]:
     match = _RID.fullmatch(rid)
     if not match:
         raise ProviderError("Invalid fal request ID.")
     endpoint, request = match.groups()
-    url = f"https://queue.fal.run/{endpoint}/requests/{request}"
+    url = f"https://queue.fal.run/{_queue_app(endpoint)}/requests/{request}"
     status, raw = http("GET", url + "/status", headers=_auth(key), timeout=30)
     data = _json_response(status, raw, "status")
     state = data.get("status")

@@ -2306,14 +2306,16 @@ class CostTests(Base):
 
 
 class ProviderUpdateTests(Base):
-    """fal's hourly new-model and price-drop checks, with fal's reads mocked."""
+    """fal's hourly new-model and daily price-drop checks, with fal's reads mocked."""
 
     def setUp(self):
         super().setUp()
         self.fal = next(m for m in self.s.CATALOG_PROVIDERS if m.KEY_NAME == "fal")
         cfg = self.s.load_config()
         cfg.pop("provider_prices", None)
+        cfg.pop("provider_prices_checked", None)
         self.s.save_config({**cfg, "discount_changes": []})
+        self.fal._prices.clear()
 
     def recent(self, *items):
         return lambda http, base, key: [{"id": i, "name": i.upper(), "type": "text-to-image", "date": d, "provider": "fal"}
@@ -2341,10 +2343,44 @@ class ProviderUpdateTests(Base):
             self.s.check_model_updates()
         self.assertEqual(json.loads(self.s.MODEL_UPDATES_FILE.read_text())["fal"]["known"], ["old"])
 
+    def test_prices_are_read_once_a_day_even_across_restarts_and_failures(self):
+        reads = []
+
+        def price(http, base, key, endpoints):
+            reads.append(1)
+            raise self.s.WSError("fal price check: Too Many Requests")
+        with patch.object(self.s, "CATALOG_PROVIDERS", [self.fal]), \
+                patch.object(self.s, "provider_connection", lambda mod: True), \
+                patch.object(self.s, "provider_access", lambda mod: ("b", "k")), \
+                patch.object(self.fal, "recent_models", self.recent()), \
+                patch.object(self.fal, "live_unit_prices", price):
+            self.s.check_provider_updates()
+            self.s.check_provider_updates()   # an hour later, or after a restart: the saved time holds
+            self.assertEqual(len(reads), 1)   # a refusal is not retried until the next day
+            cfg = self.s.load_config()
+            cfg["provider_prices_checked"]["fal"] -= self.s.PRICE_CHECK_INTERVAL
+            self.s.save_config(cfg)
+            self.s.check_provider_updates()
+            self.assertEqual(len(reads), 2)
+
+    def test_saved_prices_serve_quotes_after_a_restart(self):
+        endpoint = self.s.provider_price_endpoints(self.fal)["fal-flux3-klein"]
+        cfg = self.s.load_config()
+        cfg["provider_prices"] = {"fal": {"fal-flux3-klein": {"price": 0.009, "unit": "image"}}}
+        cfg["provider_prices_checked"] = {"fal": time.time()}
+        self.s.save_config(cfg)
+        self.assertFalse(self.s._price_check_due(self.fal))
+        refuse = lambda *a, **k: self.fail("a saved price must not be read again")
+        self.assertEqual(self.fal.live_unit_price(refuse, "b", "k", endpoint), (0.009, "image"))
+
     def test_price_drops_are_announced_and_rises_recorded_quietly(self):
         prices = {"blackforestlabs/flux-3/klein/text-to-image": 0.009}
-        price = lambda http, base, key, endpoint: (prices.get(endpoint, 0.05), "image")
-        with patch.object(self.fal, "live_unit_price", price):
+        calls = []
+
+        def price(http, base, key, endpoints):
+            calls.append(list(endpoints))
+            return {e: (prices.get(e, 0.05), "image") for e in calls[-1]}
+        with patch.object(self.fal, "live_unit_prices", price):
             self.s.check_provider_price_drops(self.fal, "b", "k")  # first check records quietly
             self.assertEqual(self.s.discount_sync_state()["changes"], [])
             prices["blackforestlabs/flux-3/klein/text-to-image"] = 0.008
@@ -2355,6 +2391,7 @@ class ProviderUpdateTests(Base):
         self.assertEqual(self.s.discount_sync_state()["changes"], [
             {"model": "fal-flux3-klein", "label": "FLUX 3 Klein on fal", "provider": "fal",
              "from_price": 0.009, "to_price": 0.007, "unit": "image"}])
+        self.assertEqual(len(calls), 3)   # one batched read per check, not one per model
         self.s.sync_discounts()  # WaveSpeed's discount check keeps fal's entries
         self.assertIn("fal-flux3-klein", [c["model"] for c in self.s.discount_sync_state()["changes"]])
 

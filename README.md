@@ -42,7 +42,7 @@ Generated files are saved on the computer running the app. Downloaded outputs ke
 
 ## Installation
 
-Download the [Windows x64 installer (1.138.0)](https://github.com/hodgemann/Mondocraft/releases/download/v1.138.0/Mondocraft-1.138.0-windows-x64-setup.exe) or its [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.138.0/Mondocraft-1.138.0-windows-x64-setup.exe.sha256).
+Download the [Windows x64 installer (1.138.2)](https://github.com/hodgemann/Mondocraft/releases/download/v1.138.2/Mondocraft-1.138.2-windows-x64-setup.exe) or its [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.138.2/Mondocraft-1.138.2-windows-x64-setup.exe.sha256).
 It bundles the runtime and dependencies. Choose an
 installation folder, then open **Mondocraft** from the Start menu. See
 [Windows installer](docs/windows-installer.md) for requirements, uninstall support

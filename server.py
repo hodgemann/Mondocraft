@@ -4748,7 +4748,7 @@ def dismiss_model_updates() -> dict:
 
 
 DISCOUNT_SYNC: dict = {"checking": False, "error": ""}
-DISCOUNT_SYNC_INTERVAL = 3600  # seconds between automatic discount checks while the app runs
+DISCOUNT_SYNC_INTERVAL = 86400  # seconds between automatic discount checks: once a day, across restarts too
 
 
 def discount_sync_state() -> dict:
@@ -4911,12 +4911,17 @@ def provider_price_endpoints(mod) -> dict[str, str]:
 
 def check_provider_price_drops(mod, base: str, key: str) -> None:
     """Record each model's live base price; announce a drop in the price-changes popup (rises are recorded quietly)."""
+    endpoints = provider_price_endpoints(mod)
     found = {}
-    for model_id, endpoint in provider_price_endpoints(mod).items():
-        try:
-            found[model_id] = mod.live_unit_price(http, base, key, endpoint)
-        except Exception as e:
-            print(f"{mod.DISPLAY_NAME} price check failed for {model_id}: {e}", flush=True)
+    if hasattr(mod, "live_unit_prices"):  # one request for many models instead of one per model
+        live = mod.live_unit_prices(http, base, key, endpoints.values())
+        found = {model_id: live[e] for model_id, e in endpoints.items() if e in live}
+    else:
+        for model_id, endpoint in endpoints.items():
+            try:
+                found[model_id] = mod.live_unit_price(http, base, key, endpoint)
+            except Exception as e:
+                print(f"{mod.DISPLAY_NAME} price check failed for {model_id}: {e}", flush=True)
     with _lock:
         cfg = load_config()
         prices = cfg.get("provider_prices") if isinstance(cfg.get("provider_prices"), dict) else {}
@@ -4938,18 +4943,51 @@ def check_provider_price_drops(mod, base: str, key: str) -> None:
         save_config(cfg)
 
 
+PRICE_CHECK_INTERVAL = 86400  # seconds between price checks of each provider: once a day, across restarts too
+
+
+def _price_check_due(mod) -> bool:
+    """Whether a day has passed since the provider's last price check; if not, reuse the saved prices."""
+    cfg = load_config()
+    checked = cfg.get("provider_prices_checked") if isinstance(cfg.get("provider_prices_checked"), dict) else {}
+    last = checked.get(mod.KEY_NAME)
+    if isinstance(last, (int, float)) and time.time() - last < PRICE_CHECK_INTERVAL:
+        if hasattr(mod, "remember_prices"):
+            saved = (cfg.get("provider_prices") or {}).get(mod.KEY_NAME) or {}
+            endpoints = provider_price_endpoints(mod)
+            mod.remember_prices({endpoints[k]: (float(v["price"]), str(v.get("unit") or "")) for k, v in saved.items()
+                                 if k in endpoints and isinstance(v, dict) and "price" in v}, float(last))
+        return False
+    return True
+
+
+def _price_checked(mod) -> None:
+    with _lock:
+        cfg = load_config()
+        checked = cfg.get("provider_prices_checked") if isinstance(cfg.get("provider_prices_checked"), dict) else {}
+        cfg["provider_prices_checked"] = {**checked, mod.KEY_NAME: time.time()}
+        save_config(cfg)
+
+
 def check_provider_updates() -> None:
-    """Hourly free reads for providers other than WaveSpeed that publish a model list and live prices (fal)."""
+    """Free reads for providers other than WaveSpeed: the new-model list hourly (one request) and live prices once a
+    day (one request per 50 models on fal). A failed price check also waits a day, so a refusal is not retried."""
     for mod in CATALOG_PROVIDERS:
         if mod is provider or not provider_connection(mod):
             continue
         base, key = provider_access(mod)
-        for check, needs in ((check_provider_new_models, "recent_models"), (check_provider_price_drops, "live_unit_price")):
-            if hasattr(mod, needs):
-                try:
-                    check(mod, base, key)
-                except Exception as e:
-                    print(f"{mod.DISPLAY_NAME} {needs.replace('_', ' ')} check failed: {e}", flush=True)
+        if hasattr(mod, "recent_models"):
+            try:
+                check_provider_new_models(mod, base, key)
+            except Exception as e:
+                print(f"{mod.DISPLAY_NAME} recent models check failed: {e}", flush=True)
+        if (hasattr(mod, "live_unit_prices") or hasattr(mod, "live_unit_price")) and _price_check_due(mod):
+            try:
+                check_provider_price_drops(mod, base, key)
+            except Exception as e:
+                print(f"{mod.DISPLAY_NAME} price check failed: {e}", flush=True)
+            finally:
+                _price_checked(mod)
 
 
 def _provider_updates_loop() -> None:
@@ -4973,12 +5011,23 @@ def _model_updates_loop() -> None:
 
 def _discount_sync_loop() -> None:
     while True:
+        cfg = load_config()
+        last = max((t for t in (cfg.get("discounts_checked"), cfg.get("discounts_attempted"))
+                    if isinstance(t, (int, float))), default=0)
+        wait = last + DISCOUNT_SYNC_INTERVAL - time.time()
+        if wait > 0:  # checked within the day, perhaps before a restart: wait out the rest of the day
+            time.sleep(min(wait, 3600))
+            continue
         if key_status() == "ready":
             try:
                 start_discount_sync()
+                with _lock:  # a failed check also waits a day, so a refusal is not retried hourly
+                    cfg = load_config()
+                    cfg["discounts_attempted"] = time.time()
+                    save_config(cfg)
             except ValueError:
                 pass
-        time.sleep(DISCOUNT_SYNC_INTERVAL)
+        time.sleep(3600)
 
 
 def page_resolutions(html: str) -> list[str]:

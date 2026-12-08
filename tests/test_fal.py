@@ -7,6 +7,9 @@ from providers import fal
 
 
 class FalTests(unittest.TestCase):
+    def setUp(self):
+        fal._prices.clear()   # each test reads its own mocked prices
+
     def test_kling_long_image_routes_layout_inputs_and_prices(self):
         key = "fal-kling4-long"
         model = fal.MODELS[key]
@@ -153,6 +156,7 @@ class FalTests(unittest.TestCase):
                 if key.endswith("layers"):
                     self.assertIn("Upper bound", q["note"])
         rate = .02  # a live price drop updates the quote
+        fal._prices.clear()   # the next daily price check reads it
         q = fal.estimate_cost(http, fal.BASE, "k", fal.MODELS["fal-seedream55"], dict(resolution="2k"), 0, 1)
         self.assertAlmostEqual(q["unit_list_usd"], .027)
 
@@ -218,6 +222,7 @@ class FalTests(unittest.TestCase):
             q = fal.estimate_cost(http(.015), fal.BASE, "k", model,
                                   dict(resolution=res, aspect="1:1", options={}), 0, 1)
             self.assertAlmostEqual(q["unit_list_usd"], price)
+        fal._prices.clear()   # the next daily price check reads the drop
         q = fal.estimate_cost(http(.01), fal.BASE, "k", model, dict(resolution="2k", aspect="1:1", options={}), 0, 1)
         self.assertAlmostEqual(q["unit_list_usd"], round(.01 * .04 / .015, 6))
 
@@ -354,6 +359,14 @@ class FalTests(unittest.TestCase):
                          ("completed", ["https://example.com/output.png"]))
         self.assertTrue(all(auth == "Key secret" for _, _, auth in calls))
         self.assertTrue(all(url.startswith("https://queue.fal.run/") for _, url, _ in calls))
+        # Status and result live under owner/app, without the endpoint's sub-path (fal_client's AppId).
+        self.assertEqual([url for m, url, _ in calls if m == "GET"],
+                         ["https://queue.fal.run/blackforestlabs/flux-3/requests/abc-123/status",
+                          "https://queue.fal.run/blackforestlabs/flux-3/requests/abc-123"])
+        calls.clear()
+        fal.poll(http, fal.BASE, fal.submit(http, fal.BASE, "google/nano-banana-3/edit", {}, "secret"), "secret")
+        self.assertEqual(calls[1][1], "https://queue.fal.run/google/nano-banana-3/requests/abc-123/status")
+        self.assertEqual(fal._queue_app("workflows/owner/app/sub"), "workflows/owner/app")
         with self.assertRaises(ProviderError):
             fal.poll(http, fal.BASE, "https://evil.example/requests/abc", "secret")
 
@@ -363,7 +376,7 @@ class FalTests(unittest.TestCase):
         def http(method, url, **kw):
             calls.append((method, url))
             if "/models/pricing" in url:
-                return 200, json.dumps({"prices": [{"endpoint_id": "x", "unit_price": 0.02, "unit": "image",
+                return 200, json.dumps({"prices": [{"endpoint_id": "a/new-image", "unit_price": 0.02, "unit": "image",
                                                     "currency": "USD"}]}).encode()
             return 200, json.dumps({"models": [
                 {"endpoint_id": "a/new-image", "metadata": {"display_name": "New Image", "category": "text-to-image",
@@ -375,6 +388,31 @@ class FalTests(unittest.TestCase):
         self.assertEqual(fal.live_unit_price(http, fal.BASE, "k", "a/new-image"), (0.02, "image"))
         self.assertTrue(all(m == "GET" for m, _ in calls))
         self.assertIn("sort=recent", calls[0][1])
+
+    def test_prices_are_read_in_batches_of_fifty_and_reused_for_a_day(self):
+        calls = []
+
+        def http(method, url, **kw):
+            calls.append(url)
+            ids = url.split("endpoint_id=", 1)[1].split(",")
+            return 200, json.dumps({"prices": [{"endpoint_id": e, "unit_price": 0.01, "unit": "image",
+                                                "currency": "USD"} for e in ids]}).encode()
+        endpoints = [f"a/model-{i}" for i in range(60)]
+        found = fal.live_unit_prices(http, fal.BASE, "k", endpoints + endpoints[:5])
+        self.assertEqual(len(found), 60)
+        self.assertEqual(len(calls), 2)   # 60 endpoints: one request of 50 and one of 10
+        self.assertEqual(fal.live_unit_price(http, fal.BASE, "k", "a/model-7"), (0.01, "image"))
+        self.assertEqual(len(calls), 2)   # read within the day: no new request
+
+    def test_a_refused_price_read_falls_back_to_the_last_known_price(self):
+        ok = lambda method, url, **kw: (200, json.dumps({"prices": [
+            {"endpoint_id": "a/m", "unit_price": 0.03, "unit": "image", "currency": "USD"}]}).encode())
+        busy = lambda method, url, **kw: (429, json.dumps({"detail": "Too Many Requests"}).encode())
+        with self.assertRaisesRegex(ProviderError, "Too Many Requests"):
+            fal.live_unit_price(busy, fal.BASE, "k", "a/m")   # nothing known yet
+        fal.live_unit_price(ok, fal.BASE, "k", "a/m")
+        fal._prices["a/m"] = (0.03, "image", 0)   # fetched long ago
+        self.assertEqual(fal.live_unit_price(busy, fal.BASE, "k", "a/m"), (0.03, "image"))
 
     def test_price_uses_live_base_rate_and_resolution_factor(self):
         def http(method, url, **kwargs):
@@ -466,6 +504,7 @@ class FalTests(unittest.TestCase):
                 self.assertAlmostEqual(q["unit_list_usd"], expected)
                 self.assertAlmostEqual(q["total_after_discount_usd"], expected * 2)
         rate = .05   # a live price drop updates the quote
+        fal._prices.clear()   # the next daily price check reads it
         q = fal.estimate_cost(http, fal.BASE, "k", fal.MODELS["fal-seedream5-pro-us"], dict(resolution="2k"), 0, 1)
         self.assertAlmostEqual(q["unit_list_usd"], .10)
 
@@ -521,6 +560,7 @@ class FalTests(unittest.TestCase):
                 q = fal.estimate_cost(http, fal.BASE, "k", m, dict(options=options), n_refs, 1)
                 self.assertAlmostEqual(q["unit_list_usd"], expected)
         rate = .01   # a live rate drop halves the estimate
+        fal._prices.clear()   # the next daily price check reads it
         q = fal.estimate_cost(http, fal.BASE, "k", m, dict(options={}), 1, 1)
         self.assertAlmostEqual(q["unit_list_usd"], 0.70)
 
@@ -554,6 +594,9 @@ class FalTests(unittest.TestCase):
 
 
 class NanoBanana3Tests(unittest.TestCase):
+    def setUp(self):
+        fal._prices.clear()
+
     """google/nano-banana-3 endpoints, schemas read 2026-12-08; no network or paid calls."""
     REF = "https://example.com/a.png"
 
@@ -582,7 +625,7 @@ class NanoBanana3Tests(unittest.TestCase):
         path, body = self.build("fal-nano-banana3")
         self.assertEqual(path, "google/nano-banana-3")
         self.assertEqual((body["resolution"], body["aspect_ratio"], body["output_format"]), ("1K", "auto", "png"))
-        self.assertEqual((body["safety_tolerance"], body["thinking_level"], body["num_images"]), ("6", "medium", 1))
+        self.assertEqual((body["safety_tolerance"], body["thinking_level"], body["num_images"]), ("6", "high", 1))
         self.assertIs(body["sync_mode"], False)
         self.assertNotIn("image_urls", body)
         self.assertNotIn("system_prompt", body)
@@ -602,6 +645,13 @@ class NanoBanana3Tests(unittest.TestCase):
             self.build("fal-nano-banana3", options={"safety_tolerance": 7})
         with self.assertRaisesRegex(ProviderError, "Prompt"):
             self.build("fal-nano-banana3", prompt=" ")
+
+    def test_thinking_defaults_to_high(self):
+        # High costs the same as medium on fal, so every endpoint with a thinking level starts at high.
+        for k, m in fal.MODELS.items():
+            for o in m.get("options") or []:
+                if o["key"] == "thinking_level":
+                    self.assertEqual(o["default"], "high", k)
 
     def test_video_to_image_needs_a_video(self):
         path, body = self.build("fal-nano-banana3-video", 1, options={"video_url": "https://youtu.be/abc"})
