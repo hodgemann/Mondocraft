@@ -4241,7 +4241,8 @@ def estimate_cost(model: str, resolution: str | None, options: dict, n_refs: int
             raise ValueError("Choose an aspect ratio and resolution offered by this model.")
         if output_format and output_format not in m["formats"]:
             raise ValueError("Choose a file format offered by this model.")
-        p = dict(model=model, aspect=aspect, resolution=resolution, options=options or {}, ref_mode=mode, duration=duration)
+        p = dict(model=model, aspect=aspect, resolution=resolution, options=options or {}, ref_mode=mode,
+                 duration=duration, api_inputs=dict(api_inputs or {}))
         unit = mod.unit_price(m, p, n_refs)
         quote = dict(unit_list_usd=round(unit, 6), count=n, total_list_usd=round(unit * n, 6), discount_pct=0,
                      total_after_discount_usd=round(unit * n, 6), note=f"{mod.DISPLAY_NAME} list price for the selected settings.")

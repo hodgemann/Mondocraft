@@ -5,10 +5,13 @@ key under Options → API keys saves that entry with the address BASE).
 Requests carry the key in an `x-key` header. A generation is a POST to /v1/<endpoint> that returns a
 `polling_url`; polling it returns the image's or video's signed delivery URL once the status is Ready.
 Endpoints and fields: https://api.bfl.ai/openapi.json (read 2026-11-06); FLUX 3 Video also
-https://docs.bfl.ml/flux_3/flux3_video.md (read 2026-11-06).
+https://docs.bfl.ml/flux_3/flux3_video.md (read 2026-11-06); FLUX 3.1 Video also
+https://docs.bfl.ml/api-reference/utility/generate-a-video-with-flux-3-1.md and
+https://docs.bfl.ml/flux_3_1/flux31_video_overview.md (both read 2026-12-09).
 Prices: https://bfl.ai/pricing (read 2026-11-06; for FLUX 3 Video it lists lower rates than the 2026-09-10 release
-note, and the pricing page is the current list). Release dates: https://docs.bfl.ml/release-notes.md and BFL's
-announcements.
+note, and the pricing page is the current list); FLUX 3.1 Video rates come from its release note and
+https://docs.bfl.ml/quick_start/pricing.md (read 2026-12-09). Release dates: https://docs.bfl.ml/release-notes.md
+and BFL's announcements.
 """
 from __future__ import annotations
 
@@ -39,8 +42,10 @@ ADVANCED_OPTIONS = {
                                    "at the rate above."),
 }
 
-# Request fields that carry images or videos (URLs or base64 data); history never stores them.
-REF_FIELDS = ("images", "input_image", "keyframes", "start_video") + tuple(f"input_image_{i}" for i in range(2, 9))
+# Request fields that carry images or videos (URLs or base64 data); history never stores them. `references` holds
+# FLUX 3.1 Video's {type, url} entries, `start_frame` its opening image.
+REF_FIELDS = ("images", "input_image", "keyframes", "start_video", "start_frame", "references") \
+    + tuple(f"input_image_{i}" for i in range(2, 9))
 FLUX2_ASPECTS = ["1:1", "3:2", "2:3", "4:3", "3:4", "5:4", "4:5", "16:9", "9:16", "21:9", "9:21"]
 FLUX3_ASPECTS = ["21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3", "9:16", "1:2", "9:21"]
 KONTEXT_ASPECTS = ["21:9", "16:9", "3:2", "4:3", "1:1", "3:4", "2:3", "9:16", "9:21"]
@@ -214,6 +219,68 @@ def _video_model() -> dict:
 
 
 MODELS["bfl-flux3-video"] = _video_model()
+
+
+# FLUX 3.1 Video (GA 2026-12-09): one endpoint, `mode` quality (default) or fast, and the media decides the task —
+# nothing for text to video, `start_frame` for one opening image, or `references` (1-8 entries of
+# {type: image|video|audio, url or base64}, BFL's "Omni Reference") for multi-reference scenes and clip editing.
+# Mondocraft maps these onto Frames (start_frame) and References (references); the clip to edit and an audio track
+# are the page's "video" and "audio" inputs, sent as video and audio entries in `references`. BFL labels them
+# IMAGE_n / VIDEO_n / AUDIO_n by order within a type, so `@image N` tags keep counting the images only. There is no
+# continuation mode: FLUX 3 Video keeps Extend. Every clip has synchronized audio, so there is no audio switch.
+# Fields, enums and limits: https://docs.bfl.ml/api-reference/utility/generate-a-video-with-flux-3-1.md;
+# list prices per second: https://docs.bfl.ml/release-notes.md (both read 2026-12-09). The launch promo (50% off
+# Dec 9-23, 2026, then 25% to Jan 6, 2027) is applied by BFL at billing, so the catalog keeps the list rates.
+FLUX31_VIDEO_MAX_REFS = 8
+
+
+def _flux31_fields(*, media: dict | None = None) -> dict:
+    """One FLUX 3.1 Video endpoint as the page reads it. aspect_ratio is not listed: the panel's aspect picker
+    covers it in every mode of this model."""
+    return dict(prompt=dict(type="string"), resolution=dict(type="string", enum=VIDEO_RESOLUTIONS),
+                duration=dict(type="integer", minimum=5, maximum=20),
+                safety_tolerance=dict(type="integer", minimum=0, maximum=4), **(media or {}))
+
+
+def _flux31_video_model() -> dict:
+    reference = dict(type="array", maxItems=FLUX31_VIDEO_MAX_REFS)
+    # No "text" endpoint: References mode shows its video and audio boxes before an image is added, so a clip can be
+    # edited on its own. With nothing in the slots the request simply carries no media (text to video).
+    endpoints = {
+        "frames": dict(id="flux-3.1-video", required=["prompt", "start_frame"],
+                       fields=_flux31_fields(media=dict(start_frame=dict(type="string")))),
+        "refs": dict(id="flux-3.1-video", required=["prompt", "references"], fields=_flux31_fields(media=dict(
+            references=reference, video=dict(type="string"), audio=dict(type="string")))),
+    }
+    return dict(
+        label="FLUX 3.1 Video", provider=KEY_NAME, kind="video", endpoint="flux-3.1-video", released="2026-12-09",
+        modes=["frames", "refs"], catalog_endpoints=endpoints,
+        slots={"frames": dict(kind="frames", field="start_frame", max=1),
+               "refs": dict(kind="list", field="references", max=FLUX31_VIDEO_MAX_REFS)},
+        mode_max={"frames": 1, "refs": FLUX31_VIDEO_MAX_REFS}, frames_max=1, refs_max=FLUX31_VIDEO_MAX_REFS,
+        refs_field="references", max_refs=FLUX31_VIDEO_MAX_REFS, refs_hint="",
+        aspects=["auto"] + VIDEO_ASPECTS, aspects_frames=["auto"] + VIDEO_ASPECTS,
+        aspects_refs=["auto"] + VIDEO_ASPECTS, default_aspect="auto",  # BFL infers the shape from prompt and inputs
+        resolutions=VIDEO_RESOLUTIONS, default_resolution="hd", resolution_sizes=VIDEO_SIZES,
+        durations=list(range(5, 21)), min_duration=5, max_duration=20, default_duration=5,
+        formats=[], default_format=None, seed=False, negative=False, sequential=False, count_per_request=1,
+        options=[dict(key="variant", label="Mode", type="select", choices=["quality", "fast"], default="quality",
+                      every_endpoint=True),  # one endpoint takes `mode` for every task, so the panel always shows it
+                 _safety(4)],
+        variants={"quality": "flux-3.1-video", "fast": "flux-3.1-video"}, variant_field="mode",
+        needs_image=False, nsfw=False,
+        local_media=True,  # local files go to BFL as data: a dropped result video is sent as the file itself
+        remote_price=True,  # priced by the server (estimate_cost), not by a table in the page
+        # US dollars per second of output, by mode and by workflow: a start frame costs as much as text, while any
+        # reference (image, clip or audio) bills at the higher Reference to Video & Edit rate.
+        pricing=dict(variants={
+            "quality": dict(per_second={"t2v": {"hd": .12, "fhd": .22, "qhd": .28, "uhd": .41},
+                                        "r2v": {"hd": .13, "fhd": .23, "qhd": .30, "uhd": .44}}),
+            "fast": dict(per_second={"t2v": {"hd": .10, "fhd": .20, "qhd": .26, "uhd": .39},
+                                     "r2v": {"hd": .11, "fhd": .21, "qhd": .28, "uhd": .42}})}))
+
+
+MODELS["bfl-flux31-video"] = _flux31_video_model()
 # BFL's FLUX.2 and FLUX 3 docs name reference images by order: "image 1", "image 2". `@image N` tags in the
 # user's prompt become this wording (see ref_tags.py).
 for _m in MODELS.values():
@@ -225,8 +292,24 @@ def is_video(m: dict) -> bool:
 
 
 def video_mode(m: dict, p: dict) -> str:
-    """The Mondocraft video mode: "extend" when chosen, else "frames" (text to video while no image is given)."""
-    return "extend" if p.get("ref_mode") == "extend" and "extend" in m["modes"] else "frames"
+    """The Mondocraft video mode for this request: the chosen one when this model offers it, else the mode the page
+    and the price quotes start from (References where the model has it, otherwise its first mode)."""
+    modes = m.get("modes", ["frames"])
+    chosen = p.get("ref_mode")
+    return chosen if chosen in modes else ("refs" if "refs" in modes else modes[0])
+
+
+def video_rate(m: dict, p: dict, n_refs: int) -> str:
+    """Which of the model's price columns one request falls in. FLUX 3 Video's continuation bills as v2v; FLUX 3.1
+    Video bills as r2v whenever it sends any reference — images, a clip to edit or an audio track — and as t2v for
+    text alone or a start frame."""
+    mode = video_mode(m, p)
+    if mode == "extend":
+        return "v2v"
+    extras = p.get("api_inputs") or {}
+    if mode == "refs" and (n_refs or (isinstance(extras, dict) and (extras.get("video") or extras.get("audio")))):
+        return "r2v"
+    return "t2v"
 
 
 def video_seconds(m: dict, p: dict) -> int:
@@ -280,13 +363,15 @@ def _size(m: dict, p: dict) -> tuple[int, int] | None:
 def unit_price(m: dict, p: dict, n_refs: int) -> float:
     """US dollars for one generation with these settings, from BFL's price list."""
     pricing = m["pricing"]
+    variant = _variant(m, p)
     if is_video(m):
-        rates = pricing["per_second"]["v2v" if video_mode(m, p) == "extend" else "t2v"]
+        if variant:
+            pricing = pricing["variants"][variant]
+        rates = pricing["per_second"][video_rate(m, p, n_refs)]
         resolution = p.get("resolution") or m["default_resolution"]
         if resolution not in rates:
             raise ProviderError(f"No price known for {m['label']} at {resolution}.")
         return round(rates[resolution] * video_seconds(m, p), 6)
-    variant = _variant(m, p)
     if variant:
         pricing = pricing["variants"][variant]
     if "flat" in pricing:
@@ -359,11 +444,50 @@ def _video_payload(m: dict, p: dict, refs: list[str]) -> tuple[str, dict]:
     return m["endpoint"], payload
 
 
+def _flux31_video_payload(m: dict, p: dict, refs: list[str]) -> tuple[str, dict]:
+    """FLUX 3.1 Video: text to video with no media, `start_frame` for one image, or `references` for images, the
+    clip to edit and an audio track (BFL's Omni Reference)."""
+    mode = video_mode(m, p)
+    if mode == "frames" and len(refs) > 1:
+        raise ProviderError(f"{m['label']} animates one start frame: use References mode for more images.")
+    if len(refs) > FLUX31_VIDEO_MAX_REFS:
+        raise ProviderError(f"{m['label']} accepts at most {FLUX31_VIDEO_MAX_REFS} reference images.")
+    resolution = p.get("resolution") or m["default_resolution"]
+    if resolution not in m["resolutions"]:
+        raise ProviderError(f"{m['label']} does not offer the {resolution} resolution.")
+    aspect = p.get("aspect") or m["default_aspect"]
+    if aspect not in m["aspects_" + mode]:
+        raise ProviderError(f"{m['label']} does not offer the {aspect} aspect ratio here.")
+    extras = p.get("api_inputs") or {}
+    if not isinstance(extras, dict):
+        raise ProviderError("Additional API inputs must be a JSON object.")
+    unknown = set(extras) - ({"video", "audio"} if mode == "refs" else set())
+    if unknown:
+        raise ProviderError(f"{m['label']} does not accept {', '.join(sorted(unknown))} in this mode.")
+    payload: dict = {"prompt": p["prompt"].strip(), "mode": _variant(m, p), "resolution": resolution,
+                     "duration": video_seconds(m, p)}
+    if aspect != "auto":
+        payload["aspect_ratio"] = aspect
+    payload.update(_option_values(m, p))
+    if mode == "frames":
+        if refs:
+            payload["start_frame"] = refs[0]
+        return m["endpoint"], payload
+    media = [{"type": "image", "url": url} for url in refs]
+    for kind in ("video", "audio"):  # in slot order after the images: BFL numbers each type on its own
+        value = extras.get(kind)
+        if isinstance(value, str) and value.strip():
+            media.append({"type": kind, "url": value.strip()})
+    if media:
+        payload["references"] = media
+    return m["endpoint"], payload
+
+
 def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
     """The endpoint and JSON body for one generation. refs are http(s) URLs or base64 image data."""
     m = models[p["model"]]
     if is_video(m):
-        return _video_payload(m, p, refs)
+        return _flux31_video_payload(m, p, refs) if m["endpoint"] == "flux-3.1-video" else _video_payload(m, p, refs)
     if len(refs) > m["max_refs"]:
         raise ProviderError(f"{m['label']} accepts at most {m['max_refs']} reference images.")
     variant = _variant(m, p)

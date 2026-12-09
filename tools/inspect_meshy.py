@@ -19,7 +19,7 @@ args = parser.parse_args()
 models = {k: v for k, v in catalog_data(None).items() if k.startswith('meshy/')}
 Path(args.output).write_text(json.dumps(models, indent=2))
 for key, entry in models.items():
-    if key in ('meshy/relief', 'meshy/n1/retexture') or '/t2' in key:
+    if key in ('meshy/relief', 'meshy/n1/retexture') or '/t2' in key or '/v7.5/' in key:
         print(key, json.dumps(entry, indent=2))
         if args.docs:
             status, body = server.http('GET', 'https://wavespeed.ai/models/' + key, timeout=45)

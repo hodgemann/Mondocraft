@@ -687,5 +687,533 @@
         }
       ]
     }
+  },
+  "meshy/v7.5/text-to-3d": {
+    "model_id": "meshy/v7.5/text-to-3d",
+    "name": "meshy/v7.5/text-to-3d",
+    "base_price": 1.2,
+    "description": "Meshy 7.5 generates a textured, PBR-ready 3D mesh from a text prompt with up to 4K geometry resolution and an optional low-poly version.",
+    "type": "text-to-3d",
+    "sort_order": 1000,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/meshy/v7.5/text-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "add_low_poly": {
+                "default": false,
+                "description": "Also make a low-poly version of the model (UVs and a normal map, no color textures). It is returned after the model.",
+                "type": "boolean"
+              },
+              "animation_action_id": {
+                "default": 92,
+                "description": "Animation from the Meshy animation library (https://docs.meshy.ai/en/api/animation-library) applied when enable_animation is on.",
+                "type": "integer"
+              },
+              "auto_size": {
+                "default": false,
+                "description": "Estimate the real-world size of the object and scale the model to it.",
+                "type": "boolean"
+              },
+              "enable_animation": {
+                "default": false,
+                "description": "Rig and animate the character with animation_action_id. The animated model is returned last.",
+                "type": "boolean"
+              },
+              "enable_pbr": {
+                "default": false,
+                "description": "Generate PBR maps (metallic, roughness, normal).",
+                "type": "boolean"
+              },
+              "enable_rigging": {
+                "default": false,
+                "description": "Rig the generated character (humanoids). The rigged model is returned after the model.",
+                "type": "boolean"
+              },
+              "geometry_resolution": {
+                "default": "standard",
+                "description": "Geometry detail: standard or Ultra (2k / 4k).",
+                "enum": [
+                  "standard",
+                  "2k",
+                  "4k"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "low_poly_detail": {
+                "default": "low",
+                "description": "Faces the low-poly model keeps: low for a lighter model, high for one closer to the original. Applies when add_low_poly is on.",
+                "enum": [
+                  "low",
+                  "high"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "mode": {
+                "default": "full",
+                "description": "preview returns an untextured mesh; full also textures it.",
+                "enum": [
+                  "preview",
+                  "full"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "negative_prompt": {
+                "description": "What the model should avoid.",
+                "type": "string"
+              },
+              "pose_mode": {
+                "description": "Generate characters in an A-pose or T-pose (useful before rigging).",
+                "enum": [
+                  "a-pose",
+                  "t-pose"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "prompt": {
+                "description": "Description of the 3D object. Up to 600 characters.",
+                "maxLength": 600,
+                "type": "string",
+                "x-ui-component": "textarea"
+              },
+              "rigging_height_meters": {
+                "default": 1.7,
+                "description": "Character height in meters used for rigging.",
+                "type": "number"
+              },
+              "seed": {
+                "description": "Seed; the same seed and prompt give the same result.",
+                "type": "integer"
+              },
+              "should_remesh": {
+                "default": true,
+                "description": "Remesh to the target polycount and topology.",
+                "type": "boolean"
+              },
+              "target_polycount": {
+                "default": 30000,
+                "description": "Target number of polygons (used when should_remesh is on).",
+                "maximum": 300000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "texture_image": {
+                "description": "Optional reference image for the texture. Provide either texture_image or texture_prompt, not both.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "texture_prompt": {
+                "description": "Optional description of the texture. Up to 800 characters.",
+                "type": "string"
+              },
+              "texture_resolution": {
+                "default": "2k",
+                "description": "Texture resolution: 2k, 4k or 8k (8k costs more).",
+                "enum": [
+                  "2k",
+                  "4k",
+                  "8k"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "topology": {
+                "default": "triangle",
+                "description": "Mesh topology.",
+                "enum": [
+                  "triangle",
+                  "quad"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              }
+            },
+            "required": [
+              "prompt"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "prompt",
+              "mode",
+              "negative_prompt",
+              "seed",
+              "geometry_resolution",
+              "add_low_poly",
+              "low_poly_detail",
+              "texture_prompt",
+              "texture_image",
+              "enable_pbr",
+              "texture_resolution",
+              "topology",
+              "target_polycount",
+              "should_remesh",
+              "pose_mode",
+              "auto_size",
+              "enable_rigging",
+              "rigging_height_meters",
+              "enable_animation",
+              "animation_action_id"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "meshy/v7.5/multi-image-to-3d": {
+    "model_id": "meshy/v7.5/multi-image-to-3d",
+    "name": "meshy/v7.5/multi-image-to-3d",
+    "base_price": 1.2,
+    "description": "Meshy 7.5 reconstructs a textured, PBR-ready 3D mesh from one to four views of the same object, with up to 4K geometry resolution and an optional low-poly version.",
+    "type": "image-to-3d",
+    "sort_order": 100,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/meshy/v7.5/multi-image-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "add_low_poly": {
+                "default": false,
+                "description": "Also make a low-poly version of the model (UVs and a normal map, no color textures). It is returned after the model.",
+                "type": "boolean"
+              },
+              "animation_action_id": {
+                "default": 92,
+                "description": "Animation from the Meshy animation library (https://docs.meshy.ai/en/api/animation-library) applied when enable_animation is on.",
+                "type": "integer"
+              },
+              "auto_size": {
+                "default": false,
+                "description": "Estimate the real-world size of the object and scale the model to it.",
+                "type": "boolean"
+              },
+              "enable_animation": {
+                "default": false,
+                "description": "Rig and animate the character with animation_action_id. The animated model is returned last.",
+                "type": "boolean"
+              },
+              "enable_pbr": {
+                "default": false,
+                "description": "Generate PBR maps (metallic, roughness, normal).",
+                "type": "boolean"
+              },
+              "enable_rigging": {
+                "default": false,
+                "description": "Rig the generated character (humanoids). The rigged model is returned after the model.",
+                "type": "boolean"
+              },
+              "geometry_resolution": {
+                "default": "standard",
+                "description": "Geometry detail: standard or Ultra (2k / 4k).",
+                "enum": [
+                  "standard",
+                  "2k",
+                  "4k"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "image_enhancement": {
+                "description": "Enhance the input image before generation.",
+                "type": "boolean"
+              },
+              "images": {
+                "description": "1 to 4 images of the same object from different angles.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 4,
+                "minItems": 1,
+                "type": "array",
+                "x-accept": "image/*",
+                "x-ui-component": "uploaders"
+              },
+              "low_poly_detail": {
+                "default": "low",
+                "description": "Faces the low-poly model keeps: low for a lighter model, high for one closer to the original. Applies when add_low_poly is on.",
+                "enum": [
+                  "low",
+                  "high"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "pose_mode": {
+                "description": "Generate characters in an A-pose or T-pose (useful before rigging).",
+                "enum": [
+                  "a-pose",
+                  "t-pose"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "rigging_height_meters": {
+                "default": 1.7,
+                "description": "Character height in meters used for rigging.",
+                "type": "number"
+              },
+              "should_remesh": {
+                "default": true,
+                "description": "Remesh to the target polycount and topology.",
+                "type": "boolean"
+              },
+              "should_texture": {
+                "default": true,
+                "description": "Texture the model. Turn off for an untextured mesh at a lower price.",
+                "type": "boolean"
+              },
+              "target_polycount": {
+                "default": 30000,
+                "description": "Target number of polygons (used when should_remesh is on).",
+                "maximum": 300000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "texture_image": {
+                "description": "Optional reference image for the texture. If both texture_image and texture_prompt are provided, texture_prompt takes priority.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "texture_prompt": {
+                "description": "Optional description of the texture. Up to 800 characters.",
+                "type": "string"
+              },
+              "texture_resolution": {
+                "default": "2k",
+                "description": "Texture resolution: 2k, 4k or 8k (8k costs more).",
+                "enum": [
+                  "2k",
+                  "4k",
+                  "8k"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "topology": {
+                "default": "triangle",
+                "description": "Mesh topology.",
+                "enum": [
+                  "triangle",
+                  "quad"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              }
+            },
+            "required": [
+              "images"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "images",
+              "geometry_resolution",
+              "add_low_poly",
+              "low_poly_detail",
+              "should_texture",
+              "texture_prompt",
+              "texture_image",
+              "enable_pbr",
+              "texture_resolution",
+              "topology",
+              "target_polycount",
+              "should_remesh",
+              "pose_mode",
+              "auto_size",
+              "image_enhancement",
+              "enable_rigging",
+              "rigging_height_meters",
+              "enable_animation",
+              "animation_action_id"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "meshy/v7.5/image-to-3d": {
+    "model_id": "meshy/v7.5/image-to-3d",
+    "name": "meshy/v7.5/image-to-3d",
+    "base_price": 1.2,
+    "description": "Meshy 7.5 converts one reference image into a textured, PBR-ready 3D mesh with up to 4K geometry resolution, an optional low-poly version, and downloadable GLB, FBX, OBJ, and USDZ files.",
+    "type": "image-to-3d",
+    "sort_order": 100,
+    "api_schema": {
+      "api_schemas": [
+        {
+          "type": "model_run",
+          "method": "POST",
+          "server": "https://api.wavespeed.ai",
+          "api_path": "/api/v3/meshy/v7.5/image-to-3d",
+          "request_schema": {
+            "additionalProperties": false,
+            "properties": {
+              "add_low_poly": {
+                "default": false,
+                "description": "Also make a low-poly version of the model (UVs and a normal map, no color textures). It is returned after the model.",
+                "type": "boolean"
+              },
+              "animation_action_id": {
+                "default": 92,
+                "description": "Animation from the Meshy animation library (https://docs.meshy.ai/en/api/animation-library) applied when enable_animation is on.",
+                "type": "integer"
+              },
+              "auto_size": {
+                "default": false,
+                "description": "Estimate the real-world size of the object and scale the model to it.",
+                "type": "boolean"
+              },
+              "enable_animation": {
+                "default": false,
+                "description": "Rig and animate the character with animation_action_id. The animated model is returned last.",
+                "type": "boolean"
+              },
+              "enable_pbr": {
+                "default": false,
+                "description": "Generate PBR maps (metallic, roughness, normal).",
+                "type": "boolean"
+              },
+              "enable_rigging": {
+                "default": false,
+                "description": "Rig the generated character (humanoids). The rigged model is returned after the model.",
+                "type": "boolean"
+              },
+              "geometry_resolution": {
+                "default": "standard",
+                "description": "Geometry detail: standard or Ultra (2k / 4k).",
+                "enum": [
+                  "standard",
+                  "2k",
+                  "4k"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "image": {
+                "description": "Image of the object (JPEG, PNG or WebP).",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "image_enhancement": {
+                "description": "Enhance the input image before generation.",
+                "type": "boolean"
+              },
+              "low_poly_detail": {
+                "default": "low",
+                "description": "Faces the low-poly model keeps: low for a lighter model, high for one closer to the original. Applies when add_low_poly is on.",
+                "enum": [
+                  "low",
+                  "high"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "pose_mode": {
+                "description": "Generate characters in an A-pose or T-pose (useful before rigging).",
+                "enum": [
+                  "a-pose",
+                  "t-pose"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "rigging_height_meters": {
+                "default": 1.7,
+                "description": "Character height in meters used for rigging.",
+                "type": "number"
+              },
+              "should_remesh": {
+                "default": true,
+                "description": "Remesh to the target polycount and topology.",
+                "type": "boolean"
+              },
+              "should_texture": {
+                "default": true,
+                "description": "Texture the model. Turn off for an untextured mesh at a lower price.",
+                "type": "boolean"
+              },
+              "target_polycount": {
+                "default": 30000,
+                "description": "Target number of polygons (used when should_remesh is on).",
+                "maximum": 300000,
+                "minimum": 100,
+                "type": "integer"
+              },
+              "texture_image": {
+                "description": "Optional reference image for the texture. If both texture_image and texture_prompt are provided, texture_prompt takes priority.",
+                "type": "string",
+                "x-accept": "image/*",
+                "x-ui-component": "uploader"
+              },
+              "texture_prompt": {
+                "description": "Optional description of the texture. Up to 800 characters.",
+                "type": "string"
+              },
+              "texture_resolution": {
+                "default": "2k",
+                "description": "Texture resolution: 2k, 4k or 8k (8k costs more).",
+                "enum": [
+                  "2k",
+                  "4k",
+                  "8k"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              },
+              "topology": {
+                "default": "triangle",
+                "description": "Mesh topology.",
+                "enum": [
+                  "triangle",
+                  "quad"
+                ],
+                "type": "string",
+                "x-ui-component": "select"
+              }
+            },
+            "required": [
+              "image"
+            ],
+            "type": "object",
+            "x-order-properties": [
+              "image",
+              "geometry_resolution",
+              "add_low_poly",
+              "low_poly_detail",
+              "should_texture",
+              "texture_prompt",
+              "texture_image",
+              "enable_pbr",
+              "texture_resolution",
+              "topology",
+              "target_polycount",
+              "should_remesh",
+              "pose_mode",
+              "auto_size",
+              "image_enhancement",
+              "enable_rigging",
+              "rigging_height_meters",
+              "enable_animation",
+              "animation_action_id"
+            ]
+          }
+        }
+      ]
+    }
   }
 }

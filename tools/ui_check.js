@@ -42,7 +42,8 @@ const CASES = [
   ['ideogram46', null], ['fal-ideogram46', null], ['fal-ideogram46-edit', null], ['fal-kling4-long', null],
   ['mai-image27', null], ['mai-image27-flash', null], ['bria-rmbg3', null], ['video-merger', 'edit'],
   ['kling-image4-edit', null], ['kling-image4-set', null],
-  ['seedream55', null], ['seedream55-layers', null], ['gpt2', null], ['gpt25', null], ['z-image-turbo', null], ['nano-banana-pro-multi', null],
+  ['seedream55', null], ['seedream55-layers', null], ['gpt2', null], ['gpt25', null], ['z-image-turbo', null],
+  ['nano-banana3', null], ['nano-banana-pro-multi', null],
   ['seedance25', 'frames'], ['seedance25', 'refs'], ['seedance25', 'edit'], ['seedance25', 'extend'],
   ['seedance25', 'motion'], ['seedance25', 'avatar'], ['kling4', 'frames'], ['kling4', 'extend'],
   ['kling3', 'motion'], ['wan3', 'refs'], ['seedance25-spicy', 'frames'],
@@ -50,11 +51,13 @@ const CASES = [
   ['flux31', null], ['fal-flux31-fast', null],
   ...['', '-video', '-upsample', '-svg', '-segment', '-layers', '-perception'].map(x => ['fal-nano-banana3' + x, null]),
   ['bfl-flux3-video', 'frames'], ['bfl-flux3-video', 'extend'],
+  ['bfl-flux31-video', 'frames'], ['bfl-flux31-video', 'refs'],
   ...['upscale', 'hdr', 'reframe', 'alpha-gen'].map(x => ['fal-ltx25-' + x, 'edit']),
   ['minimax-h3-image', null], ['fal-h3-image', null], ['fal-h3-image-highspeed', null],
   ['fal-seedream55', null], ['fal-seedream55-edit', null], ['fal-seedream55-layers', null],
   ['meshy-t2.5-text-to-3d', null], ['meshy-t2.5-image-to-3d', null],
   ['meshy-t2-text-to-3d', null], ['meshy-t2-image-to-3d', null],
+  ['meshy-v7.5-text-to-3d', null], ['meshy-v7.5-image-to-3d', null], ['meshy-v7.5-multi-image-to-3d', null],
   ['meshy-relief', null], ['meshy-n1-retexture', null],
   ['tripo3d-v2.5-image-to-3d', null], ['tripo3d-v2.5-multiview-to-3d', null],
   ['tripo3d-h3.5-image-to-3d', null], ['tripo3d-h3.5-multiview-to-3d', null], ['tripo3d-h3.5-text-to-3d', null],
@@ -91,15 +94,28 @@ const seedream55Failures = report => ['fal-seedream55', 'fal-seedream55-edit', '
     ...(!sameSet(r.options, ['watermark', 'enable_safety_checker', ...(layers ? ['max_images', 'enable_text_recognition'] : ['background'])]) ? [key + ': settings'] : []),
   ];
 });
+const MESHY_V75_TEXT = ['add_low_poly', 'animation_action_id', 'auto_size', 'enable_animation', 'enable_pbr',
+  'enable_rigging', 'geometry_resolution', 'low_poly_detail', 'mode', 'pose_mode', 'rigging_height_meters',
+  'should_remesh', 'target_polycount', 'texture_prompt', 'texture_resolution', 'topology'];
+const MESHY_V75_IMAGE = ['add_low_poly', 'animation_action_id', 'auto_size', 'enable_animation', 'enable_pbr',
+  'enable_rigging', 'geometry_resolution', 'image_enhancement', 'low_poly_detail', 'pose_mode',
+  'rigging_height_meters', 'should_remesh', 'should_texture', 'target_polycount', 'texture_image',
+  'texture_prompt', 'texture_resolution', 'topology'];
 const meshyFailures = report => Object.entries(report).filter(([k]) => k.startsWith('meshy-')).flatMap(([key, r]) => {
   if (typeof r === 'string') return [];
   const n1 = key === 'meshy-n1-retexture';
+  const multi = key === 'meshy-v7.5-multi-image-to-3d';
+  const v75 = key === 'meshy-v7.5-text-to-3d' ? MESHY_V75_TEXT
+    : key === 'meshy-v7.5-image-to-3d' || multi ? MESHY_V75_IMAGE : null;
   return [
     ...(r.duration || r.modes || r.options.includes('enable_content_filter') ? [key + ': image/video controls on a 3D model'] : []),
-    ...(r.max_images !== (n1 ? 4 : 1) ? [key + ': wrong reference count'] : []),
+    ...(r.max_images !== (n1 || multi ? 4 : 1) ? [key + ': wrong reference count'] : []),
     ...(r.api_inputs.join() !== (n1 ? 'model' : '') ? [key + ': wrong source inputs'] : []),
     ...(!r.hint.includes('3D files') ? [key + ': wrong generation hint'] : []),
     ...(r.prompt !== key.endsWith('text-to-3d') || r.aspect || r.resolution || r.format ? [key + ': prompt/aspect/resolution/format visibility'] : []),
+    ...(v75 && !sameSet(r.options, v75) ? [key + ': settings ' + r.options.join()] : []),
+    ...(multi && JSON.stringify(r.slot_labels) !== JSON.stringify(['Front view', 'View 2', 'View 3'])
+      ? [key + ': view slot labels ' + JSON.stringify(r.slot_labels)] : []),
   ];
 });
 // The WaveSpeed/fal 3D additions: every API option is offered, the view slots carry their named labels, and the
@@ -161,7 +177,10 @@ const pickerFailures = p => [
   ...Object.entries({
     'meshy-t2-text-to-3d': 'July 13, 2026', 'meshy-t2-image-to-3d': 'July 13, 2026',
     'meshy-t2.5-text-to-3d': 'October 15, 2026', 'meshy-t2.5-image-to-3d': 'October 15, 2026',
-    'meshy-n1-retexture': 'October 30, 2026', 'seedream55': 'November 9, 2026',
+    'meshy-n1-retexture': 'October 30, 2026',
+    'meshy-v7.5-text-to-3d': 'December 4, 2026', 'meshy-v7.5-image-to-3d': 'December 4, 2026',
+    'meshy-v7.5-multi-image-to-3d': 'December 4, 2026',
+    'seedream55': 'November 9, 2026',
     'seedream55-layers': 'November 9, 2026',
     'tripo3d-v2.5-image-to-3d': 'January 23, 2025', 'tripo3d-v2.5-multiview-to-3d': 'January 23, 2025',
     'tripo3d-h3.5-image-to-3d': 'November 25, 2026', 'tripo3d-h3.5-multiview-to-3d': 'November 25, 2026',
@@ -169,7 +188,7 @@ const pickerFailures = p => [
     'wavespeed-ai-idol-image-to-3d': 'November 16, 2026',
     'wavespeed-ai-hunyuan-3d-v3.6-text-to-3d': 'November 27, 2026',
     'wavespeed-ai-hunyuan-3d-v3.6-image-to-3d': 'November 27, 2026',
-    'flux31': 'December 3, 2026',
+    'flux31': 'December 3, 2026', 'nano-banana3': 'December 8, 2026',
   }).flatMap(([key, date]) => p.releaseTitles[key] === 'WaveSpeed · Released ' + date
     ? [] : [key + ' hover text: ' + p.releaseTitles[key]]),
   // Seed3D 3.0 has no confirmed launch date, so its hover names the provider only, never an invented date.
@@ -229,6 +248,20 @@ const bflVideoFailures = report => {
     ...(extend.max_images !== 0 || extend.api_inputs.join() !== 'video' || extend.duration !== 'Added length (5–15 s)' ? ['FLUX 3 Video extend: ' + JSON.stringify(extend)] : []),
   ];
 };
+// FLUX 3.1 Video: Frames animates one start frame and needs no extra inputs; References takes up to 8 images plus
+// the clip to edit and an audio track. Both modes keep the aspect picker and the 5–20 s duration box.
+const bflFlux31VideoFailures = report => {
+  const frames = report['bfl-flux31-video:frames'], refs = report['bfl-flux31-video:refs'];
+  if (typeof frames !== 'object' || typeof refs !== 'object') return [];   // already reported by caseFailures (a missing model or mode)
+  return [
+    ...(frames.max_images !== 1 || frames.slot_labels[0] !== 'First frame' || frames.api_inputs.length
+      || !frames.aspect || frames.duration !== 'Duration (5–20 s)' ? ['FLUX 3.1 Video frames: ' + JSON.stringify(frames)] : []),
+    ...(refs.max_images !== 8 || JSON.stringify(refs.slot_labels) !== JSON.stringify(['Image 1', 'Image 2', 'Image 3'])
+      || refs.api_inputs.join() !== 'video,audio' || !refs.aspect || refs.duration !== 'Duration (5–20 s)'
+      ? ['FLUX 3.1 Video references: ' + JSON.stringify(refs)] : []),
+    ...(!sameSet(frames.options, ['variant', 'safety_tolerance']) ? ['FLUX 3.1 Video settings: ' + JSON.stringify(frames.options)] : []),
+  ];
+};
 // FLUX 3.1 Image: up to 10 references, the quality/fast mode, web research and safety tolerance options, and the
 // usual image controls (prompt, aspect, resolution, format); no video duration, modes or extra source inputs.
 const bflFlux31Failures = report => {
@@ -281,6 +314,19 @@ const nb3Failures = report => {
       ...(!sameSet(r.options, options) ? [key + ' settings: ' + JSON.stringify(r.options)] : []),
     ];
   });
+};
+// Nano Banana 3 on WaveSpeed (pages read 2026-12-08): text and edit share one model, 14 references, PNG,
+// background and both searches, plus WaveSpeed's content filter. No video controls.
+const wsNb3Failures = report => {
+  const r = report['nano-banana3'];
+  if (typeof r !== 'object') return [];
+  return [
+    ...(r.max_images !== 14 ? ['Nano Banana 3 reference slots: ' + r.max_images] : []),
+    ...(!sameSet(r.options, ['background', 'enable_web_search', 'enable_image_search', 'enable_content_filter'])
+      ? ['Nano Banana 3 settings: ' + JSON.stringify(r.options)] : []),
+    ...(!r.prompt || !r.aspect || !r.resolution || !r.format || r.duration || r.modes || r.api_inputs.length
+      ? ['Nano Banana 3 input controls: ' + JSON.stringify(r)] : []),
+  ];
 };
 // down/up: [offline class, Generate filter, offline-ok dimmed, thumbnail action-row background, version dimmed, Options filter, Options open]
 const offlineFailures = (down, up) => [
@@ -434,7 +480,8 @@ async function reportPicker() {
                .filter(k => k.startsWith('meshy-') || k.startsWith('seedream55') || k.startsWith('fal-ltx25-') || k.startsWith('fal-seedream55')
                  || k.startsWith('tripo3d-') || k.startsWith('bytedance-seed3d-') || k.startsWith('wavespeed-ai-idol-')
                  || k.startsWith('wavespeed-ai-hunyuan-3d-') || k === 'fal-hunyuan3d-36' || k.startsWith('fal-seedream5-pro-us')
-                 || k === 'bfl-flux31' || k === 'flux31' || k === 'fal-flux31-fast' || k.startsWith('fal-nano-banana3')).map(k => [k, row(k).dataset.tooltip])),
+                 || k === 'bfl-flux31' || k === 'flux31' || k === 'fal-flux31-fast' || k === 'nano-banana3'
+                 || k.startsWith('fal-nano-banana3')).map(k => [k, row(k).dataset.tooltip])),
              expected: state.server.money_bag, bflTitle: row('bfl-flux2-pro').dataset.tooltip, wsTitle: row('gpt2').dataset.tooltip, filter,
              autosave: { cancelKept, includeAllSaved, clearAll, boxSaved, menuKept: state.server.visible_models.join() === kept.join() } };
   } finally { window.fetch = realFetch; window.confirm = realConfirm; }
@@ -3794,7 +3841,7 @@ async function run(cfg, browser) {
     fs.writeFileSync(cfg.dumpFile, JSON.stringify(await dumpPage(page), null, 1));
     console.log('DOM snapshots written to', cfg.dumpFile);
   }
-  return { page, errors, failures: [...optionsSections, ...tooltips, ...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...bflVideoFailures(report), ...bflFlux31Failures(report), ...flux31Failures(report), ...nb3Failures(report), ...groupFailures(groups), ...pickerFailures(picker), ...priceFailures(price), ...multiAspectFailures(multiAspect), ...tagFailures(tags), ...refClearFailures(refClear), ...slotDragFailures(slotDrag), ...aspectDragFailures(aspectDrag), ...balanceRowFailures(balanceRows), ...cheaperFailures(cheaper), ...versionFailures(version), ...browseFailures(browse), ...workspaceFailures(workspaces), ...backupFailures(backup), ...workspaceExportFailures(workspaceExport), ...workspaceImportFailures(workspaceImport), ...promptViewerFailures(promptViewer), ...registeredTestFailures(registeredTest), ...framePickerFailures(framePicker), ...remixFailures(remix), ...rejectRemixFailures(rejectRemix), ...remixWarmupFailures(remixWarmup), ...remixLoadWarmupFailures(remixLoadWarmup), ...viewerFailures(viewer), ...viewer3dFailures(viewer3d), ...viewer3dFailures(meshResults), ...titleBarFailures(titleBar), ...resultPagesFailures(resultPages), ...filterFailures(filters), ...samePromptFailures(samePrompt), ...exportDragFailures(exportDrag), ...faveFailures(fave), ...failedCopyFailures(failedCopy), ...countdownFailures(countdown), ...devModeFailures(devMode)] };
+  return { page, errors, failures: [...optionsSections, ...tooltips, ...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...bflVideoFailures(report), ...bflFlux31VideoFailures(report), ...bflFlux31Failures(report), ...flux31Failures(report), ...nb3Failures(report), ...wsNb3Failures(report), ...groupFailures(groups), ...pickerFailures(picker), ...priceFailures(price), ...multiAspectFailures(multiAspect), ...tagFailures(tags), ...refClearFailures(refClear), ...slotDragFailures(slotDrag), ...aspectDragFailures(aspectDrag), ...balanceRowFailures(balanceRows), ...cheaperFailures(cheaper), ...versionFailures(version), ...browseFailures(browse), ...workspaceFailures(workspaces), ...backupFailures(backup), ...workspaceExportFailures(workspaceExport), ...workspaceImportFailures(workspaceImport), ...promptViewerFailures(promptViewer), ...registeredTestFailures(registeredTest), ...framePickerFailures(framePicker), ...remixFailures(remix), ...rejectRemixFailures(rejectRemix), ...remixWarmupFailures(remixWarmup), ...remixLoadWarmupFailures(remixLoadWarmup), ...viewerFailures(viewer), ...viewer3dFailures(viewer3d), ...viewer3dFailures(meshResults), ...titleBarFailures(titleBar), ...resultPagesFailures(resultPages), ...filterFailures(filters), ...samePromptFailures(samePrompt), ...exportDragFailures(exportDrag), ...faveFailures(fave), ...failedCopyFailures(failedCopy), ...countdownFailures(countdown), ...devModeFailures(devMode)] };
 }
 async function reportFavicon(browser, cfg) {
   const page = await browser.newPage();
@@ -3944,7 +3991,7 @@ async function main(cfg, env) {
         console.log('Options picker:', JSON.stringify(picker));
         console.log('fal Seedream 5.5 controls and rendered release popups:', JSON.stringify(seedream));
         console.log('November models, media inputs and rendered release popups:', JSON.stringify(november));
-        return [...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...seedream55Failures(report), ...bflFlux31Failures(report), ...flux31Failures(report), ...nb3Failures(report),
+        return [...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...seedream55Failures(report), ...bflFlux31VideoFailures(report), ...bflFlux31Failures(report), ...flux31Failures(report), ...nb3Failures(report), ...wsNb3Failures(report),
           ...pickerFailures(picker), ...seedream, ...november, ...errors];
       }
       if (cfg.onlyTransfer) {
@@ -3985,4 +4032,4 @@ if (require.main === module) {
     console.log('UI check passed.');
   }, e => { console.error(e); process.exit(1); });
 }
-module.exports = { parseArgs, caseFailures, bflVideoFailures, groupFailures, pickerFailures, priceFailures, cheaperFailures, offlineFailures, versionFailures, browseFailures, workspaceFailures, backupFailures, registeredTestFailures, networkFailures, languageFailures, promptScrollFailures, maskVolatile };
+module.exports = { parseArgs, caseFailures, bflVideoFailures, bflFlux31VideoFailures, groupFailures, pickerFailures, priceFailures, cheaperFailures, offlineFailures, versionFailures, browseFailures, workspaceFailures, backupFailures, registeredTestFailures, networkFailures, languageFailures, promptScrollFailures, maskVolatile };

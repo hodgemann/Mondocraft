@@ -485,7 +485,7 @@ class ImageCatalogTests(Base):
 
     def test_every_pictured_image_family_is_available_and_new_ones_start_unchecked(self):
         expected = {"Seedream 5.0 Pro", "Seedream 5 Flash", "Seedream 5 Lite", "Seedream 4.5",
-                    "GPT Image 2.6", "GPT Image 2.5", "GPT Image 2", "GPT Image 1.5", "Nano Banana 2.1", "Nano Banana 2",
+                    "GPT Image 2.6", "GPT Image 2.5", "GPT Image 2", "GPT Image 1.5", "Nano Banana 3", "Nano Banana 2.1", "Nano Banana 2",
                     "Nano Banana Pro", "Nano Banana 2 Lite", "Nano Banana", "MiniMax H3", "P-H3 Image", "Qwen Image 3.0",
                     "Qwen Image 2.0", "Qwen Image", "WAN 2.7", "WAN 2.6", "WAN 2.5",
                     "FLUX 3.1", "FLUX 3 Klein", "FLUX 2 Klein", "Z-Image Turbo",
@@ -495,7 +495,7 @@ class ImageCatalogTests(Base):
         labels = {m["label"] for m in self.s.MODELS.values() if not self.s.is_video(m)}
         self.assertTrue(expected <= labels, expected - labels)
         self.assertEqual(len([m for m in self.s.MODELS.values()
-                              if m.get("remote_price") and m.get('kind') != '3d' and not self.s.is_video(m) and m["provider"] == "wavespeed"]), 38)
+                              if m.get("remote_price") and m.get('kind') != '3d' and not self.s.is_video(m) and m["provider"] == "wavespeed"]), 39)
         self.assertTrue(all(k in self.s.visible_models() for k in self.s.DEFAULT_VISIBLE_MODELS))
         self.assertFalse(any(k in self.s.visible_models() for k, m in self.s.MODELS.items()
                              if m.get("remote_price") and not m.get("default_visible")))
@@ -628,6 +628,46 @@ class ImageCatalogTests(Base):
         self.assertEqual(model["aspects_edit"][0], "auto")
         self.assertNotIn("priority_refs", model)
         self.assertNotIn("flux31", self.s.DEFAULT_VISIBLE_MODELS)   # opt-in: enabled under Options → Models
+
+    def test_nano_banana3_text_and_edit(self):
+        # WaveSpeed pages read 2026-12-08; Google's image guide: 14 references, 10 high-fidelity objects, 1K–8K.
+        ref = ["https://example.com/ref.png"]
+        model = self.s.MODELS["nano-banana3"]
+        self.assertEqual((model["t2i"], model["edit"]),
+                         ("google/nano-banana-3/text-to-image", "google/nano-banana-3/edit"))
+        self.assertEqual((model["released"], model["max_refs"], model["priority_refs"]), ("2026-12-08", 14, 10))
+        self.assertEqual(model["resolutions"], ["1k", "2k", "4k", "8k"])
+        self.assertEqual((model["default_resolution"], model["default_format"], model["default_aspect"]),
+                         ("1k", "png", "1:1"))
+        self.assertEqual(model["aspects_edit"][0], "auto")
+        self.assertNotIn("nano-banana3", self.s.DEFAULT_VISIBLE_MODELS)
+        opts = {o["key"]: o["default"] for o in model["options"]}
+        self.assertEqual(opts["background"], "auto")
+        self.assertIs(opts["enable_web_search"], False)
+        self.assertIs(opts["enable_content_filter"], False)
+
+        def build(refs=(), aspect="1:1", fmt="png", resolution="1k", **options):
+            return self.s.build_payload(
+                dict(model="nano-banana3", prompt="a cat", aspect=aspect, resolution=resolution, format=fmt,
+                     options={**opts, **options}), list(refs), 0)
+
+        path, body = build()
+        self.assertEqual(path, "google/nano-banana-3/text-to-image")
+        self.assertEqual((body["aspect_ratio"], body["resolution"], body["output_format"], body["background"]),
+                         ("1:1", "1k", "png", "auto"))
+        self.assertIs(body["enable_web_search"], False)
+        self.assertIs(body["enable_image_search"], False)
+        self.assertNotIn("images", body)
+        path, body = build(aspect="8:1", resolution="8k")
+        self.assertEqual((path, body["aspect_ratio"], body["resolution"]),
+                         ("google/nano-banana-3/text-to-image", "8:1", "8k"))
+        path, body = build(ref, aspect="auto", enable_web_search=True)
+        self.assertEqual(path, "google/nano-banana-3/edit")
+        self.assertEqual(body["images"], ref)
+        self.assertNotIn("aspect_ratio", body)   # auto: the edit endpoint follows the input image
+        self.assertIs(body["enable_web_search"], True)
+        with self.assertRaisesRegex(self.s.provider.ProviderError, "PNG"):
+            build(fmt="jpeg", background="transparent")
 
     def test_wan_image_sizes_stay_within_the_maker_resolution_limits(self):
         # Longest side of the "width*height" field that keeps the total pixels inside the maker's cap,
@@ -865,7 +905,8 @@ class BflGenerationTests(BflConnection):
         self.assertIsNone(self.s.cached_url("file:" + job["files"][0]))  # 10-minute delivery URLs are not reused
 
     def test_safety_tolerance_defaults_to_each_models_least_strict_level(self):
-        expected = {"bfl-flux31": 4, "bfl-flux3": 4, "bfl-flux3-klein": 4, "bfl-flux3-video": 4, "bfl-flux2-max": 5, "bfl-flux2-pro": 5,
+        expected = {"bfl-flux31": 4, "bfl-flux3": 4, "bfl-flux3-klein": 4, "bfl-flux3-video": 4,
+                    "bfl-flux31-video": 4, "bfl-flux2-max": 5, "bfl-flux2-pro": 5,
                     "bfl-flux2-flex": 5, "bfl-flux2-klein": 5, "bfl-kontext-max": 6, "bfl-kontext-pro": 6,
                     "bfl-flux11-ultra": 6, "bfl-flux11-pro": 6}
         found = {k: o for k, m in self.s.MODELS.items() if m["provider"] == "bfl"
@@ -1048,6 +1089,114 @@ class BflVideoTests(BflConnection):
         self.assertEqual(quote["note"], "Black Forest Labs list price per second of video.")
         with self.assertRaisesRegex(ValueError, "at most 0 reference images"):
             cost("hd", 5, refs=1, mode="extend")
+        self.assertEqual(MOCK["quotes"], [])
+
+
+class BflFlux31VideoTests(BflConnection):
+    """FLUX 3.1 Video: Frames animates one start frame; References takes images, a clip to edit and an audio track."""
+
+    def setUp(self):
+        super().setUp()
+        MOCK["bfl_out_ext"] = ".mp4"
+
+    def run_video(self, **kw):
+        return self.run_batch(**{**dict(model="bfl-flux31-video", prompt="a heron", aspect="16:9", resolution="hd",
+                                        format=None, duration=6, ref_mode="refs"), **kw})
+
+    def test_text_to_video_sends_quality_or_fast_mode_and_least_strict_safety(self):
+        b = self.run_video(duration=8.2, options={"variant": "fast", "safety_tolerance": 2})
+        job = self.s.JOBS[b["jobs"][0]]
+        self.assertEqual(job["status"], "done", job["error"])
+        path, payload = MOCK["submits"][0]
+        self.assertEqual(path, "/v1/flux-3.1-video")
+        self.assertEqual(payload, {"prompt": "a heron", "mode": "fast", "resolution": "hd", "duration": 9,
+                                   "aspect_ratio": "16:9", "safety_tolerance": 2})
+        self.assertTrue(job["files"][0].endswith(".mp4"))
+
+    def test_auto_aspect_sends_no_aspect_ratio(self):
+        b = self.run_video(aspect="auto")
+        self.assertEqual(self.s.JOBS[b["jobs"][0]]["status"], "done", self.s.JOBS[b["jobs"][0]]["error"])
+        self.assertNotIn("aspect_ratio", MOCK["submits"][0][1])
+
+    def test_frames_mode_animates_one_start_frame(self):
+        data = "data:image/png;base64," + base64.b64encode(PNG).decode()
+        b = self.run_video(ref_mode="frames", aspect="auto", refs=[{"slot": 0, "data": data}])
+        job = self.s.JOBS[b["jobs"][0]]
+        self.assertEqual(job["status"], "done", job["error"])
+        payload = MOCK["submits"][0][1]
+        self.assertEqual(payload["start_frame"], base64.b64encode(PNG).decode())
+        self.assertNotIn("references", payload)
+        self.assertNotIn("start_frame", json.loads(self.s.HISTORY.read_text().splitlines()[-1])["params"])
+
+    def test_frames_mode_takes_only_one_image(self):
+        with self.assertRaisesRegex(ValueError, "at most 1 images in frames mode"):
+            self.run_video(ref_mode="frames", refs=[{"slot": 0, "url": "https://example.com/a.png"},
+                                                    {"slot": 1, "url": "https://example.com/b.png"}])
+
+    def test_references_mode_sends_images_a_clip_and_an_audio_track(self):
+        b = self.run_video(prompt="the fox from @image 2 walks",
+                           refs=[{"slot": 0, "url": "https://example.com/a.png"},
+                                 {"slot": 1, "url": "https://example.com/b.png"}],
+                           api_inputs={"video": "https://example.com/clip.mp4", "audio": "https://example.com/song.mp3"})
+        job = self.s.JOBS[b["jobs"][0]]
+        self.assertEqual(job["status"], "done", job["error"])
+        payload = MOCK["submits"][0][1]
+        self.assertEqual(payload["references"], [
+            {"type": "image", "url": "https://example.com/a.png"},
+            {"type": "image", "url": "https://example.com/b.png"},
+            {"type": "video", "url": "https://example.com/clip.mp4"},
+            {"type": "audio", "url": "https://example.com/song.mp3"}])
+        self.assertEqual(payload["prompt"], "the fox from image 2 walks")  # BFL numbers each type on its own
+        self.assertNotIn("references", json.loads(self.s.HISTORY.read_text().splitlines()[-1])["params"])
+
+    def test_references_mode_edits_a_local_result_video_as_data(self):
+        source = self.s.JOBS[self.run_video()["jobs"][0]]["files"][0]
+        b = self.run_video(aspect="auto", api_inputs={"video": source})
+        job = self.s.JOBS[b["jobs"][0]]
+        self.assertEqual(job["status"], "done", job["error"])
+        payload = MOCK["submits"][1][1]
+        self.assertEqual(payload["references"], [{"type": "video",
+                                                  "url": base64.b64encode(Path(source).read_bytes()).decode()}])
+        self.assertEqual(self.s.draft_of(self.s.BATCHES[b["id"]])["api_inputs"], {"video": source})  # Reopen keeps the path
+
+    def test_references_mode_takes_at_most_eight_images(self):
+        with self.assertRaisesRegex(ValueError, "at most 8 images in references mode"):
+            self.run_video(refs=[{"slot": i, "url": f"https://example.com/{i}.png"} for i in range(9)])
+
+    def test_frames_mode_refuses_a_source_video(self):
+        job = self.s.JOBS[self.run_video(ref_mode="frames", aspect="auto",
+                                         api_inputs={"video": "https://example.com/clip.mp4"})["jobs"][0]]
+        self.assertEqual(job["status"], "failed")
+        self.assertIn("does not accept video in this mode", job["error"])
+        self.assertEqual(MOCK["submits"], [])
+
+    def test_aspects_pair_landscape_and_portrait_and_export_names_the_size(self):
+        m = self.s.MODELS["bfl-flux31-video"]
+        self.assertEqual(m["aspects"], ["auto", "16:9", "9:16", "4:3", "3:4", "1:1", "21:9", "9:21", "2:1"])
+        self.assertEqual(set(m["resolution_sizes"]), set(m["aspects"]) - {"auto"})
+        b = self.run_video(aspect="9:16", resolution="qhd")
+        self.assertIn("Resolution: 1440×2560\n", self.s.batch_info_text(b))
+        self.assertEqual(MOCK["submits"][0][1]["resolution"], "qhd")
+
+    def test_model_is_opt_in_and_carries_its_release_date(self):
+        self.assertNotIn("bfl-flux31-video", self.s.DEFAULT_VISIBLE_MODELS)  # opt-in: enabled under Options → Models
+        self.assertEqual(self.s.MODELS["bfl-flux31-video"]["released"], "2026-12-09")
+
+    def test_prices_are_per_second_by_quality_mode_workflow_and_resolution(self):
+        cost = lambda res, secs, refs=0, mode="refs", variant="quality", count=1, **media: self.s.estimate_cost(
+            "bfl-flux31-video", res, {"variant": variant}, refs, count, secs, aspect="auto", ref_mode=mode,
+            api_inputs=media or None)["total_list_usd"]
+        self.assertEqual(cost("hd", 5), 0.60)                       # quality text to video
+        self.assertEqual(cost("hd", 5, refs=1), 0.65)               # any reference bills higher
+        self.assertEqual(cost("hd", 5, video="https://example.com/a.mp4"), 0.65)   # editing a clip
+        self.assertEqual(cost("hd", 5, audio="https://example.com/a.mp3"), 0.65)   # an audio reference
+        self.assertEqual(cost("hd", 5, mode="frames", refs=1), 0.60)               # a start frame costs as text
+        self.assertEqual(cost("uhd", 10, variant="fast"), 3.90)
+        self.assertEqual(cost("uhd", 10, refs=2, variant="fast"), 4.20)
+        self.assertEqual(cost("fhd", 6, refs=3, count=2), 2.76)
+        quote = self.s.estimate_cost("bfl-flux31-video", "fhd", {}, 0, 1, 20, aspect="auto", ref_mode="refs")
+        self.assertEqual((quote["seconds"], quote["per_second_usd"], quote["total_list_usd"]), (20, 0.22, 4.40))
+        self.assertEqual(quote["note"], "Black Forest Labs list price per second of video.")
         self.assertEqual(MOCK["quotes"], [])
 
 

@@ -271,6 +271,21 @@ MODELS.update({
                               dict(key="input_fidelity", label="Input fidelity", type="select",
                                    choices=["low", "high"], default="high")],
                      edit_only_options=("input_fidelity",)),
+    # Nano Banana 3 (Google gemini-nano-banana-3, GA 2026-12-08:
+    # https://blog.google/innovation-and-ai/models-and-research/gemini-models/nano-banana-3/).
+    # Schemas from the WaveSpeed model pages, read 2026-12-08:
+    # https://wavespeed.ai/models/google/nano-banana-3/text-to-image and /edit.
+    # Google's image guide (https://aistudio.google.com/docs/image-generation) allows 14 reference images,
+    # 10 of them high-fidelity objects, and native 1K–8K with the same 14 ratios WaveSpeed lists. Edit leaves
+    # aspect_ratio off when the choice is auto, so the output follows the input image. 1k is the default:
+    # WaveSpeed's page prices 2k higher ($0.07 against $0.05 at 1k).
+    "nano-banana3": _image("Nano Banana 3", "google/nano-banana-3/text-to-image", "google/nano-banana-3/edit",
+                            max_refs=14, aspects=_NB_ASPECTS, aspects_edit=["auto"] + _NB_ASPECTS,
+                            resolutions=["1k", "2k", "4k", "8k"], default_resolution="1k", formats=_NB_FMT,
+                            options=[dict(key="background", label="Background", type="select",
+                                          choices=["auto", "transparent", "opaque"], default="auto",
+                                          help="Transparent requires PNG output."),
+                                     *_SEARCH]),
     "nano-banana21": _image("Nano Banana 2.1", "google/nano-banana-2.1/text-to-image", "google/nano-banana-2.1/edit",
                              max_refs=14, aspects=_NB_ASPECTS, resolutions=["1k", "2k", "4k"],
                              formats=_NB_FMT, options=_SEARCH),
@@ -417,7 +432,7 @@ MODELS.update({
 # supplementary. The UI gives those first N slots a teal glow.
 PRIORITY_REFS = {
     "nano-banana-pro": 6, "nano-banana-pro-ultra": 6, "nano-banana-pro-multi": 6,   # Google: 6 high-fidelity objects of 14
-    "nano-banana21": 10, "nano-banana2": 10,   # Google: 10 high-fidelity objects of 14
+    "nano-banana3": 10, "nano-banana21": 10, "nano-banana2": 10,   # Google: 10 high-fidelity objects of 14
     "nano-banana": 3,   # Google: Gemini 2.5 Flash Image works best with up to 3 input images
     "gpt15": 5,         # OpenAI: gpt-image-1.5 preserves the first 5 input images with higher fidelity
 }
@@ -631,21 +646,53 @@ def _media_url(value):
     raise ProviderError("Video clips and background music need HTTP or HTTPS URLs.")
 
 
-def _meshy_models() -> dict:
-    """Six Meshy endpoints, from GET /models on 2026-11-10; T2.5 leads T2.
+# Free price quotes on 2026-12-09, the same on all three Meshy 7.5 endpoints. 4k textures and PBR are the
+# same $1.20 as 2k textures without PBR; 8k textures are $1.40. Leaving the mesh unremeshed is the same
+# $1.20 as remeshing it and keeps the generated mesh (Meshy's own default for 7.5). Image enhancement is
+# Meshy's default and the same $1.20. A low-poly companion is $1.60; high detail costs the same as low.
+# Geometry stays standard: 2k and 4k are both $1.40.
+_MESHY_V75_DEFAULTS = {
+    'texture_resolution': '4k', 'enable_pbr': True, 'should_remesh': False,
+    'image_enhancement': True, 'low_poly_detail': 'high',
+}
+_MESHY_V75_PRICE = 1.2
 
-    Maker reference rules: docs.meshy.ai/en/api/retexture — first view is front.
-    Other endpoints take one source image (no documented priority within a list).
+
+def _meshy_label(endpoint: str) -> str:
+    if '/v7.5/' in endpoint:
+        if endpoint.endswith('text-to-3d'):
+            kind = 'Text to 3D'
+        elif endpoint.endswith('multi-image-to-3d'):
+            kind = 'Multi-Image to 3D'
+        else:
+            kind = 'Image to 3D'
+        return 'Meshy 7.5 ' + kind
+    if '/t2' in endpoint:
+        return 'Meshy ' + ('T2.5' if '/t2.5/' in endpoint else 'T2') + (
+            ' Text to 3D' if endpoint.endswith('text-to-3d') else ' Image to 3D')
+    return 'Meshy N1 Retexture' if endpoint.endswith('retexture') else 'Meshy Relief'
+
+
+def _meshy_models() -> dict:
+    """Meshy endpoints from GET /models. T2.5 leads T2; v7.5 (read 2026-12-09) is opt-in.
+
+    Maker reference rules: the first image is the front view for retexture and for Meshy 7.5
+    multi-image (docs.meshy.ai multi-image-to-3d). The other endpoints take one source image.
     """
     catalog = json.loads(Path(__file__).with_name('meshy_catalog.json').read_text())
     result = {}
     for endpoint, entry in catalog.items():
-        fields = entry['api_schema']['api_schemas'][0]['request_schema']['properties']
+        fields = dict(entry['api_schema']['api_schemas'][0]['request_schema']['properties'])
+        texture_prompt = fields.get('texture_prompt')
+        # Meshy refuses a texture description past 800 characters. WaveSpeed's schema states the
+        # limit in the description and leaves maxLength out.
+        if texture_prompt and 'maxLength' not in texture_prompt and '800 characters' in texture_prompt.get('description', ''):
+            fields['texture_prompt'] = {**texture_prompt, 'maxLength': 800}
         text = endpoint.endswith('text-to-3d')
         retexture = endpoint.endswith('retexture')
+        multi = endpoint.endswith('multi-image-to-3d')
+        v75 = '/v7.5/' in endpoint
         key = endpoint.replace('/', '-')
-        label = ('Meshy ' + ('T2.5' if '/t2.5/' in endpoint else 'T2') + (' Text to 3D' if text else ' Image to 3D')
-                 if '/t2' in endpoint else 'Meshy N1 Retexture' if retexture else 'Meshy Relief')
         options = []
         handled = {'prompt', 'image', 'images', 'seed', 'negative_prompt', 'model'}
         if text or retexture:
@@ -653,7 +700,7 @@ def _meshy_models() -> dict:
         for name, prop in fields.items():
             if name in handled:
                 continue
-            default = prop.get('default', '')
+            default = _MESHY_V75_DEFAULTS[name] if v75 and name in _MESHY_V75_DEFAULTS else prop.get('default', '')
             if name == 'variant':
                 default = 'high'
             if prop.get('enum'):
@@ -670,17 +717,25 @@ def _meshy_models() -> dict:
                 opt = dict(type='text')
             options.append(dict(key=name, label=name.replace('_', ' ').capitalize(), default=default,
                                 help=prop.get('description', ''), **opt))
-        result[key] = dict(label=label, kind='3d', t2i=endpoint, edit=endpoint,
-            max_refs=4 if retexture else 1, needs_image=not text, prompt_optional=not text,
+        result[key] = dict(label=_meshy_label(endpoint), kind='3d', t2i=endpoint, edit=endpoint,
+            max_refs=4 if retexture or multi else 1, needs_image=not text, prompt_optional=not text,
             aspects=['auto'], default_aspect='auto', no_aspect=True,
             resolutions=[], default_resolution=None, formats=[], seed='seed' in fields,
             negative='negative_prompt' in fields, sequential=False, options=options,
-            remote_price=True, default_visible='/t2.5/' in endpoint or '/t2/' not in endpoint,
+            remote_price=True,
+            default_visible=not v75 and ('/t2.5/' in endpoint or '/t2/' not in endpoint),
             mesh_schema=fields, mesh_required=entry['api_schema']['api_schemas'][0]['request_schema']['required'],
-            edit_image_field='images' if retexture else 'texture_image' if text else 'image',
+            edit_image_field='images' if retexture or multi else 'texture_image' if text else 'image',
             api_fields={'model': fields['model']} if retexture else {})
-        if retexture:
+        if retexture or multi:
             result[key]['priority_refs'] = 1
+        if multi:
+            result[key]['min_refs'] = fields['images']['minItems']
+        if v75:
+            result[key]['base_price'] = _MESHY_V75_PRICE
+            # WaveSpeed's text endpoint says to send one of these, not both.
+            if text and 'not both' in fields.get('texture_image', {}).get('description', ''):
+                result[key]['texture_exclusive'] = True
     return result
 
 
@@ -1137,6 +1192,11 @@ def build_mesh_payload(m: dict, p: dict, refs: list[str], job_index: int) -> tup
             raise ProviderError(f"{name} must be one of {prop['enum']}.")
     if payload.get('remove_base') and 'base_thickness_mm' in payload:
         raise ProviderError('Leave base thickness empty when removing the base.')
+    if m.get('texture_exclusive') and payload.get('texture_image') and payload.get('texture_prompt'):
+        raise ProviderError(f"{m['label']} takes a texture image or a texture prompt, not both.")
+    # Meshy returns 400 for low_poly_detail unless add_low_poly is true (docs.meshy.ai, multi-image-to-3d).
+    if 'low_poly_detail' in payload and not payload.get('add_low_poly'):
+        payload.pop('low_poly_detail')
     return m['t2i'], payload
 
 
@@ -1323,6 +1383,10 @@ RELEASED = {
     "meshy-t2-text-to-3d": "2026-07-13", "meshy-t2-image-to-3d": "2026-07-13",
     "meshy-t2.5-text-to-3d": "2026-10-15", "meshy-t2.5-image-to-3d": "2026-10-15",
     "meshy-n1-retexture": "2026-10-30",
+    # Meshy 7.5, API changelog 4 December 2026 (https://docs.meshy.ai/api/changelog): added to
+    # Image to 3D, Multi-Image to 3D and Text to 3D. All three WaveSpeed endpoints are that release.
+    "meshy-v7.5-text-to-3d": "2026-12-04", "meshy-v7.5-image-to-3d": "2026-12-04",
+    "meshy-v7.5-multi-image-to-3d": "2026-12-04",
     # Tripo v2.5's launch: VAST's open-source month post (www.tripo3d.ai/blog/vast-open-source-month);
     # the maker's own texture_version tag v2.5-20250123 carries the same day.
     "tripo3d-v2.5-image-to-3d": "2025-01-23", "tripo3d-v2.5-multiview-to-3d": "2025-01-23",
@@ -1343,7 +1407,8 @@ RELEASED = {
     "seedream55": "2026-11-09", "seedream55-layers": "2026-11-09",
     "seedream45": "2025-12-03", "seedream45-seq": "2025-12-03",
     "nano-banana": "2025-08-26", "nano-banana2": "2026-02-26", "nano-banana2-lite": "2026-06-30",
-    "nano-banana21": "2026-10-06", "nano-banana-pro": "2025-11-20", "nano-banana-pro-ultra": "2025-11-20",
+    "nano-banana3": "2026-12-08", "nano-banana21": "2026-10-06",
+    "nano-banana-pro": "2025-11-20", "nano-banana-pro-ultra": "2025-11-20",
     "nano-banana-pro-multi": "2025-11-20",
     "qwen": "2025-08-04", "qwen2": "2026-02-10", "qwen3": "2026-07-21", "qwen3-pro": "2026-08-04",
     "minimax-h3": "2026-07-31", "minimax-h3-image": "2026-11-10", "minimax-h3-video": "2026-07-31", "minimax-h3-spicy": "2026-07-31",

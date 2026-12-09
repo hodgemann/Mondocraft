@@ -20,7 +20,7 @@ class MeshyTests(unittest.TestCase):
 
     def test_all_ws_3d_schemas_and_reference_modes(self):
         keys = [k for k, m in ws.MODELS.items() if m.get('kind') == '3d']
-        self.assertEqual(len(keys), 15)   # six Meshy + nine WaveSpeed 3D endpoints
+        self.assertEqual(len(keys), 18)   # nine Meshy + nine WaveSpeed 3D endpoints
         for key in keys:
             m = ws.MODELS[key]
             n = max(m.get('min_refs', 0), min(4 if m.get('priority_refs') else 1, m['max_refs']))
@@ -39,6 +39,54 @@ class MeshyTests(unittest.TestCase):
         self.assertFalse(ws.MODELS['meshy-t2-text-to-3d']['default_visible'])
         self.assertEqual(ws.MODELS['meshy-n1-retexture']['priority_refs'], 1)
         self.assertEqual(ws.MODELS['meshy-t2.5-image-to-3d']['max_refs'], 1)
+
+    def test_v75_defaults_references_and_texture_limits(self):
+        keys = ('meshy-v7.5-text-to-3d', 'meshy-v7.5-image-to-3d', 'meshy-v7.5-multi-image-to-3d')
+        labels = ('Meshy 7.5 Text to 3D', 'Meshy 7.5 Image to 3D', 'Meshy 7.5 Multi-Image to 3D')
+        url = 'https://example.com/front.png'
+        for key, label in zip(keys, labels):
+            m = ws.MODELS[key]
+            self.assertEqual(m['label'], label)
+            self.assertEqual(m['released'], '2026-12-04')
+            self.assertEqual(m['base_price'], 1.2)
+            self.assertFalse(m['default_visible'])
+            self.assertNotIn(key, server.DEFAULT_VISIBLE_MODELS)
+            defaults = {o['key']: o['default'] for o in m['options']}
+            self.assertEqual(defaults['texture_resolution'], '4k')      # same price as 2k; 8k costs more
+            self.assertTrue(defaults['enable_pbr'])                      # same price
+            self.assertFalse(defaults['should_remesh'])                  # same price; keeps the generated mesh
+            self.assertEqual(defaults['low_poly_detail'], 'high')        # same price as low, once a low-poly model is on
+            self.assertEqual(defaults['geometry_resolution'], 'standard')
+            self.assertFalse(defaults['add_low_poly'])
+        self.assertNotIn('image_enhancement', {o['key'] for o in ws.MODELS[keys[0]]['options']})
+        for key in keys[1:]:
+            self.assertTrue({o['key']: o['default'] for o in ws.MODELS[key]['options']}['image_enhancement'])
+        multi = ws.MODELS[keys[2]]
+        self.assertEqual((multi['max_refs'], multi['min_refs'], multi['priority_refs']), (4, 1, 1))
+        self.assertEqual(ws.MODELS[keys[0]]['max_refs'], 1)
+        self.assertTrue(ws.MODELS[keys[0]]['texture_exclusive'])
+        self.assertFalse(ws.MODELS[keys[1]].get('texture_exclusive'))
+        text = ws.build_payload(self.params(keys[0]), [], 0, ws.MODELS)[1]
+        self.assertEqual(text['texture_resolution'], '4k')
+        self.assertNotIn('texture_image', text)
+        self.assertNotIn('low_poly_detail', text)  # Meshy rejects it unless the low-poly companion is on
+        low_poly = ws.build_payload(self.params(keys[0], options={'add_low_poly': True}), [], 0, ws.MODELS)[1]
+        self.assertTrue(low_poly['add_low_poly'])
+        self.assertEqual(low_poly['low_poly_detail'], 'high')
+        self.assertEqual(ws.build_payload(self.params(keys[0]), [url], 0, ws.MODELS)[1]['texture_image'], url)
+        with self.assertRaises(ws.ProviderError):
+            ws.build_payload(self.params(keys[0], options={'texture_prompt': 'oak grain'}), [url], 0, ws.MODELS)
+        with self.assertRaises(ws.ProviderError):
+            ws.build_payload(self.params(keys[0], options={'texture_prompt': 'x' * 801}), [], 0, ws.MODELS)
+        image = ws.build_payload(self.params(keys[1]), [url], 0, ws.MODELS)[1]
+        self.assertEqual(image['image'], url)
+        self.assertTrue(image['image_enhancement'])
+        self.assertNotIn('prompt', image)
+        views = ws.build_payload(self.params(keys[2]), [url, url + '?side'], 0, ws.MODELS)[1]
+        self.assertEqual(views['images'], [url, url + '?side'])
+        for images in ([], [url] * 5):
+            with self.assertRaises(ws.ProviderError):
+                ws.build_payload(self.params(keys[2]), images, 0, ws.MODELS)
 
     def test_invalid_inputs_fail_before_submission(self):
         cases = [self.params(options={'target_polycount': 30001}),

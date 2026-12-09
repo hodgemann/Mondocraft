@@ -65,14 +65,16 @@ const vid = (over = {}) => ({kind: 'video', label: 'Vid', provider: 'wavespeed',
 const form = (over = {}) => ({model: 'a', rmode: 'frames', res: '', fmt: '', dur: '', count: '1', countOptions: 8, neg: '', seed: '',
   prompt: 'p', savePrompt: false, apiInputList: [], apiInputs: {}, opts: {}, ...over});
 
-test('all six Meshy endpoints have 3D controls, reference requirements and a separate picker group', () => {
+test('every Meshy endpoint has 3D controls, reference requirements and a separate picker group', () => {
   const catalog = require('../providers/meshy_catalog.json');
+  assert.ok(catalog['meshy/v7.5/multi-image-to-3d'].api_schema.api_schemas[0].request_schema.properties.images.maxItems === 4);
   for (const [id, entry] of Object.entries(catalog)) {
     const fields = entry.api_schema.api_schemas[0].request_schema.properties;
-    const retexture = id.endsWith('retexture'), text = id.endsWith('text-to-3d');
-    const m = img({kind: '3d', mesh_schema: fields, max_refs: retexture ? 4 : 1, needs_image: !text,
+    const retexture = id.endsWith('retexture'), text = id.endsWith('text-to-3d'), multi = id.endsWith('multi-image-to-3d');
+    const m = img({kind: '3d', mesh_schema: fields, max_refs: retexture || multi ? 4 : 1, needs_image: !text,
       no_aspect: true, aspects: ['auto'], default_aspect: 'auto', resolutions: [], formats: [],
-      api_fields: retexture ? {model: fields.model} : {}, priority_refs: retexture ? 1 : 0,
+      api_fields: retexture ? {model: fields.model} : {}, priority_refs: retexture || multi ? 1 : 0,
+      min_refs: multi ? 1 : 0,
       seed: !!fields.seed, negative: !!fields.negative_prompt});
     const server = {models: {a: m, image: img(), video: vid()}};
     const refs = text ? [{}] : [{url: 'https://example.com/front.png'}];
@@ -83,13 +85,16 @@ test('all six Meshy endpoints have 3D controls, reference requirements and a sep
     assert.equal(C.generateRequest(server, f, refs, 'auto').body.prompt, text ? 'p' : '', id);
     assert.equal(C.promptKind(m), '3d', id);
     assert.match(C.modelPickerHTML(server), /<optgroup label="3D"><option value="a"/);
+    if (retexture || multi) {
+      assert.equal(C.slotLabel(m, null, 0), 'Front view');
+      assert.equal(C.slotLabel(m, null, 1), 'View 2');
+    }
     if (retexture) {
       assert.match(v.apiInputsHTML, /data-model-source/);
       assert.match(v.apiInputsHTML, /data-pick-model/);
-      assert.equal(C.slotLabel(m, null, 0), 'Front view');
-      assert.equal(C.slotLabel(m, null, 1), 'View 2');
       assert.equal(C.generateRequest(server, form(), refs, 'auto').error, 'Choose a source 3D model.');
     }
+    if (multi) assert.equal(C.generateRequest(server, f, [], 'auto').error, 'Add a source image in reference slot 1.');
     if (!text) assert.ok(C.generateRequest(server, f, [], 'auto').error);
   }
 });
@@ -425,6 +430,42 @@ test('panel: FLUX 3 Video shows the source video box only in Extend, with its sh
   assert.match(extend.apiInputsHTML, /data-api-input="video"/);
   assert.match(extend.apiInputsHTML, /Drop a result video here, or paste a video URL\./);
   assert.ok(extend.optionShown.generate_audio && extend.optionShown.safety_tolerance);
+});
+
+test('panel: FLUX 3.1 Video takes one start frame, then images, a clip and audio as references', () => {
+  const common = {prompt: {}, resolution: {enum: ['hd', 'fhd']}, safety_tolerance: {},
+    duration: {type: 'integer', minimum: 5, maximum: 20}};
+  const m = vid({provider: 'bfl', local_media: true, modes: ['frames', 'refs'], frames_max: 1, refs_max: 8, refs_hint: '',
+    mode_max: {frames: 1, refs: 8}, default_duration: 5,
+    slots: {frames: {kind: 'frames', field: 'start_frame', max: 1}, refs: {kind: 'list', field: 'references', max: 8}},
+    aspects: ['auto', '16:9'], aspects_frames: ['auto', '16:9'], aspects_refs: ['auto', '16:9'], default_aspect: 'auto',
+    resolutions: ['hd', 'fhd'], default_resolution: 'hd',
+    options: [{key: 'variant', label: 'Mode', type: 'select', choices: ['quality', 'fast'], default: 'quality',
+      every_endpoint: true},   // one endpoint takes `mode` for every task, so the panel always shows it
+      {key: 'safety_tolerance', type: 'number', default: 4}], variants: {quality: 'flux-3.1-video', fast: 'flux-3.1-video'},
+    variant_field: 'mode',
+    catalog_endpoints: {
+      frames: {required: ['prompt', 'start_frame'], fields: {...common, start_frame: {type: 'string'}}},
+      refs: {required: ['prompt', 'references'],
+        fields: {...common, references: {type: 'array', maxItems: 8}, video: {type: 'string'}, audio: {type: 'string'}}}}});
+  const server = {models: {a: m}, max_generations: 4};
+  const frames = C.panel(server, form({rmode: 'frames'}), [{data: 'd'}], '16:9');
+  assert.equal(frames.apiInputsHTML, null);   // the start frame comes from slot 1: no extra box
+  assert.equal(frames.duration.label, 'Duration (5–20 s)');
+  assert.deepEqual(frames.modes, {frames: true, refs: true, edit: false, extend: false, motion: false, avatar: false});
+  assert.equal(C.slotLabel(m, 'frames', 0), 'First frame');
+  assert.equal(C.maxRefs(m, 'frames'), 1);
+  assert.ok(frames.optionShown.variant && frames.optionShown.safety_tolerance);   // quality/fast in Frames too
+  // References mode offers the clip and audio boxes before any image is added, so a clip can be edited alone.
+  const refs = C.panel(server, form({rmode: 'refs'}), [], 'auto');
+  assert.match(refs.apiInputsHTML, /data-api-input="video"/);
+  assert.match(refs.apiInputsHTML, /data-api-input="audio"/);
+  assert.equal(refs.aspect, 'auto');
+  assert.equal(refs.duration.label, 'Duration (5–20 s)');
+  assert.equal(C.maxRefs(m, 'refs'), 8);
+  assert.ok(refs.optionShown.variant);
+  assert.deepEqual([0, 1, 2].map(i => C.slotLabel(m, 'refs', i)), ['Image 1', 'Image 2', 'Image 3']);
+  assert.equal(C.generateRequest(server, form({rmode: 'refs', dur: '12'}), [], '16:9').body.duration, 12);
 });
 
 test('panel: a new model resets to its defaults; the same model keeps the user choices', () => {
