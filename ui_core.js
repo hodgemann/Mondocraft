@@ -264,6 +264,7 @@ function catalogMode(m, {mode, n}) {
   if (SOURCE_MODES.includes(mode) && e[mode]) return mode;
   if (!n && e.text) return 'text';   // image-only models (the NSFW group) show their image endpoint's fields before an image is added
   if (mode === 'refs' && e.refs) return 'refs';
+  if (mode === 'ref_edit' && e.ref_edit) return 'ref_edit';
   return n > 1 && e.frames_last ? 'frames_last' : 'frames';
 }
 const catalogFields = (m, ctx) => m.catalog_endpoints?.[catalogMode(m, ctx)]?.fields || {};
@@ -652,10 +653,10 @@ function panel(server, form, refs, aspect, {reset = false, draftMode} = {}) {
     model: form.model, mode, aspect: chosen,
     showPrompt: !m.no_prompt && (!is3D(m) || !!m.mesh_schema?.prompt),
     promptPlaceholder: is3D(m) ? t('Describe the 3D model…') : t('Describe the image…'),
-    modes: video ? Object.fromEntries(['frames','refs','edit','extend','motion','avatar',
+    modes: video ? Object.fromEntries(['frames','refs','ref_edit','edit','extend','motion','avatar',
       ...(m.modes.includes('text') ? ['text'] : [])].map(x => [x, m.modes.includes(x)])) : null,
     showModes: video && m.modes.length > 1,
-    modeHint: !video ? null : mode === 'text' ? '' : editing ? sourceHint(m, mode) : mode === 'refs' ? m.refs_hint
+    modeHint: !video ? null : mode === 'text' ? '' : editing ? sourceHint(m, mode) : (mode === 'refs' || mode === 'ref_edit') ? m.refs_hint
       : m.frames_max > 2 ? t('Slot 1 is the first frame and the last filled slot is the last frame; any in between are keyframes, in order.')
       : m.frames_max === 2 ? t('Slot 1 is the first frame; slot 2 is an optional last frame.') : t('The image is the first frame.'),
     aspectsHTML: aspectChipsHTML(aspects, chosen, auto),

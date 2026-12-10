@@ -46,12 +46,15 @@ const CASES = [
   ['nano-banana3', null], ['nano-banana-pro-multi', null],
   ['seedance25', 'frames'], ['seedance25', 'refs'], ['seedance25', 'edit'], ['seedance25', 'extend'],
   ['seedance25', 'motion'], ['seedance25', 'avatar'], ['kling4', 'frames'], ['kling4', 'extend'],
-  ['kling3', 'motion'], ['wan3', 'refs'], ['seedance25-spicy', 'frames'],
+  ['kling3', 'motion'], ['wan3', 'refs'], ['vidu-q4', 'frames'], ['vidu-q4', 'refs'], ['vidu-q4', 'ref_edit'],
+  ['seedance25-spicy', 'frames'],
   ['bfl-flux31', null], ['bfl-flux3', null], ['bfl-flux2-pro', null], ['bfl-flux2-klein', null], ['bfl-kontext-pro', null],
   ['flux31', null], ['fal-flux31-fast', null],
   ...['', '-video', '-upsample', '-svg', '-segment', '-layers', '-perception'].map(x => ['fal-nano-banana3' + x, null]),
   ['bfl-flux3-video', 'frames'], ['bfl-flux3-video', 'extend'],
   ['bfl-flux31-video', 'frames'], ['bfl-flux31-video', 'refs'],
+  ['flux31-video', 'frames'], ['flux31-video', 'refs'], ['flux31-video', 'edit'],
+  ['fal-flux31-video', 'frames'], ['fal-flux31-video', 'refs'],
   ...['upscale', 'hdr', 'reframe', 'alpha-gen'].map(x => ['fal-ltx25-' + x, 'edit']),
   ['minimax-h3-image', null], ['fal-h3-image', null], ['fal-h3-image-highspeed', null],
   ['fal-seedream55', null], ['fal-seedream55-edit', null], ['fal-seedream55-layers', null],
@@ -188,7 +191,7 @@ const pickerFailures = p => [
     'wavespeed-ai-idol-image-to-3d': 'November 16, 2026',
     'wavespeed-ai-hunyuan-3d-v3.6-text-to-3d': 'November 27, 2026',
     'wavespeed-ai-hunyuan-3d-v3.6-image-to-3d': 'November 27, 2026',
-    'flux31': 'December 3, 2026', 'nano-banana3': 'December 8, 2026',
+    'flux31': 'December 3, 2026', 'flux31-video': 'December 9, 2026', 'nano-banana3': 'December 8, 2026',
   }).flatMap(([key, date]) => p.releaseTitles[key] === 'WaveSpeed · Released ' + date
     ? [] : [key + ' hover text: ' + p.releaseTitles[key]]),
   // Seed3D 3.0 has no confirmed launch date, so its hover names the provider only, never an invented date.
@@ -206,6 +209,8 @@ const pickerFailures = p => [
     ['FLUX 3.1 release tooltip: ' + p.releaseTitles['bfl-flux31']]),
   ...(p.releaseTitles['fal-flux31-fast'] === 'fal · Released December 3, 2026' ? [] :
     ['fal FLUX 3.1 Fast release tooltip: ' + p.releaseTitles['fal-flux31-fast']]),
+  ...(p.releaseTitles['fal-flux31-video'] === 'fal · Released December 9, 2026' ? [] :
+    ['fal FLUX 3.1 Video release tooltip: ' + p.releaseTitles['fal-flux31-video']]),
   ...Object.entries(p.releaseTitles).filter(([key]) => key.startsWith('fal-nano-banana3')).flatMap(([key, title]) =>
     title === 'fal · Released December 8, 2026' ? [] : [key + ' release tooltip: ' + title]),
   // Provider filter: Black Forest Labs shows only BFL rows, Include all checks only those, and the hidden rows keep their state.
@@ -260,6 +265,60 @@ const bflFlux31VideoFailures = report => {
       || refs.api_inputs.join() !== 'video,audio' || !refs.aspect || refs.duration !== 'Duration (5–20 s)'
       ? ['FLUX 3.1 Video references: ' + JSON.stringify(refs)] : []),
     ...(!sameSet(frames.options, ['variant', 'safety_tolerance']) ? ['FLUX 3.1 Video settings: ' + JSON.stringify(frames.options)] : []),
+  ];
+};
+// FLUX 3.1 Video on WaveSpeed and fal (the two reseller entries of BFL's 2026-12-09 release). WaveSpeed: Frames
+// animates one image, References takes up to 8 images plus reference video/audio boxes, Edit takes the source
+// clip plus up to 7 reference images and keeps the source's length; the quality/fast Mode option is on all three.
+// fal: the quality-mode endpoints only, one opening frame in Frames and up to 8 Omni Reference images in
+// References, with the safety tolerance option; no extra source inputs.
+const flux31VideoFailures = report => {
+  const keys = ['flux31-video:frames', 'flux31-video:refs', 'flux31-video:edit',
+                'fal-flux31-video:frames', 'fal-flux31-video:refs'];
+  const found = keys.map(key => report[key]);
+  if (found.some(r => typeof r !== 'object')) return [];   // already reported by caseFailures (a missing model or mode)
+  const [frames, refs, edit, fFrames, fRefs] = found;
+  const slots3 = JSON.stringify(['Image 1', 'Image 2', 'Image 3']);
+  const wsOptions = ['mode', 'enable_content_filter'];
+  return [
+    ...(frames.max_images !== 1 || frames.slot_labels[0] !== 'First frame' || frames.api_inputs.length
+      || frames.duration !== 'Duration (5–20 s)' || !sameSet(frames.options, wsOptions)
+      ? ['FLUX 3.1 Video (WaveSpeed) frames: ' + JSON.stringify(frames)] : []),
+    // With no reference image the panel shows the text endpoint, so the reference video/audio boxes are not there
+    // yet; reportFlux31VideoRefs below fills a slot to confirm videos and audios appear.
+    ...(refs.max_images !== 8 || JSON.stringify(refs.slot_labels) !== slots3 || refs.api_inputs.length
+      || refs.duration !== 'Duration (5–20 s)' || !sameSet(refs.options, wsOptions)
+      ? ['FLUX 3.1 Video (WaveSpeed) references: ' + JSON.stringify(refs)] : []),
+    ...(edit.max_images !== 7 || JSON.stringify(edit.slot_labels) !== slots3 || edit.api_inputs.join() !== 'video'
+      || edit.duration || !edit.aspect || !sameSet(edit.options, wsOptions)
+      ? ['FLUX 3.1 Video (WaveSpeed) edit: ' + JSON.stringify(edit)] : []),
+    ...(fFrames.max_images !== 1 || fFrames.slot_labels[0] !== 'First frame' || fFrames.api_inputs.length
+      || fFrames.duration !== 'Duration (5–20 s)' || !sameSet(fFrames.options, ['safety_tolerance'])
+      ? ['FLUX 3.1 Video (fal) frames: ' + JSON.stringify(fFrames)] : []),
+    ...(fRefs.max_images !== 8 || JSON.stringify(fRefs.slot_labels) !== slots3 || fRefs.api_inputs.length
+      || fRefs.duration !== 'Duration (5–20 s)' || !sameSet(fRefs.options, ['safety_tolerance'])
+      ? ['FLUX 3.1 Video (fal) references: ' + JSON.stringify(fRefs)] : []),
+  ];
+};
+// Vidu Q4 (1.143.0): Frames fills first/last frame (two images switch to start-end-to-video, checked in the
+// Python tests), References takes up to 15 images, and the ref_edit mode takes up to 9. With no image in the
+// slots the panel shows the text endpoint's fields (the established n=0 behaviour), so the three cases share
+// those controls; reportViduQ4RefEdit below fills a slot to confirm the videos box appears.
+const viduQ4Failures = report => {
+  const keys = ['vidu-q4:frames', 'vidu-q4:refs', 'vidu-q4:ref_edit'];
+  const found = keys.map(key => report[key]);
+  if (found.some(r => typeof r !== 'object')) return [];   // already reported by caseFailures (a missing model or mode)
+  const [frames, refs, refEdit] = found;
+  const slots3 = JSON.stringify(['Image 1', 'Image 2', 'Image 3']);
+  const shared = r => r.api_inputs.length || r.duration !== 'Duration (4–15 s)' || !r.aspect
+    || !sameSet(r.options, ['generate_audio', 'enable_prompt_expansion', 'enable_content_filter']);
+  return [
+    ...(frames.max_images !== 2 || frames.slot_labels[0] !== 'First frame' || frames.slot_labels[1] !== 'Last frame' || shared(frames)
+      ? ['Vidu Q4 frames: ' + JSON.stringify(frames)] : []),
+    ...(refs.max_images !== 15 || JSON.stringify(refs.slot_labels) !== slots3 || shared(refs)
+      ? ['Vidu Q4 references: ' + JSON.stringify(refs)] : []),
+    ...(refEdit.max_images !== 9 || JSON.stringify(refEdit.slot_labels) !== slots3 || shared(refEdit)
+      ? ['Vidu Q4 ref_edit: ' + JSON.stringify(refEdit)] : []),
   ];
 };
 // FLUX 3.1 Image: up to 10 references, the quality/fast mode, web research and safety tolerance options, and the
@@ -481,6 +540,7 @@ async function reportPicker() {
                  || k.startsWith('tripo3d-') || k.startsWith('bytedance-seed3d-') || k.startsWith('wavespeed-ai-idol-')
                  || k.startsWith('wavespeed-ai-hunyuan-3d-') || k === 'fal-hunyuan3d-36' || k.startsWith('fal-seedream5-pro-us')
                  || k === 'bfl-flux31' || k === 'flux31' || k === 'fal-flux31-fast' || k === 'nano-banana3'
+                 || k === 'flux31-video' || k === 'fal-flux31-video'
                  || k.startsWith('fal-nano-banana3')).map(k => [k, row(k).dataset.tooltip])),
              expected: state.server.money_bag, bflTitle: row('bfl-flux2-pro').dataset.tooltip, wsTitle: row('gpt2').dataset.tooltip, filter,
              autosave: { cancelKept, includeAllSaved, clearAll, boxSaved, menuKept: state.server.visible_models.join() === kept.join() } };
@@ -3672,6 +3732,43 @@ async function reportSeedream55(page) {
   return failures;
 }
 
+/** WaveSpeed FLUX 3.1 Video References: with no image the panel shows the text endpoint, and the reference
+    video/audio boxes only render once the refs endpoint is active. Fill one slot and confirm videos and audios
+    appear. fal FLUX 3.1 Video References has no such boxes, so this check is WaveSpeed-only. */
+async function reportFlux31VideoRefs(page) {
+  const failures = [];
+  await page.evaluate(() => { clearSlots(); selectInPage(['flux31-video', 'refs']); });
+  await page.evaluate(() => { fillSlotUrl(0); });
+  // The boxes re-render once the image is in place; wait for them rather than assume the re-render is synchronous.
+  let after = [];
+  try {
+    await page.waitForFunction(() => document.querySelector('[data-api-input="videos"]'), null, { timeout: 5000 });
+    after = await page.evaluate(() => [...document.querySelectorAll('[data-api-input]')].map(e => e.dataset.apiInput));
+  } catch (e) { /* leave after empty so the assertion below reports the failure */ }
+  // Compare as a set: the refs endpoint lists its fields alphabetically, so the boxes render audios before videos.
+  if (after.slice().sort().join() !== 'audios,videos') failures.push('FLUX 3.1 Video refs with an image: ' + after.join() + ' (expected the videos and audios boxes)');
+  await page.evaluate(clearSlots);
+  return failures;
+}
+
+/** Vidu Q4's ref_edit mode: with one reference image in the slots the panel shows the video-reference box, the
+    3–16 s duration box and the aspect picker (its own endpoint, not the source-following Edit mode). */
+async function reportViduQ4RefEdit(page) {
+  const failures = [];
+  await page.evaluate(() => { clearSlots(); selectInPage(['vidu-q4', 'ref_edit']); });
+  await page.evaluate(() => { fillSlotUrl(0); });
+  let inputs = [], duration = null;
+  try {
+    await page.waitForFunction(() => document.querySelector('[data-api-input="videos"]'), null, { timeout: 5000 });
+    inputs = await page.evaluate(() => [...document.querySelectorAll('[data-api-input]')].map(e => e.dataset.apiInput));
+    duration = await page.evaluate(() => document.getElementById('durlabel').textContent);
+  } catch (e) { /* leave the values empty so the assertions below report the failure */ }
+  if (inputs.join() !== 'videos') failures.push('Vidu Q4 ref_edit with an image: ' + inputs.join() + ' (expected the videos box)');
+  if (duration !== 'Duration (3–16 s)') failures.push('Vidu Q4 ref_edit duration: ' + duration);
+  await page.evaluate(clearSlots);
+  return failures;
+}
+
 /** Prompt counts follow typing, pasted Unicode text, saved/remixed prompts and restored browser state. */
 async function checkPromptCount(page) {
   await page.evaluate(selectInPage, ['gpt2', null]);
@@ -3726,7 +3823,11 @@ async function run(cfg, browser) {
   console.log('Options picker:', JSON.stringify(picker));
   const seedream55 = await reportSeedream55(page);
   seedream55.push(...seedream55Failures(report));
+  const flux31Refs = await reportFlux31VideoRefs(page);
+  const viduQ4RefEdit = await reportViduQ4RefEdit(page);
   console.log('fal Seedream 5.5 controls and release popups:', JSON.stringify(seedream55));
+  console.log('FLUX 3.1 Video reference inputs:', JSON.stringify(flux31Refs));
+  console.log('Vidu Q4 ref_edit inputs:', JSON.stringify(viduQ4RefEdit));
   const balanceRows = {};
   for (const [i, model] of ['gpt2', 'bfl-flux3-video', 'gpt2'].entries()) {
     await page.evaluate(selectInPage, [model, null]);
@@ -3841,7 +3942,7 @@ async function run(cfg, browser) {
     fs.writeFileSync(cfg.dumpFile, JSON.stringify(await dumpPage(page), null, 1));
     console.log('DOM snapshots written to', cfg.dumpFile);
   }
-  return { page, errors, failures: [...optionsSections, ...tooltips, ...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...bflVideoFailures(report), ...bflFlux31VideoFailures(report), ...bflFlux31Failures(report), ...flux31Failures(report), ...nb3Failures(report), ...wsNb3Failures(report), ...groupFailures(groups), ...pickerFailures(picker), ...priceFailures(price), ...multiAspectFailures(multiAspect), ...tagFailures(tags), ...refClearFailures(refClear), ...slotDragFailures(slotDrag), ...aspectDragFailures(aspectDrag), ...balanceRowFailures(balanceRows), ...cheaperFailures(cheaper), ...versionFailures(version), ...browseFailures(browse), ...workspaceFailures(workspaces), ...backupFailures(backup), ...workspaceExportFailures(workspaceExport), ...workspaceImportFailures(workspaceImport), ...promptViewerFailures(promptViewer), ...registeredTestFailures(registeredTest), ...framePickerFailures(framePicker), ...remixFailures(remix), ...rejectRemixFailures(rejectRemix), ...remixWarmupFailures(remixWarmup), ...remixLoadWarmupFailures(remixLoadWarmup), ...viewerFailures(viewer), ...viewer3dFailures(viewer3d), ...viewer3dFailures(meshResults), ...titleBarFailures(titleBar), ...resultPagesFailures(resultPages), ...filterFailures(filters), ...samePromptFailures(samePrompt), ...exportDragFailures(exportDrag), ...faveFailures(fave), ...failedCopyFailures(failedCopy), ...countdownFailures(countdown), ...devModeFailures(devMode)] };
+  return { page, errors, failures: [...optionsSections, ...tooltips, ...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...bflVideoFailures(report), ...bflFlux31VideoFailures(report), ...flux31VideoFailures(report), ...flux31Refs, ...viduQ4Failures(report), ...viduQ4RefEdit, ...bflFlux31Failures(report), ...flux31Failures(report), ...nb3Failures(report), ...wsNb3Failures(report), ...groupFailures(groups), ...pickerFailures(picker), ...priceFailures(price), ...multiAspectFailures(multiAspect), ...tagFailures(tags), ...refClearFailures(refClear), ...slotDragFailures(slotDrag), ...aspectDragFailures(aspectDrag), ...balanceRowFailures(balanceRows), ...cheaperFailures(cheaper), ...versionFailures(version), ...browseFailures(browse), ...workspaceFailures(workspaces), ...backupFailures(backup), ...workspaceExportFailures(workspaceExport), ...workspaceImportFailures(workspaceImport), ...promptViewerFailures(promptViewer), ...registeredTestFailures(registeredTest), ...framePickerFailures(framePicker), ...remixFailures(remix), ...rejectRemixFailures(rejectRemix), ...remixWarmupFailures(remixWarmup), ...remixLoadWarmupFailures(remixLoadWarmup), ...viewerFailures(viewer), ...viewer3dFailures(viewer3d), ...viewer3dFailures(meshResults), ...titleBarFailures(titleBar), ...resultPagesFailures(resultPages), ...filterFailures(filters), ...samePromptFailures(samePrompt), ...exportDragFailures(exportDrag), ...faveFailures(fave), ...failedCopyFailures(failedCopy), ...countdownFailures(countdown), ...devModeFailures(devMode)] };
 }
 async function reportFavicon(browser, cfg) {
   const page = await browser.newPage();
@@ -3987,12 +4088,16 @@ async function main(cfg, env) {
         const report = await page.evaluate(reportCases, CASES), picker = await page.evaluate(reportPicker);
         const seedream = await reportSeedream55(page);
         const november = await reportNovemberModels(page);
+        const flux31Refs = await reportFlux31VideoRefs(page);
+        const viduQ4RefEdit = await reportViduQ4RefEdit(page);
         console.log('Model controls:', JSON.stringify(report));
         console.log('Options picker:', JSON.stringify(picker));
         console.log('fal Seedream 5.5 controls and rendered release popups:', JSON.stringify(seedream));
         console.log('November models, media inputs and rendered release popups:', JSON.stringify(november));
-        return [...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...seedream55Failures(report), ...bflFlux31VideoFailures(report), ...bflFlux31Failures(report), ...flux31Failures(report), ...nb3Failures(report), ...wsNb3Failures(report),
-          ...pickerFailures(picker), ...seedream, ...november, ...errors];
+        console.log('FLUX 3.1 Video reference inputs:', JSON.stringify(flux31Refs));
+        console.log('Vidu Q4 ref_edit inputs:', JSON.stringify(viduQ4RefEdit));
+        return [...caseFailures(report), ...ltxFailures(report), ...meshyFailures(report), ...new3dFailures(report), ...seedreamUsFailures(report), ...seedream55Failures(report), ...bflFlux31VideoFailures(report), ...flux31VideoFailures(report), ...viduQ4Failures(report), ...bflFlux31Failures(report), ...flux31Failures(report), ...nb3Failures(report), ...wsNb3Failures(report),
+          ...pickerFailures(picker), ...seedream, ...november, ...flux31Refs, ...viduQ4RefEdit, ...errors];
       }
       if (cfg.onlyTransfer) {
         const failures = await reportPromptTransfer(page, cfg.shotDir);

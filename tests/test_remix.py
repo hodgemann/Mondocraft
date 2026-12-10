@@ -1719,7 +1719,7 @@ class VideoTests(Base):
                     "WAN 2.7", "WAN 2.6", "WAN 2.5", "Happy Horse 1.1", "Happy Horse 1.0",
                     "Kling 2.6", "Gemini Omni 1.2 Flash", "Gemini Omni 1.1 Flash", "Veo 3.1", "Veo 3.1 Lite",
                     "Vidu Q4", "Vidu Q3", "Hailuo 2.3", "Grok Imagine 1.5", "Grok Imagine", "MiniMax H3 2K",
-                    "MAGI-2", "Copycat Ranking", "Copycat Podcast", "Copycat Interview", "Copycat Talking"}
+                    "MAGI-2", "FLUX 3.1 Video", "Copycat Ranking", "Copycat Podcast", "Copycat Interview", "Copycat Talking"}
         wavespeed = {k: m for k, m in self.s.MODELS.items() if m["provider"] == "wavespeed"}
         added = {m["label"] for m in wavespeed.values() if m.get("catalog_endpoints") and not m.get("nsfw")}
         self.assertEqual(added, expected)
@@ -1732,8 +1732,9 @@ class VideoTests(Base):
                 refs = [] if mode == "text" else self.U[:min(1, m.get("mode_max", {}).get(mode, 1))]
                 p = dict(model=key, prompt="a fox runs", aspect=m["default_aspect"], resolution=m["default_resolution"],
                          duration=m["default_duration"], ref_mode=mode, options={o["key"]: o["default"] for o in m["options"]},
-                         api_inputs={name: f"https://example.com/source.{'mp3' if name == 'audio' else 'mp4'}"
-                                     for name in ("video", "audio") if name in endpoint["required"]})
+                         api_inputs={name: (["https://example.com/source.mp4"] if name == "videos" else
+                                            f"https://example.com/source.{'mp3' if name == 'audio' else 'mp4'}")
+                                     for name in ("video", "videos", "audio") if name in endpoint["required"]})
                 path, payload = self.s.build_payload(p, refs, 0)
                 self.assertEqual(path, endpoint["id"])
                 self.assertFalse(set(payload) - set(endpoint["fields"]) - {"enable_content_filter"}, (key, mode, payload))
@@ -1762,7 +1763,7 @@ class VideoTests(Base):
         self.assertEqual(edit["seedance25-turbo"], "bytedance/seedance-2.5/video-edit-turbo")
         self.assertEqual(set(edit), {"seedance25", "seedance20", "kling4", "wan3", "seedance25-turbo", "seedance20-turbo", "seedance20-mini", "minimax-h3-video",
                                      "wan3-prime", "happywan", "happywan-prime", "kling4-flash", "kling-o3", "wan27-video", "happyhorse10",
-                                     "gemini-omni12", "gemini-omni11", "grok"})
+                                     "gemini-omni12", "gemini-omni11", "grok", "flux31-video"})
         for key in edit:
             self.assertIn("edit", self.s.MODELS[key]["modes"])
 
@@ -1834,6 +1835,36 @@ class VideoTests(Base):
                  ref_mode="refs", options={})
         _, payload = self.s.build_payload(p, self.U[:1], 0)
         self.assertEqual(payload["resolution"], "720p")
+
+    def test_vidu_q4_offers_start_end_frames_and_reference_edit(self):
+        m = self.s.MODELS["vidu-q4"]
+        self.assertEqual(m["modes"], ["frames", "refs", "ref_edit"])
+        self.assertEqual(m["catalog_endpoints"]["frames_last"]["id"], "vidu/q4/start-end-to-video")
+        self.assertEqual(m["catalog_endpoints"]["ref_edit"]["id"], "vidu/q4/video-reference-edit")
+        self.assertEqual((m["mode_max"]["frames"], m["mode_max"]["ref_edit"]), (2, 9))
+        # Two frames images fill the start-end endpoint; one image stays on image-to-video.
+        _, (path, body) = self.vid("vidu-q4", self.U[:2], aspect="auto", ref_mode="frames")
+        self.assertTrue(path.endswith("vidu/q4/start-end-to-video"))
+        self.assertEqual((body["image"], body["last_image"]), tuple(self.U[:2]))
+        _, (path, body) = self.vid("vidu-q4", self.U[:1], aspect="auto", ref_mode="frames")
+        self.assertTrue(path.endswith("vidu/q4/image-to-video"))
+        self.assertNotIn("last_image", body)
+        # The reference-edit endpoint takes the image slots plus video references and keeps its own duration.
+        p = dict(model="vidu-q4", prompt="a fox runs", aspect="16:9", resolution="720p", duration=8, ref_mode="ref_edit",
+                 options={}, api_inputs={"videos": ["https://example.com/v.mp4"]})
+        path, payload = self.s.build_payload(p, self.U[:2], 0)
+        self.assertEqual(path, "vidu/q4/video-reference-edit")
+        self.assertEqual((payload["images"], payload["videos"], payload["duration"]),
+                         (self.U[:2], ["https://example.com/v.mp4"], 8))
+        with self.assertRaisesRegex(self.s.provider.ProviderError, "videos"):
+            self.s.build_payload({**p, "api_inputs": {}}, self.U[:1], 0)
+        # The price quote path (the Generate button) validates the same way.
+        quote = self.s.estimate_cost("vidu-q4", "720p", {}, 1, 1, duration=8, aspect="16:9", ref_mode="ref_edit",
+                                     api_inputs={"videos": ["https://example.com/v.mp4"]})
+        self.assertIn("total_after_discount_usd", quote)
+        with self.assertRaises(self.s.provider.ProviderError):
+            self.s.estimate_cost("vidu-q4", "720p", {}, 1, 1, duration=8, aspect="16:9", ref_mode="ref_edit",
+                                 api_inputs={})
 
     def test_extra_video_inputs_and_mode_specific_fields(self):
         p = dict(model="minimax-h3-video", prompt="a fox", aspect="16:9", resolution="768p", duration=5,

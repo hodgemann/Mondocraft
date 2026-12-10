@@ -5607,6 +5607,55 @@
   "vidu-q4": {
     "label": "Vidu Q4",
     "endpoints": {
+      "text": {
+        "id": "vidu/q4/text-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "1:1",
+              "9:16",
+              "16:9",
+              "3:4",
+              "4:3"
+            ],
+            "default": "16:9"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 15,
+            "default": 5
+          },
+          "enable_prompt_expansion": {
+            "type": "boolean",
+            "default": false
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p",
+              "2k",
+              "4k"
+            ],
+            "default": "720p"
+          },
+          "seed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
       "frames": {
         "id": "vidu/q4/image-to-video",
         "fields": {
@@ -5706,6 +5755,122 @@
         "required": [
           "prompt",
           "images"
+        ]
+      },
+      "frames_last": {
+        "id": "vidu/q4/start-end-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "1:1",
+              "9:16",
+              "16:9",
+              "3:4",
+              "4:3"
+            ],
+            "default": "16:9"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 15,
+            "default": 5
+          },
+          "enable_prompt_expansion": {
+            "type": "boolean",
+            "default": false
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "image": {
+            "type": "string"
+          },
+          "last_image": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p",
+              "2k",
+              "4k"
+            ],
+            "default": "720p"
+          },
+          "seed": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image",
+          "last_image",
+          "prompt"
+        ]
+      },
+      "ref_edit": {
+        "id": "vidu/q4/video-reference-edit",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "1:1",
+              "3:4",
+              "4:3"
+            ],
+            "default": "16:9"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 3,
+            "maximum": 16,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "images": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 9,
+            "items_type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "540p",
+              "720p",
+              "1080p",
+              "2k",
+              "4k"
+            ],
+            "default": "720p"
+          },
+          "seed": {
+            "type": "integer"
+          },
+          "videos": {
+            "type": "array",
+            "maxItems": 3,
+            "items_type": "string"
+          }
+        },
+        "required": [
+          "images",
+          "prompt",
+          "videos"
         ]
       }
     }
@@ -6602,6 +6767,200 @@
       }
     },
     "explicit_modes": true
+  },
+  "flux31-video": {
+    "label": "FLUX 3.1 Video",
+    "endpoints": {
+      "text": {
+        "id": "black-forest-labs/flux-3.1-video/text-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "21:9",
+              "2:1",
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16",
+              "9:21"
+            ],
+            "default": "16:9"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 20,
+            "default": 5
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "quality",
+              "fast"
+            ],
+            "default": "quality"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p",
+              "2k",
+              "4k"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "frames": {
+        "id": "black-forest-labs/flux-3.1-video/image-to-video",
+        "fields": {
+          "duration": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 20,
+            "default": 5
+          },
+          "image": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "quality",
+              "fast"
+            ],
+            "default": "quality"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p",
+              "2k",
+              "4k"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "image",
+          "prompt"
+        ]
+      },
+      "refs": {
+        "id": "black-forest-labs/flux-3.1-video/reference-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "21:9",
+              "2:1",
+              "16:9",
+              "4:3",
+              "1:1",
+              "3:4",
+              "9:16",
+              "9:21"
+            ]
+          },
+          "audios": {
+            "type": "array",
+            "maxItems": 2,
+            "items_type": "string"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 5,
+            "maximum": 20,
+            "default": 5
+          },
+          "images": {
+            "type": "array",
+            "maxItems": 8,
+            "items_type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "quality",
+              "fast"
+            ],
+            "default": "quality"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p",
+              "2k",
+              "4k"
+            ],
+            "default": "720p"
+          },
+          "videos": {
+            "type": "array",
+            "maxItems": 3,
+            "items_type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "edit": {
+        "id": "black-forest-labs/flux-3.1-video/video-edit",
+        "fields": {
+          "images": {
+            "type": "array",
+            "maxItems": 7,
+            "items_type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "quality",
+              "fast"
+            ],
+            "default": "quality"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p",
+              "2k",
+              "4k"
+            ],
+            "default": "720p"
+          },
+          "video": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "video",
+          "prompt"
+        ]
+      }
+    }
   },
   "copycat-ranking": {
     "label": "Copycat Ranking",

@@ -15,6 +15,13 @@ ROOT = Path(__file__).resolve().parents[1]
 MODES = (("text", "text-to-video"), ("frames", "image-to-video"), ("refs", "reference-to-video"),
          ("edit", "video-edit"), ("extend", "video-extend"), ("motion", "motion-control"), ("avatar", "talking-avatar"))
 EDIT_PART = {"grok": "edit-video"}
+# Families with a start-end-to-video endpoint: the first and last frames fill two frames slots (the
+# "frames_last" endpoint; the page switches to it when two or more images are in the slots).
+FRAMES_LAST = {"veo31-lite", "vidu-q4"}
+# Extra (mode, endpoint suffix) pairs for families with an endpoint that is not one of MODES. Vidu Q4's
+# video-reference-edit generates a new video guided by the image slots plus video references; it is
+# offered as the "ref_edit" mode.
+EXTRA_ENDPOINTS = {"vidu-q4": (("ref_edit", "video-reference-edit"),)}
 # Fields WaveSpeed documents for an endpoint but leaves out of its machine-readable schema; added when absent.
 # MAGI-2 seed: the 2026-12-07 schema dropped it from text, frames and refs, while WaveSpeed's MAGI-2 docs and model
 # pages still list "seed | No | Integer from 0 to 2147483647. Omit for a random seed." (checked 2026-12-07).
@@ -61,9 +68,25 @@ FAMILIES = {
     "wan27-spicy": ("Wan 2.7 Spicy", "alibaba/wan-2.7", "-spicy"),
     "wan26-spicy": ("Wan 2.6 Spicy", "alibaba/wan-2.6", "-spicy"),
     "magi-2": ("MAGI-2", "sand-ai/magi-2", ""),
+    # Black Forest Labs' FLUX 3.1 Video (GA 2026-12-09): text-to-video, image-to-video, reference-to-video and
+    # video-edit endpoints. No video-extend, motion-control or talking-avatar endpoints exist for this family.
+    "flux31-video": ("FLUX 3.1 Video", "black-forest-labs/flux-3.1-video", ""),
     **{f"copycat-{format}": (f"Copycat {format.title()}", "wavespeed-ai/copycat", "")
        for format in ("ranking", "podcast", "interview", "talking")},
 }
+
+
+def fields_of(schema):
+    """One endpoint's request-schema properties in the catalog shape, keeping only the documented keys."""
+    keys = ("type", "enum", "minimum", "maximum", "minItems", "maxItems", "default", "maxLength")
+    fields = {}
+    for name, prop in schema["properties"].items():
+        fields[name] = {k: prop[k] for k in keys if k in prop}
+        if prop.get("items", {}).get("type"):
+            fields[name]["items_type"] = prop["items"]["type"]
+        if "maxLength" in prop.get("items", {}):
+            fields[name]["item_max_length"] = prop["items"]["maxLength"]
+    return fields
 
 
 def main(path):
@@ -82,25 +105,21 @@ def main(path):
             if endpoint not in catalog:
                 continue
             schema = catalog[endpoint]["api_schema"]["api_schemas"][0]["request_schema"]
-            fields = {}
-            for name, prop in schema["properties"].items():
-                keys = ("type", "enum", "minimum", "maximum", "minItems", "maxItems", "default", "maxLength")
-                fields[name] = {k: prop[k] for k in keys if k in prop}
-                if prop.get("items", {}).get("type"):
-                    fields[name]["items_type"] = prop["items"]["type"]
-                if "maxLength" in prop.get("items", {}):
-                    fields[name]["item_max_length"] = prop["items"]["maxLength"]
+            fields = fields_of(schema)
             for name, prop in DOCUMENTED_FIELDS.get(key, {}).get(mode, {}).items():
                 fields.setdefault(name, prop)
             endpoints[mode] = {"id": endpoint, "fields": fields, "required": schema.get("required", [])}
-        if key == "veo31-lite":
+        if key in FRAMES_LAST:
             endpoint = base + "/start-end-to-video"
             schema = catalog[endpoint]["api_schema"]["api_schemas"][0]["request_schema"]
-            endpoints["frames_last"] = {"id": endpoint,
-                                        "fields": {n: {**{k: p[k] for k in ("type", "enum", "minimum", "maximum", "minItems", "maxItems", "default") if k in p},
-                                                        **({"items_type": p["items"]["type"]} if p.get("items", {}).get("type") else {})}
-                                                   for n, p in schema["properties"].items()},
+            endpoints["frames_last"] = {"id": endpoint, "fields": fields_of(schema),
                                         "required": schema.get("required", [])}
+        for mode, part in EXTRA_ENDPOINTS.get(key, ()):
+            endpoint = base + "/" + part
+            if endpoint not in catalog:
+                continue
+            schema = catalog[endpoint]["api_schema"]["api_schemas"][0]["request_schema"]
+            endpoints[mode] = {"id": endpoint, "fields": fields_of(schema), "required": schema.get("required", [])}
         if not endpoints:
             raise ValueError(f"No endpoints for {label}")
         result[key] = {"label": label, "endpoints": endpoints, **({"spicy": True} if suffix == "-spicy" else {}),

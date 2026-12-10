@@ -622,6 +622,117 @@ def _video(label, endpoint, released, *, h3=False, turbo=False):
                 ref_tag="image {n}", video_style="h3" if h3 else "flux3max", turbo=turbo)
 
 
+# FLUX 3.1 Video on fal (Black Forest Labs GA 2026-12-09): text-to-video, image-to-video (one opening frame)
+# and reference-to-video (BFL's Omni Reference: 1-8 images, clips and audio in total). Schemas read 2026-12-10
+# from https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=blackforestlabs/flux-3.1/<endpoint>: 720p to
+# 4K (1080p and up are generated at 720p and finished by the video upscaler), 5-20 seconds or auto, safety
+# tolerance 0-4 default 2, and auto plus the eight aspect ratios. fal's endpoints serve the quality mode only;
+# the reference-to-video schema also takes video_urls and audio_urls arrays, which the panel does not offer yet.
+FLUX31_VIDEO_MAX_REFS = 8
+FLUX31_VIDEO_ASPECTS = ["21:9", "2:1", "16:9", "4:3", "1:1", "3:4", "9:16", "9:21"]
+FLUX31_VIDEO_RESOLUTIONS = ["720p", "1080p", "1440p", "2160p"]
+# List prices per second read off the three model pages 2026-12-10: text-to-video and image-to-video
+# $0.12/$0.22/$0.28/$0.41 at 720p/1080p/1440p/2160p, reference-to-video $0.13/$0.23/$0.30/$0.44 ("the price
+# depends only on the selected resolution and the video length"). The pricing API's base rate is the 720p rate,
+# promo-discounted during BFL's launch (50% off December 9-23, 2026), so the estimate scales the live rate by
+# these list-price ratios; a price change or the promo ending moves the quote with it.
+FLUX31_VIDEO_TIERS = {"720p": 1, "1080p": .22 / .12, "1440p": .28 / .12, "2160p": .41 / .12}
+FLUX31_VIDEO_R2V_TIERS = {"720p": 1, "1080p": .23 / .13, "1440p": .30 / .13, "2160p": .44 / .13}
+
+
+def _flux31_video_fields(**media) -> dict:
+    """One FLUX 3.1 Video endpoint's inputs as the page reads them."""
+    return dict(prompt=dict(type="string"),
+                aspect_ratio=dict(type="string", enum=["auto"] + FLUX31_VIDEO_ASPECTS, default="auto"),
+                resolution=dict(type="string", enum=FLUX31_VIDEO_RESOLUTIONS, default="720p"),
+                duration=dict(type="integer", minimum=5, maximum=20),
+                safety_tolerance=dict(type="integer", minimum=0, maximum=4, default=2),
+                **media)
+
+
+def _flux31_video():
+    root = "blackforestlabs/flux-3.1"
+    aspects = ["auto"] + FLUX31_VIDEO_ASPECTS
+    return dict(label="FLUX 3.1 Video by fal", provider=KEY_NAME, kind="video",
+                endpoint=root + "/text-to-video", released="2026-12-09", video_style="flux31",
+                modes=["frames", "refs"],
+                catalog_endpoints={"text": dict(id=root + "/text-to-video", required=["prompt"],
+                                                fields=_flux31_video_fields()),
+                                   "frames": dict(id=root + "/image-to-video", required=["prompt", "image_url"],
+                                                  fields=_flux31_video_fields(image_url=dict(type="string"))),
+                                   "refs": dict(id=root + "/reference-to-video", required=["prompt"],
+                                                fields=_flux31_video_fields(
+                                                    image_urls=dict(type="array", maxItems=FLUX31_VIDEO_MAX_REFS,
+                                                                    items_type="string")))},
+                slots={"frames": dict(kind="frames", field="image_url", max=1),
+                       "refs": dict(kind="list", field="image_urls", max=FLUX31_VIDEO_MAX_REFS)},
+                mode_max={"frames": 1, "refs": FLUX31_VIDEO_MAX_REFS},
+                frames_max=1, refs_max=FLUX31_VIDEO_MAX_REFS, refs_field="image_urls",
+                max_refs=FLUX31_VIDEO_MAX_REFS, refs_hint="",
+                aspects=aspects, aspects_frames=aspects, aspects_refs=aspects, default_aspect="auto",
+                resolutions=FLUX31_VIDEO_RESOLUTIONS, default_resolution="720p",
+                durations=list(range(5, 21)), min_duration=5, max_duration=20, default_duration=5,
+                formats=[], default_format=None, seed=False, negative=False, sequential=False,
+                count_per_request=1,
+                options=[dict(key="safety_tolerance", label="Safety tolerance (0 strictest, 4 least strict)",
+                              label_key="Safety tolerance (0 strictest, {n} least strict)", label_vars={"n": 4},
+                              type="number", default=2, minimum=0, maximum=4, step=1, send_default=True)],
+                needs_image=False, nsfw=False, remote_price=True, ref_tag="image {n}")
+
+
+def _flux31_video_mode(m: dict, p: dict) -> str:
+    modes = m.get("modes", ["frames"])
+    chosen = p.get("ref_mode")
+    return chosen if chosen in modes else ("refs" if "refs" in modes else modes[0])
+
+
+def _flux31_video_endpoint(m: dict, p: dict, n_refs: int) -> str:
+    """The endpoint a request bills on: text-to-video without media, image-to-video for a single opening frame,
+    reference-to-video for 1-8 Omni Reference images."""
+    if not n_refs:
+        return m["endpoint"]
+    return ("blackforestlabs/flux-3.1/image-to-video" if _flux31_video_mode(m, p) != "refs" and n_refs == 1
+            else "blackforestlabs/flux-3.1/reference-to-video")
+
+
+def _flux31_video_payload(m: dict, p: dict, refs: list[str]) -> tuple[str, dict]:
+    """FLUX 3.1 Video: text to video with no media, one opening image on image-to-video, or 1-8 reference
+    images on reference-to-video (BFL's Omni Reference)."""
+    mode = _flux31_video_mode(m, p)
+    if mode == "frames" and len(refs) > 1:
+        raise ProviderError(f"{m['label']} animates one start frame: use References mode for more images.")
+    if len(refs) > FLUX31_VIDEO_MAX_REFS:
+        raise ProviderError(f"{m['label']} accepts at most {FLUX31_VIDEO_MAX_REFS} reference images.")
+    resolution = p.get("resolution") or m["default_resolution"]
+    if resolution not in m["resolutions"]:
+        raise ProviderError(f"{m['label']} does not offer the {resolution} resolution.")
+    aspect = p.get("aspect") or m["default_aspect"]
+    if aspect not in m["aspects_" + mode]:
+        raise ProviderError(f"{m['label']} does not offer the {aspect} aspect ratio here.")
+    payload: dict = {"prompt": p["prompt"].strip(), "resolution": resolution, "duration": video_seconds(m, p)}
+    if aspect != "auto":
+        payload["aspect_ratio"] = aspect
+    for option in m["options"]:
+        value = (p.get("options") or {}).get(option["key"], option["default"])
+        if value is None:
+            value = option["default"]
+        if option["type"] == "number":
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                raise ProviderError(f"{option['label']} must be a number.") from None
+            if not option["minimum"] <= number <= option["maximum"] or number != int(number):
+                raise ProviderError(f"{option['label']} must be a whole number from {option['minimum']} to {option['maximum']}.")
+            value = int(number)
+        payload[option["key"]] = value
+    refs = [_data_uri(ref) for ref in refs]
+    if len(refs) == 1 and mode != "refs":
+        return "blackforestlabs/flux-3.1/image-to-video", {**payload, "image_url": refs[0]}
+    if refs:
+        return "blackforestlabs/flux-3.1/reference-to-video", {**payload, "image_urls": refs}
+    return m["endpoint"], payload
+
+
 # Schemas: https://fal.ai/models/lightricks/ltx-2.5/{operation}/api (2026-11-10).
 # Base release: https://github.com/Lightricks/LTX-2/releases/tag/v1.2.0, 2026-08-11.
 # These endpoints take only a source video, never a prompt or reference images.
@@ -735,6 +846,7 @@ MODELS = {
     "fal-h3-max": _video("H3 Max by fal", "minimax/h3-max/image-to-video", "2026-08-23", h3=True),
     "fal-h3-max-turbo": _video("H3 Max Turbo by fal", "minimax/h3-max-turbo/image-to-video", "2026-09-02", h3=True, turbo=True),
     "fal-flux3-max-video": _video("FLUX 3 Max by fal", "blackforestlabs/flux-3-max/text-to-video", "2026-10-16"),
+    "fal-flux31-video": _flux31_video(),
     # FLUX 3.1 Image Fast: fal's fast-mode endpoints of Black Forest Labs' 2026-12-03 release, so they carry the
     # base model's date. Published OpenAPI schemas read 2026-12-04: aspect_ratio and the 1K/2K/4K resolution
     # tiers, prompt expansion off by default, safety tolerance 0-4 default 2, and up to 10 reference images on
@@ -806,6 +918,8 @@ def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tup
         return _ideogram46_payload(m, p, refs, job_index)
     if m.get("video_style") == "ltx25":
         return _ltx_payload(m, p, refs)
+    if m.get("video_style") == "flux31":
+        return _flux31_video_payload(m, p, refs)
     if m.get("image_style") == "seedream55":
         return _seedream55_payload(m, p, refs)
     if m.get("image_style") == "seedream-us":
@@ -1153,14 +1267,21 @@ def estimate_cost(http, base: str, key: str, m: dict, p: dict, n_refs: int, coun
         endpoint = m["edit_endpoint"] if n_refs else m["endpoint"]
     elif m["video_style"] == "flux3max" and n_refs:
         endpoint = "blackforestlabs/flux-3-max/" + ("keyframes-to-video" if n_refs > 2 else "image-to-video")
+    elif m["video_style"] == "flux31":
+        endpoint = _flux31_video_endpoint(m, p, n_refs)
     else:
         endpoint = m["endpoint"]
     rate, billing_unit = live_unit_price(http, base, key, endpoint)
     if m["kind"] == "video":
         if billing_unit != "seconds":
             raise ProviderError("fal changed this model's billing unit; its price needs review.")
-        factor = ({"480P": 1, "768P": 1.6, "1080P": 3.2}[res] if m["video_style"] == "h3" else
-                  {"720p": 1, "1080p": 29 / 17}[res])
+        if m["video_style"] == "h3":
+            factor = {"480P": 1, "768P": 1.6, "1080P": 3.2}[res]
+        elif m["video_style"] == "flux31":
+            factor = (FLUX31_VIDEO_R2V_TIERS if endpoint.endswith("/reference-to-video")
+                      else FLUX31_VIDEO_TIERS)[res]
+        else:
+            factor = {"720p": 1, "1080p": 29 / 17}[res]
         seconds = video_seconds(m, p)
         unit = round(rate * factor * seconds, 6)
         note = f"Estimate: {count} × {seconds} s at fal's current base rate, adjusted for {res}."

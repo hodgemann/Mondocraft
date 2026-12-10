@@ -336,6 +336,10 @@ test('catalog mode picks the endpoint for the slots and mode', () => {
   assert.equal(C.catalogMode(m, {mode: 'refs', n: 1}), 'refs');
   assert.equal(C.catalogMode(m, {mode: 'edit', n: 0}), 'edit');
   assert.equal(C.catalogMode(vid(), {mode: 'frames', n: 0}), null);
+  const re = vid({catalog_endpoints: {text: {}, frames: {}, frames_last: {}, refs: {}, ref_edit: {}}});
+  assert.equal(C.catalogMode(re, {mode: 'ref_edit', n: 0}), 'text');
+  assert.equal(C.catalogMode(re, {mode: 'ref_edit', n: 1}), 'ref_edit');
+  assert.equal(C.catalogMode(re, {mode: 'ref_edit', n: 2}), 'ref_edit');   // never falls through to frames_last
 });
 
 test('parseApiInputs converts by type and reports bad JSON', () => {
@@ -422,7 +426,7 @@ test('panel: FLUX 3 Video shows the source video box only in Extend, with its sh
   const frames = C.panel(server, form(), [{data: 'd'}], '16:9');
   assert.equal(frames.apiInputsHTML, null);   // every input is already on the panel: no empty box
   assert.equal(frames.duration.label, 'Duration (5–20 s)');
-  assert.deepEqual(frames.modes, {frames: true, refs: false, edit: false, extend: true, motion: false, avatar: false});
+  assert.deepEqual(frames.modes, {frames: true, refs: false, ref_edit: false, edit: false, extend: true, motion: false, avatar: false});
   const extend = C.panel(server, form({rmode: 'extend', dur: '20'}), [], '16:9');
   assert.equal(extend.aspect, 'auto');
   assert.equal(extend.duration.label, 'Added length (5–15 s)');
@@ -452,7 +456,7 @@ test('panel: FLUX 3.1 Video takes one start frame, then images, a clip and audio
   const frames = C.panel(server, form({rmode: 'frames'}), [{data: 'd'}], '16:9');
   assert.equal(frames.apiInputsHTML, null);   // the start frame comes from slot 1: no extra box
   assert.equal(frames.duration.label, 'Duration (5–20 s)');
-  assert.deepEqual(frames.modes, {frames: true, refs: true, edit: false, extend: false, motion: false, avatar: false});
+  assert.deepEqual(frames.modes, {frames: true, refs: true, ref_edit: false, edit: false, extend: false, motion: false, avatar: false});
   assert.equal(C.slotLabel(m, 'frames', 0), 'First frame');
   assert.equal(C.maxRefs(m, 'frames'), 1);
   assert.ok(frames.optionShown.variant && frames.optionShown.safety_tolerance);   // quality/fast in Frames too
@@ -492,7 +496,7 @@ test('panel: video modes, hints and duration', () => {
   const v = C.panel(server, form(), [], null, {reset: true});
   assert.equal(v.mode, 'refs');
   assert.equal(v.modeHint, 'Refs.');
-  assert.deepEqual(v.modes, {frames: true, refs: true, edit: false, extend: false, motion: false, avatar: false});
+  assert.deepEqual(v.modes, {frames: true, refs: true, ref_edit: false, edit: false, extend: false, motion: false, avatar: false});
   assert.equal(v.showModes, true);
   assert.deepEqual(v.duration, {min: 3, max: 10, label: 'Duration (3–10 s)', value: 5});
   const draft = C.panel(server, form({dur: '12'}), [{data: 'x'}], null, {reset: true, draftMode: 'frames'});
@@ -504,6 +508,28 @@ test('panel: video modes, hints and duration', () => {
   assert.equal(single.mode, 'edit');
   assert.equal(single.showModes, false);
   assert.equal(single.showDuration, false);
+});
+
+test('panel: the ref_edit mode keeps its own controls, hint and videos box', () => {
+  const m = vid({modes: ['frames', 'refs', 'ref_edit'], mode_max: {frames: 2, refs: 3, ref_edit: 9}, aspects_ref_edit: ['auto', '16:9'],
+    slots: {frames: {kind: 'frames', field: 'image', max: 2}, refs: {kind: 'list', field: 'images', max: 3},
+      ref_edit: {kind: 'list', field: 'images', max: 9}},
+    catalog_endpoints: {text: {required: [], fields: {prompt: {}, duration: {}, resolution: {}}},
+      frames: {required: [], fields: {image: {}, prompt: {}, duration: {}, resolution: {}}},
+      refs: {required: [], fields: {images: {}, prompt: {}, duration: {}, resolution: {}}},
+      ref_edit: {required: ['images', 'videos'], fields: {images: {}, videos: {type: 'array', maxItems: 3},
+        prompt: {}, duration: {minimum: 3, maximum: 16}, resolution: {}}}}});
+  const v = C.panel({models: {a: m}}, form({rmode: 'ref_edit'}), [{data: 'x'}], null);
+  assert.equal(v.mode, 'ref_edit');
+  assert.equal(v.modeHint, 'Refs.');
+  assert.deepEqual(v.modes, {frames: true, refs: true, ref_edit: true, edit: false, extend: false, motion: false, avatar: false});
+  assert.equal(v.showDuration, true);
+  assert.equal(v.duration.min, 3);
+  assert.equal(v.duration.max, 16);
+  assert.match(v.apiInputsHTML, /data-api-input="videos"/);
+  assert.match(v.apiInputsHTML, /videos \*/);
+  assert.doesNotMatch(v.apiInputsHTML, /data-api-input="images"/);
+  assert.equal(C.maxRefs(m, 'ref_edit'), 9);
 });
 
 test('panel: a video opens at one generation and keeps edits on the same model', () => {

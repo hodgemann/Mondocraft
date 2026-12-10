@@ -480,8 +480,10 @@ _VIDEO_DEFAULT_RESOLUTIONS = {
 
 
 # Video modes besides text-to-video, in menu order. Edit, extend and motion work from a source video ("video" input);
-# avatar animates one image to an audio track. Edit and motion keep the source's length and shape.
-MODES = ("frames", "refs", "edit", "extend", "motion", "avatar")
+# avatar animates one image to an audio track. Edit and motion keep the source's length and shape. ref_edit (Vidu
+# Q4's video-reference-edit) generates a new video guided by the image slots plus video references; it keeps its
+# own duration and shape like references does.
+MODES = ("frames", "refs", "ref_edit", "edit", "extend", "motion", "avatar")
 FOLLOWS_SOURCE = ("edit", "extend", "motion")
 SOURCE_MODES = ("edit", "extend", "motion", "avatar")   # chosen even with no images in the slots
 _LIST_FIELDS = ("reference_images", "images", "reference_files")
@@ -535,7 +537,7 @@ def _catalog_video(key: str, spec: dict) -> dict:
     controls = []
     for name in ("generate_audio", "enable_web_search", "enable_prompt_expansion", "sound", "bgm",
                  "movement_amplitude", "style", "shot_type", "cfg_scale", "keep_original_sound",
-                 "captions", "caption_style", "board_style"):
+                 "captions", "caption_style", "board_style", "mode"):
         if name not in all_fields:
             continue
         prop = all_fields[name]
@@ -563,8 +565,16 @@ def _catalog_video(key: str, spec: dict) -> dict:
                 frames_max=frames_max, refs_max=refs_max, refs_field=ref_field, slots=slots,
                 mode_max={mode: slots[mode]["max"] for mode in modes},
                 max_refs=max([frames_max, refs_max] + [slots[mode]["max"] for mode in modes]),
-                aspects=aspects(text) if text else ["auto"], aspects_frames=["auto"] + [a for a in aspects(frames) if a != "auto"],
+                aspects=aspects(text) if text else ["auto"],
+                # The frames mode also feeds a frames_last endpoint, so its aspects are offered there too.
+                aspects_frames=["auto"] + [a for a in dict.fromkeys([*aspects(frames),
+                    *(aspects(endpoints["frames_last"]["fields"]) if "frames_last" in endpoints else [])])
+                    if a != "auto"],
                 aspects_refs=aspects(reference) if explicit_modes else ["auto"] + [a for a in aspects(reference) if a != "auto"],
+                # Any other endpoint mode (Vidu Q4's ref_edit) keeps its own aspect choices, Auto first.
+                **{f"aspects_{mode}": ["auto"] + [a for a in aspects(endpoints[mode]["fields"]) if a != "auto"]
+                   for mode in endpoints
+                   if mode not in ("text", "frames", "frames_last", "refs") and mode not in FOLLOWS_SOURCE + ("avatar",)},
                 **{"aspects_" + mode: ["auto"] for mode in FOLLOWS_SOURCE + ("avatar",)},
                 default_aspect=text.get("aspect_ratio", {}).get("default", aspects(text)[0]) if default_mode
                 else "16:9" if "16:9" in aspects(text) else aspects(text)[0],
@@ -1018,7 +1028,8 @@ def build_catalog_video_payload(m: dict, p: dict, refs: list[str], job_index: in
 REF_FIELDS = ("images", "image", "last_image", "keyframes", "reference_images", "mask_url", "videos", "audio",
               "audios", "presenter_image", "presenter_audio", "guest_image", "guest_audio", "background_music")
 MODE_NAMES = {"text": "text-to-video", "frames": "frames", "frames_last": "frames", "refs": "references",
-              "edit": "video edit", "extend": "video extend", "motion": "motion control", "avatar": "talking avatar"}
+              "ref_edit": "reference edit", "edit": "video edit", "extend": "video extend",
+              "motion": "motion control", "avatar": "talking avatar"}
 
 
 def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
@@ -1419,6 +1430,9 @@ RELEASED = {
     # https://docs.bfl.ml/api-reference/utility/generate-an-image-with-flux-3-1.md and the 3 December 2026
     # launch coverage); a provider variant carries the base model's date.
     "flux31": "2026-12-03",
+    # FLUX 3.1 Video: Black Forest Labs' general availability, 2026-12-09 (the release notes at
+    # https://docs.bfl.ml/release-notes.md); the four WaveSpeed endpoints are that release.
+    "flux31-video": "2026-12-09",
     "flux3-klein": "2026-10-15", "flux2-klein": "2026-01-15", "z-image-turbo": "2025-11-27",
     "seedance20": "2026-02-12", "seedance20-spicy": "2026-02-12", "seedance20-mini": "2026-06-15",
     "seedance25": "2026-07-31", "seedance25-spicy": "2026-07-31",

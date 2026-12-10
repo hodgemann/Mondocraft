@@ -239,6 +239,55 @@ class FalTests(unittest.TestCase):
         self.assertEqual([x["frame_index"] for x in body["keyframes"]], [0, 60, 120])
         self.assertNotIn("enable_safety_checker", body)  # this endpoint has no such parameter
 
+    def test_flux31_video_routes_the_three_endpoints(self):
+        model = fal.MODELS["fal-flux31-video"]
+        self.assertEqual(model["released"], "2026-12-09")   # BFL's general availability; the reseller carries it
+        self.assertFalse(model.get("default_visible"))      # opt-in: enabled under Options → Models
+        # No media: text-to-video, the aspect left to the model, safety tolerance at its default.
+        path, body = fal.build_payload(dict(model="fal-flux31-video", prompt="a fox", resolution="720p",
+                                            duration=5, options={}), [], 0, fal.MODELS)
+        self.assertEqual(path, "blackforestlabs/flux-3.1/text-to-video")
+        self.assertEqual(body, dict(prompt="a fox", resolution="720p", duration=5, safety_tolerance=2))
+        # One image in Frames mode: the opening frame on image-to-video, the aspect sent.
+        path, body = fal.build_payload(dict(model="fal-flux31-video", prompt="a fox", ref_mode="frames",
+                                            aspect="16:9", resolution="1080p", duration=8,
+                                            options={"safety_tolerance": 4}),
+                                       ["https://example.com/a.png"], 0, fal.MODELS)
+        self.assertEqual(path, "blackforestlabs/flux-3.1/image-to-video")
+        self.assertEqual(body["image_url"], "https://example.com/a.png")
+        self.assertEqual((body["aspect_ratio"], body["duration"], body["safety_tolerance"]), ("16:9", 8, 4))
+        # References mode: up to 8 Omni Reference images on reference-to-video.
+        refs = [f"https://example.com/{i}.png" for i in range(8)]
+        path, body = fal.build_payload(dict(model="fal-flux31-video", prompt="a fox", ref_mode="refs",
+                                            resolution="2160p", duration=5, options={}), refs, 0, fal.MODELS)
+        self.assertEqual(path, "blackforestlabs/flux-3.1/reference-to-video")
+        self.assertEqual(body["image_urls"], refs)
+        with self.assertRaisesRegex(ProviderError, "References mode"):
+            fal.build_payload(dict(model="fal-flux31-video", prompt="a fox", ref_mode="frames", options={}),
+                              refs[:2], 0, fal.MODELS)
+        with self.assertRaisesRegex(ProviderError, "at most 8"):
+            fal.build_payload(dict(model="fal-flux31-video", prompt="a fox", ref_mode="refs", options={}),
+                              refs + ["https://example.com/8.png"], 0, fal.MODELS)
+
+    def test_flux31_video_estimate_scales_the_live_rate_by_the_list_tiers(self):
+        def http(method, url, **kwargs):
+            self.assertIn("/models/pricing?endpoint_id=", url)
+            return 200, b'{"prices":[{"unit_price":0.06,"unit":"seconds","currency":"USD"}]}'
+        model = fal.MODELS["fal-flux31-video"]
+        # The pricing API's $0.06 is the promo-discounted 720p rate; the estimate scales it by the list tiers.
+        q = fal.estimate_cost(http, fal.BASE, "k", model,
+                              dict(model="fal-flux31-video", resolution="720p", aspect="auto",
+                                   duration=5, options={}), 0, 1)
+        self.assertAlmostEqual(q["unit_list_usd"], 0.30)
+        q = fal.estimate_cost(http, fal.BASE, "k", model,
+                              dict(model="fal-flux31-video", resolution="1080p", aspect="auto",
+                                   duration=5, options={}), 0, 1)
+        self.assertAlmostEqual(q["unit_list_usd"], round(.06 * .22 / .12 * 5, 6))
+        q = fal.estimate_cost(http, fal.BASE, "k", model,
+                              dict(model="fal-flux31-video", resolution="1080p", aspect="auto",
+                                   duration=5, options={}, ref_mode="refs"), 2, 1)
+        self.assertAlmostEqual(q["unit_list_usd"], round(.06 * .23 / .13 * 5, 6))
+
     def test_h3_image_tiers_share_inputs(self):
         for key, root in (("fal-h3-image", "minimax/h3-image"), ("fal-h3-image-highspeed", "minimax/h3-image/highspeed")):
             p = dict(model=key, prompt="a fox", aspect="21:9", resolution="4k", format="png",
