@@ -33,6 +33,19 @@ RUNTIME_DATA = ('index.html', 'ui_core.js', 'tooltips.js', 'themes.js', 'themes.
 PRIVATE_NAMES = {'config.json', 'history.jsonl', 'prompts.json', 'remix_rejections.json',
                  'prompt_rejections.json', 'model_updates.json', 'refurls.json',
                  'AGENTS.md', 'CLAUDE.md', 'TODO.md', 'UI_STYLE_BIBLE.md', 'mondo_check.md'}
+# ISCC 6.4.3 over the \\wsl.localhost build path logs Compressing lines for these
+# zero-byte files and then leaves them out of the payload — proven 2026-12-10 by
+# diffing build logs 1.124.10-1.143.0 against `innoextract --list`. All four are
+# inert: two Cython declaration stubs and two empty test-package markers that
+# Python 3 namespace packages cover. Removing them before the manifest is written
+# keeps payload-manifest.json identical to the installer payload;
+# tools/check_installer_payload.py verifies that after every build.
+DROPPED_ZERO_BYTE_FILES = (
+    'runtime/spacy/pipeline/_parser_internals/__init__.pxd',
+    'runtime/thinc/extra/__init__.pxd',
+    'runtime/spacy/tests/lang/af/__init__.py',
+    'runtime/spacy/tests/lang/th/__init__.py',
+)
 
 
 def run(*command):
@@ -123,6 +136,17 @@ def third_party():
         'FFmpeg source: https://github.com/FFmpeg/FFmpeg/tree/n7.0\n', encoding='utf-8')
 
 
+def remove_iscc_dropped_files(folder):
+    """Delete the known ISCC-dropped zero-byte files so the manifest matches the payload."""
+    removed = []
+    for relative in DROPPED_ZERO_BYTE_FILES:
+        target = Path(folder) / relative
+        if target.is_file():
+            target.unlink()
+            removed.append(relative)
+    return removed
+
+
 def audit_payload(folder):
     """Inspect only built runtime files; never open private source catalogs."""
     folder = Path(folder)
@@ -190,6 +214,9 @@ def main():
     run(sys.executable, '-m', 'PyInstaller', '--clean', '--noconfirm',
         '--workpath', BUILD / 'pyinstaller', '--distpath', BUILD / 'dist', PACKAGE / 'Mondocraft.spec')
     payload = BUILD / 'dist/Mondocraft'
+    removed = remove_iscc_dropped_files(payload)
+    if removed:
+        print('Removed zero-byte files ISCC 6.4.3 drops from the payload: ' + ', '.join(removed), flush=True)
     manifest = audit_payload(payload)
     run(payload / 'Mondocraft.exe', '--self-check')
     run(args.iscc, '/DAppVersion=' + version, '/DBuildRoot=' + str(ROOT), PACKAGE / 'Mondocraft.iss')

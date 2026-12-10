@@ -14,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('build_windows', ROOT / 'tools/build_windows.py')
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)
+spec = importlib.util.spec_from_file_location('check_installer_payload', ROOT / 'tools/check_installer_payload.py')
+checker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(checker)
 
 
 class LauncherTests(unittest.TestCase):
@@ -137,6 +140,48 @@ class PackageTests(unittest.TestCase):
             (folder / 'runtime/locales/GLOSSARY.md').write_text('# glossary')
             with self.assertRaisesRegex(ValueError, 'GLOSSARY.md'):
                 builder.audit_payload(folder)
+
+    def test_iscc_dropped_zero_byte_files_are_removed_before_the_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            self.payload(folder)
+            for relative in builder.DROPPED_ZERO_BYTE_FILES:
+                target = folder / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text('')
+            sibling = folder / 'runtime/spacy/lang/af/__init__.py'
+            sibling.parent.mkdir(parents=True, exist_ok=True)
+            sibling.write_text('real module')
+            removed = builder.remove_iscc_dropped_files(folder)
+            self.assertEqual(sorted(removed), sorted(builder.DROPPED_ZERO_BYTE_FILES))
+            for relative in builder.DROPPED_ZERO_BYTE_FILES:
+                self.assertFalse((folder / relative).exists())
+            self.assertTrue(sibling.is_file())
+            self.assertEqual(builder.remove_iscc_dropped_files(folder), [])
+            manifest = builder.audit_payload(folder)
+            self.assertNotIn('runtime/thinc/extra/__init__.pxd', manifest)
+            self.assertNotIn('runtime/spacy/tests/lang/af/__init__.py', manifest)
+
+    def test_payload_check_accepts_an_exact_match(self):
+        manifest = {'Mondocraft.exe': 'x', 'runtime/VERSION': 'y'}
+        listing = ('Listing "Mondocraft" - setup data version 6.4.3 (unicode)\n'
+                   ' - "app/Mondocraft.exe" (1.0 MiB)\n'
+                   ' - "app/runtime/VERSION" (1.0 B)\n'
+                   ' - "app/payload-manifest.json" (1.0 B)\n'
+                   ' - "tmp/legacy-runtime.txt" [temp] (1.0 B)\n'
+                   'Done.\n')
+        self.assertEqual(checker.compare(manifest, checker.payload_paths(listing)), ([], []))
+
+    def test_payload_check_flags_missing_and_unexpected_files(self):
+        manifest = {'Mondocraft.exe': 'x', 'runtime/VERSION': 'y',
+                    'runtime/spacy/tests/lang/af/__init__.py': 'z'}
+        listing = (' - "app/Mondocraft.exe" (1.0 MiB)\n'
+                   ' - "app/payload-manifest.json" (1.0 B)\n'
+                   ' - "tmp/legacy-runtime.txt" [temp] (1.0 B)\n'
+                   ' - "app/unexpected.pyd" (1.0 B)\n')
+        missing, extra = checker.compare(manifest, checker.payload_paths(listing))
+        self.assertEqual(missing, ['runtime/VERSION', 'runtime/spacy/tests/lang/af/__init__.py'])
+        self.assertEqual(extra, ['unexpected.pyd'])
 
     def test_spec_collects_only_language_json(self):
         spec = (Path(builder.__file__).resolve().parents[1] / 'packaging/windows/Mondocraft.spec').read_text()
