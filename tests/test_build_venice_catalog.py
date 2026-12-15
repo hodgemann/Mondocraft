@@ -69,5 +69,35 @@ class BuildVeniceCatalogTests(unittest.TestCase):
             self.build([m for m in MODELS if m["id"] != "solo-edit"])
 
 
+VIDEO_CONSTRAINTS = {"model_type": "text-to-video", "aspect_ratios": ["16:9", "9:16"], "resolutions": ["720p", "1080p"],
+                     "durations": ["5s", "10s"], "audio": True, "audio_configurable": True, "audio_input": False,
+                     "prompt_character_limit": 2500}
+VIDEOS = [model("clip-text-to-video-basic", "video", "Clip", VIDEO_CONSTRAINTS, None),
+          model("clip-image-to-video-basic", "video", "Clip", dict(VIDEO_CONSTRAINTS, aspect_ratios=[]), None),
+          model("clip-reference-to-video-basic", "video", "Clip R2V", VIDEO_CONSTRAINTS, None)]
+for _video in VIDEOS:
+    del _video["model_spec"]["pricing"]
+
+
+class BuildVeniceVideoCatalogTests(unittest.TestCase):
+    def build(self, models=VIDEOS):
+        with patch.object(build, "VIDEO_FAMILIES", (("clip", "-basic"),)):
+            return build.video_catalog(models)
+
+    def test_text_and_image_to_video_models_form_one_family(self):
+        family = self.build()["venice-clip"]
+        self.assertEqual((family["label"], list(family)), ("Clip", ["label", "text", "frames"]))
+        self.assertEqual(family["text"], {
+            "id": "clip-text-to-video-basic", "created": "2025-12-07", "privacy": "anonymized",
+            "constraints": {"aspect_ratios": ["16:9", "9:16"], "resolutions": ["720p", "1080p"],
+                            "durations": ["5s", "10s"], "audio_configurable": True}})
+        self.assertEqual(family["frames"]["id"], "clip-image-to-video-basic")
+        self.assertEqual(family["frames"]["constraints"]["aspect_ratios"], [])
+
+    def test_a_missing_task_stops_the_build(self):
+        with self.assertRaisesRegex(ValueError, "video model clip-image-to-video-basic"):
+            self.build([m for m in VIDEOS if "image-to-video" not in m["id"]])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -24,9 +24,18 @@ EDIT_ONLY_MODELS = ("qwen-edit-uncensored", "firered-image-edit")
 # the second set reads negative_prompt (Venice, 2026-12-15); elsewhere both are accepted and ignored.
 IGNORES_SEED = {"gpt-image-2", "nano-banana-pro", "seedream-v5-5", "seedream-v5-pro", "grok-imagine-image-2-0"}
 NEGATIVE_PROMPT = {"lustify-v8", "qwen-image-3-pro"}
+# Video families offered, as the shared start of their Venice model IDs and the ending some families add: each family
+# is one picker entry made of its text-to-video and image-to-video models (kling-v4-text-to-video and
+# kling-v4-image-to-video; seedance-2-5-text-to-video-basic and seedance-2-5-image-to-video-basic).
+VIDEO_FAMILIES = (("kling-v4", ""), ("seedance-2-5", "-basic"), ("wan-3-0", ""), ("flux-3-1", ""),
+                  ("minimax-h3-max", ""), ("grok-imagine-1-5", "-private"), ("grok-imagine-1-5-lite", ""),
+                  ("veo3.1-fast", ""), ("longcat-distilled", ""), ("happywan", ""), ("gemini-omni-flash-1-1", ""),
+                  ("pixverse-c1", ""))
+VIDEO_TASKS = (("text", "text-to-video"), ("frames", "image-to-video"))
 # The constraints the adapter reads; the rest of each entry (prompt limits, step counts) is left out.
 IMAGE_CONSTRAINTS = ("aspectRatios", "defaultAspectRatio", "resolutions", "defaultResolution", "qualities",
                      "defaultQuality", "widthHeightDivisor", "maxInputImages", "combineImages")
+VIDEO_CONSTRAINTS = ("aspect_ratios", "resolutions", "durations", "audio_configurable")
 
 
 def usd(value):
@@ -36,15 +45,17 @@ def usd(value):
     return {k: usd(v) for k, v in value.items()} if isinstance(value, dict) else value
 
 
-def entry(model):
-    """The parts of one /models entry the adapter uses: ID, release date, privacy, constraints and prices."""
+def entry(model, constraints=IMAGE_CONSTRAINTS):
+    """The parts of one /models entry the adapter uses: ID, release date, privacy, constraints and, for images,
+    prices (Venice quotes each video separately)."""
     spec = model["model_spec"]
-    pricing = {k: usd(v) for k, v in (spec.get("pricing") or {}).items() if k != "upscale"}
-    return {"id": model["id"],
-            "created": datetime.fromtimestamp(model["created"], timezone.utc).date().isoformat(),
-            "privacy": spec.get("privacy"),
-            "constraints": {k: v for k, v in spec["constraints"].items() if k in IMAGE_CONSTRAINTS},
-            "pricing": pricing}
+    out = {"id": model["id"],
+           "created": datetime.fromtimestamp(model["created"], timezone.utc).date().isoformat(),
+           "privacy": spec.get("privacy"),
+           "constraints": {k: v for k, v in spec["constraints"].items() if k in constraints}}
+    if "pricing" in spec:
+        out["pricing"] = {k: usd(v) for k, v in spec["pricing"].items() if k != "upscale"}
+    return out
 
 
 def image_catalog(models):
@@ -70,11 +81,26 @@ def image_catalog(models):
     return out
 
 
+def video_catalog(models):
+    """{Mondocraft key: {label, text, frames}} for the chosen video families; a missing model stops the build."""
+    videos = {m["id"]: m for m in models if m["type"] == "video"}
+    out = {}
+    for family, ending in VIDEO_FAMILIES:
+        entries = {}
+        for mode, task in VIDEO_TASKS:
+            model_id = f"{family}-{task}{ending}"
+            if model_id not in videos:
+                raise ValueError(f"Venice no longer lists the video model {model_id}")
+            entries[mode] = entry(videos[model_id], VIDEO_CONSTRAINTS)
+        out["venice-" + family] = {"label": videos[entries["text"]["id"]]["model_spec"]["name"], **entries}
+    return out
+
+
 def main(path):
     models = json.loads(Path(path).read_text())["data"]
-    result = {"image": image_catalog(models)}
+    result = {"image": image_catalog(models), "video": video_catalog(models)}
     DEST.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
-    print(f"Wrote {len(result['image'])} image models to {DEST}")
+    print(f"Wrote {len(result['image'])} image models and {len(result['video'])} video families to {DEST}")
 
 
 if __name__ == "__main__":
