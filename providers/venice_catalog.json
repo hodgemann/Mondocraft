@@ -1,0 +1,1053 @@
+{
+  "image": {
+    "venice-nano-banana-3": {
+      "label": "Nano Banana 3",
+      "generate": {
+        "id": "nano-banana-3",
+        "created": "2026-12-08",
+        "privacy": "anonymized",
+        "constraints": {
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ],
+          "aspectRatios": [
+            "1:1",
+            "5:4",
+            "4:3",
+            "3:2",
+            "16:9",
+            "21:9",
+            "4:1",
+            "8:1",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "1:4",
+            "1:8"
+          ],
+          "defaultAspectRatio": "1:1",
+          "widthHeightDivisor": 1
+        },
+        "pricing": {
+          "resolutions": {
+            "1K": 0.13,
+            "2K": 0.14,
+            "4K": 0.26
+          }
+        },
+        "seed": true,
+        "negative": false
+      },
+      "edit": {
+        "id": "nano-banana-3-edit",
+        "created": "2026-12-08",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspectRatios": [
+            "auto",
+            "1:1",
+            "5:4",
+            "4:3",
+            "3:2",
+            "16:9",
+            "21:9",
+            "4:1",
+            "8:1",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "1:4",
+            "1:8"
+          ],
+          "combineImages": true,
+          "maxInputImages": 14,
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ]
+        },
+        "pricing": {
+          "inpaint": 0.13,
+          "resolutions": {
+            "1K": 0.13,
+            "2K": 0.15,
+            "4K": 0.28
+          },
+          "inputImages": {
+            "included": 1,
+            "additional": 0.0023000000000000004
+          }
+        }
+      }
+    },
+    "venice-nano-banana-pro": {
+      "label": "Nano Banana Pro",
+      "generate": {
+        "id": "nano-banana-pro",
+        "created": "2025-11-20",
+        "privacy": "anonymized",
+        "constraints": {
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ],
+          "aspectRatios": [
+            "1:1",
+            "5:4",
+            "4:3",
+            "3:2",
+            "16:9",
+            "21:9",
+            "4:1",
+            "8:1",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "1:4",
+            "1:8"
+          ],
+          "defaultAspectRatio": "1:1",
+          "widthHeightDivisor": 1
+        },
+        "pricing": {
+          "resolutions": {
+            "1K": 0.18,
+            "2K": 0.23,
+            "4K": 0.35
+          }
+        },
+        "seed": false,
+        "negative": false
+      },
+      "edit": {
+        "id": "nano-banana-pro-edit",
+        "created": "2025-12-13",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspectRatios": [
+            "auto",
+            "1:1",
+            "5:4",
+            "4:3",
+            "3:2",
+            "16:9",
+            "21:9",
+            "4:1",
+            "8:1",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "1:4",
+            "1:8"
+          ],
+          "combineImages": true,
+          "maxInputImages": 14,
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ]
+        },
+        "pricing": {
+          "inpaint": 0.18,
+          "resolutions": {
+            "1K": 0.18,
+            "2K": 0.23,
+            "4K": 0.35
+          }
+        }
+      }
+    },
+    "venice-gpt-image-2": {
+      "label": "GPT Image 2",
+      "generate": {
+        "id": "gpt-image-2",
+        "created": "2026-04-21",
+        "privacy": "anonymized",
+        "constraints": {
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ],
+          "defaultQuality": "high",
+          "qualities": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "aspectRatios": [
+            "1:1",
+            "5:4",
+            "4:3",
+            "3:2",
+            "16:9",
+            "21:9",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "9:21"
+          ],
+          "defaultAspectRatio": "1:1",
+          "widthHeightDivisor": 1
+        },
+        "pricing": {
+          "resolutions": {
+            "1K": 0.27,
+            "2K": 0.51,
+            "4K": 0.84
+          },
+          "quality": {
+            "1K": {
+              "high": 0.26,
+              "low": 0.02,
+              "medium": 0.07
+            },
+            "2K": {
+              "high": 0.5,
+              "low": 0.03,
+              "medium": 0.13
+            },
+            "4K": {
+              "high": 0.83,
+              "low": 0.05,
+              "medium": 0.21
+            }
+          }
+        },
+        "seed": false,
+        "negative": false
+      },
+      "edit": {
+        "id": "gpt-image-2-edit",
+        "created": "2026-04-21",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspectRatios": [
+            "1:1",
+            "5:4",
+            "4:3",
+            "3:2",
+            "16:9",
+            "21:9",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "9:21"
+          ],
+          "combineImages": true,
+          "maxInputImages": 16,
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ],
+          "defaultQuality": "high",
+          "qualities": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "pricing": {
+          "inpaint": 0.34,
+          "resolutions": {
+            "1K": 0.34,
+            "2K": 0.52,
+            "4K": 0.84
+          },
+          "inputImages": {
+            "included": 1,
+            "additional": 0.009200000000000002
+          },
+          "quality": {
+            "1K": {
+              "high": 0.34,
+              "low": 0.03,
+              "medium": 0.08
+            },
+            "2K": {
+              "high": 0.52,
+              "low": 0.03,
+              "medium": 0.14
+            },
+            "4K": {
+              "high": 0.84,
+              "low": 0.04,
+              "medium": 0.22
+            }
+          }
+        }
+      }
+    },
+    "venice-flux-3-1-image": {
+      "label": "Flux 3.1",
+      "generate": {
+        "id": "flux-3-1-image",
+        "created": "2026-12-04",
+        "privacy": "anonymized",
+        "constraints": {
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ],
+          "aspectRatios": [
+            "1:1",
+            "21:9",
+            "2:1",
+            "16:9",
+            "3:2",
+            "7:5",
+            "4:3",
+            "5:4",
+            "4:5",
+            "3:4",
+            "5:7",
+            "2:3",
+            "9:16",
+            "1:2"
+          ],
+          "defaultAspectRatio": "1:1",
+          "widthHeightDivisor": 1
+        },
+        "pricing": {
+          "resolutions": {
+            "1K": 0.04,
+            "2K": 0.07,
+            "4K": 0.33
+          }
+        },
+        "seed": true,
+        "negative": false
+      },
+      "edit": {
+        "id": "flux-3-1-image-edit",
+        "created": "2026-12-04",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspectRatios": [
+            "auto",
+            "1:1",
+            "21:9",
+            "2:1",
+            "16:9",
+            "3:2",
+            "7:5",
+            "4:3",
+            "5:4",
+            "4:5",
+            "3:4",
+            "5:7",
+            "2:3",
+            "9:16",
+            "1:2"
+          ],
+          "combineImages": true,
+          "maxInputImages": 10,
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ]
+        },
+        "pricing": {
+          "inpaint": 0.04,
+          "resolutions": {
+            "1K": 0.04,
+            "2K": 0.07,
+            "4K": 0.33
+          }
+        }
+      }
+    },
+    "venice-flux-3-1-image-fast": {
+      "label": "Flux 3.1 Fast",
+      "generate": {
+        "id": "flux-3-1-image-fast",
+        "created": "2026-12-04",
+        "privacy": "anonymized",
+        "constraints": {
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ],
+          "aspectRatios": [
+            "1:1",
+            "21:9",
+            "2:1",
+            "16:9",
+            "3:2",
+            "7:5",
+            "4:3",
+            "5:4",
+            "4:5",
+            "3:4",
+            "5:7",
+            "2:3",
+            "9:16",
+            "1:2"
+          ],
+          "defaultAspectRatio": "1:1",
+          "widthHeightDivisor": 1
+        },
+        "pricing": {
+          "resolutions": {
+            "1K": 0.02,
+            "2K": 0.05,
+            "4K": 0.13
+          }
+        },
+        "seed": true,
+        "negative": false
+      },
+      "edit": {
+        "id": "flux-3-1-image-fast-edit",
+        "created": "2026-12-04",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspectRatios": [
+            "auto",
+            "1:1",
+            "21:9",
+            "2:1",
+            "16:9",
+            "3:2",
+            "7:5",
+            "4:3",
+            "5:4",
+            "4:5",
+            "3:4",
+            "5:7",
+            "2:3",
+            "9:16",
+            "1:2"
+          ],
+          "combineImages": true,
+          "maxInputImages": 10,
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ]
+        },
+        "pricing": {
+          "inpaint": 0.02,
+          "resolutions": {
+            "1K": 0.02,
+            "2K": 0.05,
+            "4K": 0.13
+          }
+        }
+      }
+    },
+    "venice-seedream-v5-5": {
+      "label": "Seedream V5.5",
+      "generate": {
+        "id": "seedream-v5-5",
+        "created": "2026-11-10",
+        "privacy": "anonymized",
+        "constraints": {
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "1.5K",
+            "2K",
+            "4K"
+          ],
+          "aspectRatios": [
+            "1:1",
+            "3:2",
+            "16:9",
+            "21:9",
+            "9:16",
+            "2:3",
+            "3:4",
+            "4:3"
+          ],
+          "defaultAspectRatio": "1:1",
+          "widthHeightDivisor": 1
+        },
+        "pricing": {
+          "resolutions": {
+            "1K": 0.03,
+            "1.5K": 0.04,
+            "2K": 0.06,
+            "4K": 0.12
+          }
+        },
+        "seed": false,
+        "negative": false
+      },
+      "edit": {
+        "id": "seedream-v5-5-edit",
+        "created": "2026-11-10",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspectRatios": [
+            "auto",
+            "1:1",
+            "3:2",
+            "16:9",
+            "21:9",
+            "9:16",
+            "2:3",
+            "3:4",
+            "4:3"
+          ],
+          "combineImages": true,
+          "maxInputImages": 10,
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "1.5K",
+            "2K",
+            "4K"
+          ]
+        },
+        "pricing": {
+          "inpaint": 0.03,
+          "resolutions": {
+            "1K": 0.03,
+            "1.5K": 0.04,
+            "2K": 0.06,
+            "4K": 0.12
+          },
+          "inputImages": {
+            "included": 0,
+            "additional": 0.011999100000000002
+          }
+        }
+      }
+    },
+    "venice-seedream-v5-pro": {
+      "label": "Seedream V5 Pro",
+      "generate": {
+        "id": "seedream-v5-pro",
+        "created": "2026-07-08",
+        "privacy": "anonymized",
+        "constraints": {
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K"
+          ],
+          "aspectRatios": [
+            "1:1",
+            "5:4",
+            "4:3",
+            "3:2",
+            "16:9",
+            "21:9",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "9:21"
+          ],
+          "defaultAspectRatio": "1:1",
+          "widthHeightDivisor": 1
+        },
+        "pricing": {
+          "resolutions": {
+            "1K": 0.06,
+            "2K": 0.11
+          }
+        },
+        "seed": false,
+        "negative": false
+      },
+      "edit": {
+        "id": "seedream-v5-pro-edit",
+        "created": "2026-07-08",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspectRatios": [
+            "auto",
+            "1:1",
+            "5:4",
+            "4:3",
+            "3:2",
+            "16:9",
+            "21:9",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "9:21"
+          ],
+          "combineImages": true,
+          "maxInputImages": 10,
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K"
+          ]
+        },
+        "pricing": {
+          "inpaint": 0.06,
+          "resolutions": {
+            "1K": 0.06,
+            "2K": 0.11
+          },
+          "inputImages": {
+            "included": 1,
+            "additional": 0.0034500000000000004
+          }
+        }
+      }
+    },
+    "venice-qwen-image-3-pro": {
+      "label": "Qwen Image 3 Pro",
+      "generate": {
+        "id": "qwen-image-3-pro",
+        "created": "2026-07-16",
+        "privacy": "anonymized",
+        "constraints": {
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K"
+          ],
+          "aspectRatios": [
+            "1:1",
+            "3:2",
+            "16:9",
+            "21:9",
+            "9:16",
+            "2:3",
+            "3:4",
+            "4:5"
+          ],
+          "defaultAspectRatio": "1:1",
+          "widthHeightDivisor": 1
+        },
+        "pricing": {
+          "resolutions": {
+            "1K": 0.05,
+            "2K": 0.09
+          }
+        },
+        "seed": true,
+        "negative": true
+      },
+      "edit": {
+        "id": "qwen-image-3-pro-edit",
+        "created": "2026-07-16",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspectRatios": [
+            "auto",
+            "1:1",
+            "3:2",
+            "16:9",
+            "21:9",
+            "9:16",
+            "2:3",
+            "3:4",
+            "4:5"
+          ],
+          "combineImages": true,
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K"
+          ]
+        },
+        "pricing": {
+          "inpaint": 0.05,
+          "resolutions": {
+            "1K": 0.05,
+            "2K": 0.09
+          },
+          "inputImages": {
+            "included": 0,
+            "additional": 0.0034500000000000004
+          }
+        }
+      }
+    },
+    "venice-ideogram-v4-6": {
+      "label": "Ideogram V4.6",
+      "generate": {
+        "id": "ideogram-v4-6",
+        "created": "2026-11-20",
+        "privacy": "anonymized",
+        "constraints": {
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ],
+          "defaultQuality": "high",
+          "qualities": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "aspectRatios": [
+            "1:1",
+            "3:2",
+            "16:9",
+            "9:16",
+            "2:3",
+            "3:4",
+            "4:5"
+          ],
+          "defaultAspectRatio": "1:1",
+          "widthHeightDivisor": 1
+        },
+        "pricing": {
+          "resolutions": {
+            "1K": 0.13,
+            "2K": 0.13,
+            "4K": 0.25
+          },
+          "quality": {
+            "1K": {
+              "high": 0.13,
+              "low": 0.04,
+              "medium": 0.08
+            },
+            "2K": {
+              "high": 0.13,
+              "low": 0.04,
+              "medium": 0.08
+            },
+            "4K": {
+              "high": 0.25,
+              "low": 0.08,
+              "medium": 0.15
+            }
+          }
+        },
+        "seed": true,
+        "negative": false
+      },
+      "edit": {
+        "id": "ideogram-v4-6-edit",
+        "created": "2026-11-20",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspectRatios": [
+            "auto",
+            "1:1",
+            "3:2",
+            "16:9",
+            "9:16",
+            "2:3",
+            "3:4",
+            "4:5"
+          ],
+          "combineImages": true,
+          "maxInputImages": 5,
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K",
+            "4K"
+          ],
+          "defaultQuality": "high",
+          "qualities": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        "pricing": {
+          "inpaint": 0.28,
+          "resolutions": {
+            "1K": 0.28,
+            "2K": 0.28,
+            "4K": 0.75
+          },
+          "quality": {
+            "1K": {
+              "high": 0.28,
+              "low": 0.04,
+              "medium": 0.08
+            },
+            "2K": {
+              "high": 0.28,
+              "low": 0.04,
+              "medium": 0.08
+            },
+            "4K": {
+              "high": 0.75,
+              "low": 0.08,
+              "medium": 0.25
+            }
+          }
+        }
+      }
+    },
+    "venice-grok-imagine-image-2-0": {
+      "label": "Grok Imagine 2.0",
+      "generate": {
+        "id": "grok-imagine-image-2-0",
+        "created": "2026-08-11",
+        "privacy": "private",
+        "constraints": {
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K"
+          ],
+          "defaultQuality": "medium",
+          "qualities": [
+            "low",
+            "medium"
+          ],
+          "aspectRatios": [
+            "1:1",
+            "4:3",
+            "3:2",
+            "16:9",
+            "2:1",
+            "19.5:9",
+            "20:9",
+            "21:9",
+            "5:2",
+            "3:4",
+            "2:3",
+            "9:16",
+            "1:2",
+            "9:19.5",
+            "9:20"
+          ],
+          "defaultAspectRatio": "1:1",
+          "widthHeightDivisor": 1
+        },
+        "pricing": {
+          "resolutions": {
+            "1K": 0.07,
+            "2K": 0.1
+          },
+          "quality": {
+            "1K": {
+              "low": 0.05,
+              "medium": 0.07
+            },
+            "2K": {
+              "low": 0.07,
+              "medium": 0.1
+            }
+          }
+        },
+        "seed": false,
+        "negative": false
+      },
+      "edit": {
+        "id": "grok-imagine-image-2-0-edit",
+        "created": "2026-08-11",
+        "privacy": "private",
+        "constraints": {
+          "aspectRatios": [
+            "auto",
+            "1:1",
+            "4:3",
+            "3:2",
+            "16:9",
+            "2:1",
+            "19.5:9",
+            "20:9",
+            "21:9",
+            "5:2",
+            "3:4",
+            "2:3",
+            "9:16",
+            "1:2",
+            "9:19.5",
+            "9:20"
+          ],
+          "combineImages": true,
+          "maxInputImages": 5,
+          "defaultResolution": "1K",
+          "resolutions": [
+            "1K",
+            "2K"
+          ],
+          "defaultQuality": "medium",
+          "qualities": [
+            "low",
+            "medium"
+          ]
+        },
+        "pricing": {
+          "inpaint": 0.07,
+          "resolutions": {
+            "1K": 0.07,
+            "2K": 0.1
+          },
+          "inputImages": {
+            "included": 0,
+            "additional": 0.011500000000000002
+          },
+          "quality": {
+            "1K": {
+              "low": 0.05,
+              "medium": 0.07
+            },
+            "2K": {
+              "low": 0.07,
+              "medium": 0.1
+            }
+          }
+        }
+      }
+    },
+    "venice-z-image-turbo": {
+      "label": "Z-Image Turbo",
+      "generate": {
+        "id": "z-image-turbo",
+        "created": "2025-12-03",
+        "privacy": "private",
+        "constraints": {
+          "widthHeightDivisor": 8
+        },
+        "pricing": {
+          "generation": 0.01
+        },
+        "seed": true,
+        "negative": false
+      }
+    },
+    "venice-chroma": {
+      "label": "Chroma",
+      "generate": {
+        "id": "chroma",
+        "created": "2026-01-30",
+        "privacy": "private",
+        "constraints": {
+          "widthHeightDivisor": 8
+        },
+        "pricing": {
+          "generation": 0.01
+        },
+        "seed": true,
+        "negative": false
+      }
+    },
+    "venice-lustify-v8": {
+      "label": "Lustify v8",
+      "generate": {
+        "id": "lustify-v8",
+        "created": "2026-03-30",
+        "privacy": "private",
+        "constraints": {
+          "widthHeightDivisor": 8
+        },
+        "pricing": {
+          "generation": 0.01
+        },
+        "seed": true,
+        "negative": true
+      }
+    },
+    "venice-hunyuan-image-v3": {
+      "label": "Hunyuan Image 3.0",
+      "generate": {
+        "id": "hunyuan-image-v3",
+        "created": "2026-03-01",
+        "privacy": "private",
+        "constraints": {
+          "aspectRatios": [
+            "1:1",
+            "3:2",
+            "16:9",
+            "21:9",
+            "9:16",
+            "2:3",
+            "3:4",
+            "4:5"
+          ],
+          "defaultAspectRatio": "1:1",
+          "widthHeightDivisor": 1
+        },
+        "pricing": {
+          "generation": 0.09
+        },
+        "seed": true,
+        "negative": false
+      }
+    },
+    "venice-qwen-edit-uncensored": {
+      "label": "Qwen Edit Uncensored",
+      "edit": {
+        "id": "qwen-edit-uncensored",
+        "created": "2026-06-04",
+        "privacy": "private",
+        "constraints": {
+          "aspectRatios": [
+            "auto",
+            "1:1",
+            "5:4",
+            "4:3",
+            "3:2",
+            "16:9",
+            "21:9",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "9:21"
+          ],
+          "combineImages": true
+        },
+        "pricing": {
+          "inpaint": 0.04
+        }
+      }
+    },
+    "venice-firered-image-edit": {
+      "label": "FireRed",
+      "edit": {
+        "id": "firered-image-edit",
+        "created": "2026-03-25",
+        "privacy": "private",
+        "constraints": {
+          "aspectRatios": [
+            "auto",
+            "1:1",
+            "5:4",
+            "4:3",
+            "3:2",
+            "16:9",
+            "21:9",
+            "4:5",
+            "3:4",
+            "2:3",
+            "9:16",
+            "9:21"
+          ],
+          "combineImages": true
+        },
+        "pricing": {
+          "inpaint": 0.04
+        }
+      }
+    }
+  }
+}

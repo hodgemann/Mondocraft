@@ -1,0 +1,395 @@
+"""Venice adapter: image generation and editing with reference images, prices and the account balance.
+
+The API key and address come from the saved API entry in Options whose address is on one of API_HOSTS (pasting the
+key under Options → API keys saves that entry with the address BASE). Requests carry the key as a Bearer token.
+Fields and behavior: https://docs.venice.ai/api-reference/endpoint/image/generate and
+https://docs.venice.ai/api-reference/endpoint/image/multi-edit, with Venice's agent skills venice-image-generate and
+venice-image-edit (https://github.com/veniceai/skills), all read 2026-12-15.
+
+The catalog, providers/venice_catalog.json, is built from Venice's public model list by
+tools/build_venice_catalog.py. Generation (POST /image/generate) and editing (POST /image/multi-edit, used for one
+reference image as well as several) answer with the image itself, not a URL, so submit waits for the image and keeps
+its bytes until fetch_output hands them to the download step. A refused request therefore fails at submit, and
+Retry sends a new one.
+"""
+from __future__ import annotations
+
+import gzip
+import json
+import math
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from providers import ProviderError
+
+KEY_NAME = "venice"
+DISPLAY_NAME = "Venice"
+BASE = "https://api.venice.ai/api/v1"
+API_HOSTS = ("api.venice.ai",)
+KEY_PAGE = "https://venice.ai/settings/api"  # where an account creates API keys; linked beside the key field
+MODEL_OVERRIDES_FILE = "models_override_venice.json"
+DEFAULT_DISCOUNTS: dict = {}
+ADVANCED_OPTIONS: dict = {}
+URL_TTL = None  # results are delivered here, not hosted: nothing to reuse as a reference URL
+REF_FIELDS = ("images",)  # request fields that carry reference images; history never stores them
+
+FORMATS = ["png", "jpeg", "webp"]
+# Models without an aspect ratio list take width and height instead, each at most 1280 and a multiple of the model's
+# widthHeightDivisor. These are the shapes offered for them, sized to about one megapixel.
+PIXEL_ASPECTS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]
+MAX_SIDE = 1280
+SEED_LIMIT = 999_999_999
+# Venice blurs adult content unless a request turns safe_mode off. Like WaveSpeed's content filter it starts off;
+# every request states the choice, so the API key's own safe mode setting never decides it silently.
+CONTENT_FILTER = dict(key="safe_mode", label="Content filter", type="bool", default=False)
+IMAGE_TIMEOUT = 600  # seconds: generation answers only when the image is ready
+OUTPUT_PREFIX = "venice:"  # result references poll returns for images held here, e.g. venice:image-<id>/0.png
+KEEP_RESULTS = 15 * 60  # seconds an image nobody downloaded is kept before it is dropped
+
+_CATALOG = json.loads(Path(__file__).with_name("venice_catalog.json").read_text(encoding="utf-8"))
+
+
+def _edit_limit(edit: dict) -> int:
+    """Reference images an edit model takes: maxInputImages, else three for a model that combines images and one
+    for a model that does not (Venice's multi-edit rules)."""
+    c = edit["constraints"]
+    return c.get("maxInputImages") or (3 if c.get("combineImages") else 1)
+
+
+def _image_model(spec: dict) -> dict:
+    """One picker entry: text to image through the generate model, image editing through its edit model."""
+    gen, edit = spec.get("generate"), spec.get("edit")
+    g = gen["constraints"] if gen else {}
+    e = edit["constraints"] if edit else {}
+    main = g if gen else e
+    aspects = (g.get("aspectRatios") or PIXEL_ASPECTS) if gen else (e.get("aspectRatios") or ["auto"])
+    resolutions = main.get("resolutions") or []
+    options = []
+    quality = g if g.get("qualities") else e
+    if quality.get("qualities"):
+        options.append(dict(key="quality", label="Quality", type="select", choices=quality["qualities"],
+                            default=quality.get("defaultQuality") or quality["qualities"][-1]))
+    options.append(CONTENT_FILTER)
+    label = spec["label"] if gen or "edit" in spec["label"].lower() else spec["label"] + " Edit"
+    m = dict(label=label + " on Venice", provider=KEY_NAME, kind="image", released=(gen or edit)["created"],
+             endpoint=(gen or edit)["id"], edit_endpoint=edit["id"] if edit else "",
+             max_refs=_edit_limit(edit) if edit else 0, needs_image=not gen, aspects=aspects,
+             default_aspect=(g.get("defaultAspectRatio") or aspects[0]) if gen else ("auto" if "auto" in aspects else aspects[0]),
+             resolutions=resolutions, default_resolution=main.get("defaultResolution") or (resolutions[0] if resolutions else None),
+             formats=FORMATS, default_format="png", seed=bool(gen and gen["seed"]), negative=bool(gen and gen["negative"]),
+             sequential=False, count_per_request=1, remote_price=True, options=options, ref_tag="image {n}", venice=spec)
+    if gen and edit:
+        m["aspects_edit"] = e.get("aspectRatios") or ["auto"]
+        if resolutions and not e.get("resolutions"):
+            m["edit_omit"] = ("resolution",)
+        if g.get("qualities") and not e.get("qualities"):
+            m["t2i_only_options"] = ("quality",)
+        elif e.get("qualities") and not g.get("qualities"):
+            m["edit_only_options"] = ("quality",)
+    return m
+
+
+MODELS = {key: _image_model(spec) for key, spec in _CATALOG["image"].items()}
+
+
+def pixel_size(aspect: str, divisor: int) -> tuple[int, int]:
+    """Width and height for a pixel-sized model: about one megapixel in the aspect ratio, each side at most
+    MAX_SIDE and a multiple of `divisor`."""
+    a, b = (int(x) for x in aspect.split(":"))
+    w = math.sqrt(1024 * 1024 * a / b)
+    h = w * b / a
+    scale = min(1.0, MAX_SIDE / max(w, h))
+    return tuple(max(divisor, int(v * scale) // divisor * divisor) for v in (w, h))
+
+
+def _settings(m: dict, p: dict, part: dict) -> tuple[str | None, str | None]:
+    """The resolution and quality a request to `part` (the generate or edit model) uses: the chosen ones where the
+    model takes them, its defaults where the choice is not offered for this part, None where it takes neither."""
+    c = part["constraints"]
+    resolution = None
+    if c.get("resolutions"):
+        chosen = p.get("resolution") or m["default_resolution"]
+        resolution = chosen if chosen in c["resolutions"] else c.get("defaultResolution") or c["resolutions"][0]
+    quality = None
+    if c.get("qualities"):
+        option = next((o for o in m["options"] if o["key"] == "quality"), None)
+        chosen = (p.get("options") or {}).get("quality") or (option or {}).get("default")
+        quality = chosen if chosen in c["qualities"] else c.get("defaultQuality") or c["qualities"][-1]
+    return resolution, quality
+
+
+def image_price(pricing: dict, resolution: str | None, quality: str | None, images: int = 0) -> float:
+    """US dollars for one image from a model's price list: the quality price at the resolution where the model has
+    qualities, else the resolution price, else its flat price, plus each input image beyond those included."""
+    try:
+        if quality and pricing.get("quality"):
+            base = pricing["quality"][resolution][quality]
+        elif resolution and pricing.get("resolutions"):
+            base = pricing["resolutions"][resolution]
+        else:
+            base = pricing["generation"] if "generation" in pricing else pricing["inpaint"]
+    except (KeyError, TypeError):
+        raise ProviderError(f"Venice lists no price for {resolution or 'this size'}"
+                            f"{' at ' + quality + ' quality' if quality else ''}.") from None
+    extra = pricing.get("inputImages") or {}
+    return round(base + max(0, images - extra.get("included", 1)) * extra.get("additional", 0), 6)
+
+
+def _image_payload(m: dict, p: dict, refs: list[str], job_index: int) -> tuple[str, dict]:
+    spec = m["venice"]
+    prompt = (p.get("prompt") or "").strip()
+    if not prompt:
+        raise ProviderError(f"{m['label']} needs a prompt.")
+    fmt = p.get("format") or m["default_format"]
+    if fmt not in FORMATS:
+        raise ProviderError(f"{m['label']} does not offer {fmt} output.")
+    safe = bool((p.get("options") or {}).get("safe_mode", CONTENT_FILTER["default"]))
+    aspect = p.get("aspect") or m["default_aspect"]
+    if refs:
+        edit = spec.get("edit")
+        if not edit:
+            raise ProviderError(f"{m['label']} takes no reference images.")
+        if len(refs) > m["max_refs"]:
+            raise ProviderError(f"{m['label']} accepts at most {m['max_refs']} reference images.")
+        allowed = edit["constraints"].get("aspectRatios") or ["auto"]
+        if aspect not in allowed:
+            raise ProviderError(f"{m['label']} does not offer the {aspect} aspect ratio with reference images.")
+        resolution, quality = _settings(m, p, edit)
+        payload = {"modelId": edit["id"], "prompt": prompt, "images": list(refs), "output_format": fmt, "safe_mode": safe}
+        if aspect != "auto":   # auto, or no aspect ratio, follows the first image
+            payload["aspect_ratio"] = aspect
+        if resolution:
+            payload["resolution"] = resolution
+        if quality:
+            payload["quality"] = quality
+        return "image/multi-edit", payload
+    gen = spec.get("generate")
+    if not gen:
+        raise ProviderError(f"{m['label']} needs a source image: put one in the first reference slot.")
+    c = gen["constraints"]
+    if aspect not in m["aspects"]:
+        raise ProviderError(f"{m['label']} does not offer the {aspect} aspect ratio.")
+    resolution, quality = _settings(m, p, gen)
+    payload = {"model": gen["id"], "prompt": prompt, "format": fmt, "safe_mode": safe, "hide_watermark": True,
+               "return_binary": True}
+    if c.get("aspectRatios"):
+        payload["aspect_ratio"] = aspect
+    else:
+        payload["width"], payload["height"] = pixel_size(aspect, c.get("widthHeightDivisor") or 8)
+    if resolution:
+        payload["resolution"] = resolution
+    if quality:
+        payload["quality"] = quality
+    seed = p.get("seed")
+    if gen["seed"] and seed not in (None, "", -1, "-1"):
+        try:
+            payload["seed"] = int(seed) + job_index
+        except (TypeError, ValueError):
+            raise ProviderError("The seed must be a whole number.") from None
+        if not -SEED_LIMIT <= payload["seed"] <= SEED_LIMIT:
+            raise ProviderError(f"Venice takes seeds from -{SEED_LIMIT:,} to {SEED_LIMIT:,}.")
+    if gen["negative"] and (p.get("negative") or "").strip():
+        payload["negative_prompt"] = p["negative"].strip()
+    return "image/generate", payload
+
+
+def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
+    """The endpoint and JSON body for one generation. refs are http(s) URLs or base64 image data, which Venice's
+    edit endpoint accepts as they are."""
+    return _image_payload(models[p["model"]], p, refs, job_index)
+
+
+def _detail(raw: bytes, status: int) -> str:
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return f"HTTP {status}"
+    error = data.get("error") if isinstance(data, dict) else None
+    if isinstance(error, dict):
+        error = error.get("message")
+    return str(error or (data.get("message") if isinstance(data, dict) else None) or f"HTTP {status}")
+
+
+def _error(status: int, raw: bytes, what: str) -> ProviderError:
+    detail = _detail(raw, status)
+    if status == 401:
+        return ProviderError("Venice rejected the API key (HTTP 401).")
+    if status == 402:   # no balance left, or the key's own spending limit is reached
+        return ProviderError(f"Venice: {detail}")
+    if status == 403:   # the key's model privacy setting, or the model is not offered in this region
+        return ProviderError(f"Venice refused this model for this API key: {detail}")
+    if status == 429:
+        return ProviderError("Venice: too many requests at once, or the model is busy. Try again shortly.")
+    return ProviderError(f"{what} failed on Venice (HTTP {status}): {detail}", rejected=status in (400, 422))
+
+
+_results: dict[str, dict] = {}   # request ID -> {"outputs": [[bytes, extension]], "time": when it arrived}
+_results_lock = threading.Lock()
+
+
+def _extension(content_type: str | None, blob: bytes) -> str:
+    """The file extension for an image Venice returned. Some models pass the maker's bytes through unchanged, so the
+    bytes decide when they disagree with the requested format."""
+    if blob.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if blob.startswith(b"\xff\xd8"):
+        return ".jpg"
+    if blob.startswith(b"RIFF") and blob[8:12] == b"WEBP":
+        return ".webp"
+    return {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}.get(
+        (content_type or "").split(";")[0].strip().lower(), ".png")
+
+
+def submit(http, base: str, path: str, payload: dict, key: str) -> str:
+    """Make one image and keep it for the download step; returns the ID poll reports it under."""
+    headers: dict = {}
+    status, raw = http("POST", f"{base}/{path}", key=key, body=payload, timeout=IMAGE_TIMEOUT, response_headers=headers)
+    if status != 200:
+        raise _error(status, raw, "Image generation" if path == "image/generate" else "Image edit")
+    if headers.get("x-venice-is-content-violation") == "true":   # a 200 with a placeholder image, not charged
+        raise ProviderError("Venice blocked this image under its content policy.", rejected=True)
+    rid = "image-" + uuid.uuid4().hex
+    now = time.time()
+    with _results_lock:
+        for old in [r for r, entry in _results.items() if now - entry["time"] > KEEP_RESULTS]:
+            del _results[old]
+        _results[rid] = {"outputs": [[raw, _extension(headers.get("content-type"), raw)]], "time": now}
+    return rid
+
+
+def poll(http, base: str, rid: str, key: str) -> tuple[str, list[str]]:
+    with _results_lock:
+        entry = _results.get(rid)
+    if entry is None:
+        raise ProviderError("This Venice image is no longer held by Mondocraft. Generate it again.")
+    return "completed", [f"{OUTPUT_PREFIX}{rid}/{i}{ext}" for i, (_, ext) in enumerate(entry["outputs"])]
+
+
+def fetch_output(http, base: str, url: str, key: str, timeout: float = 300) -> tuple[int, bytes]:
+    """The bytes of one result. Images held here are handed over once and then dropped."""
+    if not url.startswith(OUTPUT_PREFIX):
+        return http("GET", url, timeout=timeout)   # a hosted download carries no API key
+    rid, _, name = url[len(OUTPUT_PREFIX):].partition("/")
+    with _results_lock:
+        entry = _results.get(rid)
+        outputs = entry["outputs"] if entry else []
+        index = int(Path(name).stem) if Path(name).stem.isdigit() else -1
+        if not 0 <= index < len(outputs) or outputs[index][0] is None:
+            raise ProviderError("This Venice image is no longer held by Mondocraft. Generate it again.")
+        blob, outputs[index][0] = outputs[index][0], None
+        if all(output[0] is None for output in outputs):
+            del _results[rid]
+    return 200, blob
+
+
+# ---- prices, balance and new models -------------------------------------------------------------------------
+MODEL_LIST_MAX_AGE = 86400  # seconds a read of Venice's model list (its prices) is reused
+MODEL_LIST_RETRY = 600      # seconds before a failed read is tried again; quotes use the catalog's prices meanwhile
+_model_list: dict = {"fetched": 0.0, "models": {}}
+_model_list_lock = threading.Lock()
+
+
+def _read_model_list(http, base: str) -> dict[str, dict]:
+    """Venice's public model list by model ID. A free read: no key, nothing generated. Compressed, the hourly read is
+    about 40 KB instead of 450 KB."""
+    status, raw = http("GET", f"{base}/models?type=all", headers={"Accept-Encoding": "gzip"}, timeout=30)
+    try:
+        data = json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)["data"]
+    except (ValueError, KeyError, TypeError, OSError, EOFError):
+        raise ProviderError(f"Venice's model list returned no models (HTTP {status}).") from None
+    models = {m["id"]: m for m in data if isinstance(m, dict) and isinstance(m.get("id"), str)}
+    with _model_list_lock:
+        _model_list.update(fetched=time.time(), models=models)
+    return models
+
+
+def _usd(value):
+    if isinstance(value, dict) and "usd" in value:
+        return value["usd"]
+    return {k: _usd(v) for k, v in value.items()} if isinstance(value, dict) else value
+
+
+def _pricing(http, base: str, part: dict) -> dict:
+    """A model's current price list: from a model list read within the last day (read again when older), or the
+    catalog's when Venice cannot be reached."""
+    with _model_list_lock:
+        fresh = time.time() - _model_list["fetched"] < MODEL_LIST_MAX_AGE
+        models = _model_list["models"]
+    if not fresh:
+        try:
+            models = _read_model_list(http, base)
+        except Exception:
+            with _model_list_lock:
+                _model_list["fetched"] = time.time() - MODEL_LIST_MAX_AGE + MODEL_LIST_RETRY
+            return part["pricing"]
+    listed = (models.get(part["id"]) or {}).get("model_spec", {}).get("pricing")
+    return {k: _usd(v) for k, v in listed.items() if k != "upscale"} if listed else part["pricing"]
+
+
+def estimate_cost(http, base: str, key: str, m: dict, p: dict, n_refs: int, count: int) -> dict:
+    if n_refs < 0 or n_refs > m["max_refs"]:
+        raise ValueError(f"{m['label']} accepts at most {m['max_refs']} reference images.")
+    if m["needs_image"] and not n_refs:
+        raise ValueError(f"Add a source image in reference slot 1 to see the price for {m['label']}.")
+    part = m["venice"]["edit"] if n_refs else m["venice"]["generate"]
+    resolution, quality = _settings(m, p, part)
+    unit = image_price(_pricing(http, base, part), resolution, quality, n_refs)
+    return dict(unit_list_usd=unit, count=count, total_list_usd=round(unit * count, 6), discount_pct=0,
+                total_after_discount_usd=round(unit * count, 6), note="Venice list price for the selected settings.")
+
+
+def live_unit_prices(http, base: str, key: str, endpoints) -> dict[str, tuple[float, str]]:
+    """Each image model's current price at its default settings, from one read of the model list, for the daily
+    price-drop check."""
+    wanted, models = set(endpoints), _read_model_list(http, base)
+    found = {}
+    for m in MODELS.values():
+        part = m["venice"].get("generate") or m["venice"]["edit"]
+        listed = (models.get(part["id"]) or {}).get("model_spec", {}).get("pricing")
+        if part["id"] not in wanted or not listed:
+            continue
+        p = dict(resolution=m["default_resolution"], options={})
+        resolution, quality = _settings(m, p, part)
+        try:
+            pricing = {k: _usd(v) for k, v in listed.items() if k != "upscale"}
+            found[part["id"]] = (image_price(pricing, resolution, quality, 0 if "generate" in m["venice"] else 1), "image")
+        except ProviderError:
+            continue
+    return found
+
+
+def account_balance(http, base: str, key: str) -> float:
+    """What the key can spend now, in US dollars: its USD, DIEM and bundled credit balances together (a DIEM pays for
+    a dollar of API use). GET /api_keys/rate_limits answers for every key type; /billing/balance needs an admin key."""
+    status, raw = http("GET", f"{base}/api_keys/rate_limits", key=key, timeout=15)
+    if status != 200:
+        raise _error(status, raw, "Balance check")
+    try:
+        balances = json.loads(raw)["data"]["balances"]
+    except (ValueError, KeyError, TypeError):
+        raise ProviderError("Venice's balance check returned an invalid response.") from None
+    amounts = [v for v in (balances or {}).values() if type(v) in (int, float) and math.isfinite(v)]
+    if not amounts:
+        raise ProviderError("Venice's balance check returned no usable amount.")
+    return float(sum(amounts))
+
+
+NEW_MODEL_TYPES = {"image": "image", "inpaint": "image", "video": "video"}   # Venice's types Mondocraft makes
+
+
+def recent_models(http, base: str, key: str) -> list[dict]:
+    """Venice's image and video models, newest first, one per name: a model's text, image and reference variants share
+    a name, so a release is announced once. Each is {id, name, type, date, provider}."""
+    out, seen = [], set()
+    for m in sorted(_read_model_list(http, base).values(), key=lambda m: -(m.get("created") or 0)):
+        kind = NEW_MODEL_TYPES.get(m.get("type"))
+        name = str((m.get("model_spec") or {}).get("name") or m["id"])
+        if not kind or (kind, name) in seen or not isinstance(m.get("created"), (int, float)):
+            continue
+        seen.add((kind, name))
+        out.append({"id": m["id"], "name": name, "type": kind, "provider": KEY_NAME,
+                    "date": datetime.fromtimestamp(m["created"], timezone.utc).date().isoformat()})
+    return out
