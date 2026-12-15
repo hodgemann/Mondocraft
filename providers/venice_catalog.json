@@ -1049,5 +1049,896 @@
         }
       }
     }
+  },
+  "video": {
+    "venice-kling-v4": {
+      "label": "Kling 4.0",
+      "text": {
+        "id": "kling-v4-text-to-video",
+        "created": "2026-10-24",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "16:9",
+            "9:16",
+            "1:1",
+            "21:9"
+          ],
+          "resolutions": [
+            "720p",
+            "1080p",
+            "4k"
+          ],
+          "durations": [
+            "3s",
+            "4s",
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s",
+            "16s",
+            "17s",
+            "18s",
+            "19s",
+            "20s",
+            "21s",
+            "22s",
+            "23s",
+            "24s",
+            "25s",
+            "26s",
+            "27s",
+            "28s",
+            "29s",
+            "30s"
+          ],
+          "audio_configurable": false
+        }
+      },
+      "frames": {
+        "id": "kling-v4-image-to-video",
+        "created": "2026-10-24",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [],
+          "resolutions": [
+            "720p",
+            "1080p",
+            "4k"
+          ],
+          "durations": [
+            "3s",
+            "4s",
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s",
+            "16s",
+            "17s",
+            "18s",
+            "19s",
+            "20s",
+            "21s",
+            "22s",
+            "23s",
+            "24s",
+            "25s",
+            "26s",
+            "27s",
+            "28s",
+            "29s",
+            "30s"
+          ],
+          "audio_configurable": false
+        }
+      }
+    },
+    "venice-seedance-2-5": {
+      "label": "Seedance 2.5",
+      "text": {
+        "id": "seedance-2-5-text-to-video-basic",
+        "created": "2026-08-07",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "21:9",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16"
+          ],
+          "resolutions": [
+            "4k",
+            "1080p",
+            "720p",
+            "480p"
+          ],
+          "durations": [
+            "4s",
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s",
+            "16s",
+            "17s",
+            "18s",
+            "19s",
+            "20s",
+            "21s",
+            "22s",
+            "23s",
+            "24s",
+            "25s",
+            "26s",
+            "27s",
+            "28s",
+            "29s",
+            "30s"
+          ],
+          "audio_configurable": true
+        }
+      },
+      "frames": {
+        "id": "seedance-2-5-image-to-video-basic",
+        "created": "2026-08-07",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [],
+          "resolutions": [
+            "4k",
+            "1080p",
+            "720p",
+            "480p"
+          ],
+          "durations": [
+            "4s",
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s",
+            "16s",
+            "17s",
+            "18s",
+            "19s",
+            "20s",
+            "21s",
+            "22s",
+            "23s",
+            "24s",
+            "25s",
+            "26s",
+            "27s",
+            "28s",
+            "29s",
+            "30s"
+          ],
+          "audio_configurable": true
+        }
+      }
+    },
+    "venice-wan-3-0": {
+      "label": "Wan 3.0",
+      "text": {
+        "id": "wan-3-0-text-to-video",
+        "created": "2026-08-01",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "16:9",
+            "9:16",
+            "1:1",
+            "4:3",
+            "3:4"
+          ],
+          "resolutions": [
+            "1080p",
+            "720p",
+            "480p"
+          ],
+          "durations": [
+            "2s",
+            "5s",
+            "10s",
+            "15s",
+            "20s",
+            "25s",
+            "30s"
+          ],
+          "audio_configurable": true
+        }
+      },
+      "frames": {
+        "id": "wan-3-0-image-to-video",
+        "created": "2026-08-01",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "adaptive",
+            "16:9",
+            "9:16",
+            "1:1",
+            "4:3",
+            "3:4"
+          ],
+          "resolutions": [
+            "1080p",
+            "720p",
+            "480p"
+          ],
+          "durations": [
+            "2s",
+            "5s",
+            "10s",
+            "15s",
+            "20s",
+            "25s",
+            "30s"
+          ],
+          "audio_configurable": true
+        }
+      }
+    },
+    "venice-flux-3-1": {
+      "label": "Flux 3.1",
+      "text": {
+        "id": "flux-3-1-text-to-video",
+        "created": "2026-12-09",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "auto",
+            "21:9",
+            "2:1",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16",
+            "9:21"
+          ],
+          "resolutions": [
+            "720p",
+            "1080p",
+            "1440p",
+            "2160p"
+          ],
+          "durations": [
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s",
+            "16s",
+            "17s",
+            "18s",
+            "19s",
+            "20s"
+          ],
+          "audio_configurable": false
+        }
+      },
+      "frames": {
+        "id": "flux-3-1-image-to-video",
+        "created": "2026-12-09",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "auto",
+            "21:9",
+            "2:1",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16",
+            "9:21"
+          ],
+          "resolutions": [
+            "720p",
+            "1080p",
+            "1440p",
+            "2160p"
+          ],
+          "durations": [
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s",
+            "16s",
+            "17s",
+            "18s",
+            "19s",
+            "20s"
+          ],
+          "audio_configurable": false
+        }
+      }
+    },
+    "venice-minimax-h3-max": {
+      "label": "MiniMax H3 Max",
+      "text": {
+        "id": "minimax-h3-max-text-to-video",
+        "created": "2026-08-27",
+        "privacy": "private",
+        "constraints": {
+          "aspect_ratios": [
+            "16:9",
+            "21:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16"
+          ],
+          "resolutions": [
+            "480P",
+            "768P",
+            "1080P"
+          ],
+          "durations": [
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s"
+          ],
+          "audio_configurable": false
+        }
+      },
+      "frames": {
+        "id": "minimax-h3-max-image-to-video",
+        "created": "2026-08-27",
+        "privacy": "private",
+        "constraints": {
+          "aspect_ratios": [],
+          "resolutions": [
+            "480P",
+            "768P",
+            "1080P"
+          ],
+          "durations": [
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s"
+          ],
+          "audio_configurable": false
+        }
+      }
+    },
+    "venice-grok-imagine-1-5": {
+      "label": "Grok Imagine 1.5",
+      "text": {
+        "id": "grok-imagine-1-5-text-to-video-private",
+        "created": "2026-05-31",
+        "privacy": "private",
+        "constraints": {
+          "aspect_ratios": [
+            "16:9",
+            "4:3",
+            "3:2",
+            "1:1",
+            "2:3",
+            "3:4",
+            "9:16"
+          ],
+          "resolutions": [
+            "480p",
+            "720p",
+            "1080p"
+          ],
+          "durations": [
+            "1s",
+            "2s",
+            "3s",
+            "4s",
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s"
+          ],
+          "audio_configurable": false
+        }
+      },
+      "frames": {
+        "id": "grok-imagine-1-5-image-to-video-private",
+        "created": "2026-05-31",
+        "privacy": "private",
+        "constraints": {
+          "aspect_ratios": [],
+          "resolutions": [
+            "480p",
+            "720p",
+            "1080p"
+          ],
+          "durations": [
+            "1s",
+            "2s",
+            "3s",
+            "4s",
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s"
+          ],
+          "audio_configurable": false
+        }
+      }
+    },
+    "venice-grok-imagine-1-5-lite": {
+      "label": "Grok Imagine 1.5 Lite",
+      "text": {
+        "id": "grok-imagine-1-5-lite-text-to-video",
+        "created": "2026-09-30",
+        "privacy": "private",
+        "constraints": {
+          "aspect_ratios": [
+            "16:9",
+            "4:3",
+            "3:2",
+            "1:1",
+            "2:3",
+            "3:4",
+            "9:16"
+          ],
+          "resolutions": [
+            "480p",
+            "720p",
+            "1080p"
+          ],
+          "durations": [
+            "1s",
+            "2s",
+            "3s",
+            "4s",
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s"
+          ],
+          "audio_configurable": false
+        }
+      },
+      "frames": {
+        "id": "grok-imagine-1-5-lite-image-to-video",
+        "created": "2026-09-30",
+        "privacy": "private",
+        "constraints": {
+          "aspect_ratios": [],
+          "resolutions": [
+            "480p",
+            "720p",
+            "1080p"
+          ],
+          "durations": [
+            "1s",
+            "2s",
+            "3s",
+            "4s",
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s"
+          ],
+          "audio_configurable": false
+        }
+      }
+    },
+    "venice-veo3.1-fast": {
+      "label": "Veo 3.1 Fast",
+      "text": {
+        "id": "veo3.1-fast-text-to-video",
+        "created": "2024-10-15",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "16:9",
+            "9:16"
+          ],
+          "resolutions": [
+            "720p",
+            "1080p",
+            "4k"
+          ],
+          "durations": [
+            "4s",
+            "6s",
+            "8s"
+          ],
+          "audio_configurable": true
+        }
+      },
+      "frames": {
+        "id": "veo3.1-fast-image-to-video",
+        "created": "2024-10-15",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [],
+          "resolutions": [
+            "720p",
+            "1080p",
+            "4k"
+          ],
+          "durations": [
+            "4s",
+            "6s",
+            "8s"
+          ],
+          "audio_configurable": true
+        }
+      }
+    },
+    "venice-longcat-distilled": {
+      "label": "Longcat Distilled",
+      "text": {
+        "id": "longcat-distilled-text-to-video",
+        "created": "2025-12-04",
+        "privacy": "private",
+        "constraints": {
+          "aspect_ratios": [
+            "16:9",
+            "9:16",
+            "1:1"
+          ],
+          "resolutions": [
+            "720p"
+          ],
+          "durations": [
+            "5s",
+            "10s",
+            "15s",
+            "20s",
+            "30s"
+          ],
+          "audio_configurable": false
+        }
+      },
+      "frames": {
+        "id": "longcat-distilled-image-to-video",
+        "created": "2025-12-04",
+        "privacy": "private",
+        "constraints": {
+          "aspect_ratios": [],
+          "resolutions": [
+            "720p"
+          ],
+          "durations": [
+            "5s",
+            "10s",
+            "15s",
+            "20s",
+            "30s"
+          ],
+          "audio_configurable": false
+        }
+      }
+    },
+    "venice-happywan": {
+      "label": "HappyWan",
+      "text": {
+        "id": "happywan-text-to-video",
+        "created": "2026-12-07",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "21:9",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16"
+          ],
+          "resolutions": [
+            "1080p",
+            "720p",
+            "480p"
+          ],
+          "durations": [
+            "2s",
+            "3s",
+            "4s",
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s",
+            "16s",
+            "17s",
+            "18s",
+            "19s",
+            "20s",
+            "21s",
+            "22s",
+            "23s",
+            "24s",
+            "25s",
+            "26s",
+            "27s",
+            "28s",
+            "29s",
+            "30s",
+            "31s",
+            "32s",
+            "33s",
+            "34s",
+            "35s",
+            "36s",
+            "37s",
+            "38s",
+            "39s",
+            "40s",
+            "41s",
+            "42s",
+            "43s",
+            "44s",
+            "45s"
+          ],
+          "audio_configurable": true
+        }
+      },
+      "frames": {
+        "id": "happywan-image-to-video",
+        "created": "2026-12-07",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "adaptive",
+            "21:9",
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16"
+          ],
+          "resolutions": [
+            "1080p",
+            "720p",
+            "480p"
+          ],
+          "durations": [
+            "2s",
+            "3s",
+            "4s",
+            "5s",
+            "6s",
+            "7s",
+            "8s",
+            "9s",
+            "10s",
+            "11s",
+            "12s",
+            "13s",
+            "14s",
+            "15s",
+            "16s",
+            "17s",
+            "18s",
+            "19s",
+            "20s",
+            "21s",
+            "22s",
+            "23s",
+            "24s",
+            "25s",
+            "26s",
+            "27s",
+            "28s",
+            "29s",
+            "30s",
+            "31s",
+            "32s",
+            "33s",
+            "34s",
+            "35s",
+            "36s",
+            "37s",
+            "38s",
+            "39s",
+            "40s",
+            "41s",
+            "42s",
+            "43s",
+            "44s",
+            "45s"
+          ],
+          "audio_configurable": true
+        }
+      }
+    },
+    "venice-gemini-omni-flash-1-1": {
+      "label": "Gemini Omni Flash 1.1",
+      "text": {
+        "id": "gemini-omni-flash-1-1-text-to-video",
+        "created": "2026-08-27",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "16:9",
+            "9:16"
+          ],
+          "resolutions": [
+            "360p",
+            "720p",
+            "1080p",
+            "4k"
+          ],
+          "durations": [
+            "4s",
+            "6s",
+            "8s",
+            "10s"
+          ],
+          "audio_configurable": false
+        }
+      },
+      "frames": {
+        "id": "gemini-omni-flash-1-1-image-to-video",
+        "created": "2026-08-27",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "16:9",
+            "9:16"
+          ],
+          "resolutions": [
+            "360p",
+            "720p",
+            "1080p",
+            "4k"
+          ],
+          "durations": [
+            "4s",
+            "6s",
+            "8s",
+            "10s"
+          ],
+          "audio_configurable": false
+        }
+      }
+    },
+    "venice-pixverse-c1": {
+      "label": "PixVerse C1",
+      "text": {
+        "id": "pixverse-c1-text-to-video",
+        "created": "2026-04-11",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [
+            "16:9",
+            "4:3",
+            "1:1",
+            "3:4",
+            "9:16",
+            "2:3",
+            "3:2",
+            "21:9"
+          ],
+          "resolutions": [
+            "360p",
+            "540p",
+            "720p",
+            "1080p"
+          ],
+          "durations": [
+            "3s",
+            "5s",
+            "8s",
+            "10s",
+            "15s"
+          ],
+          "audio_configurable": true
+        }
+      },
+      "frames": {
+        "id": "pixverse-c1-image-to-video",
+        "created": "2026-04-11",
+        "privacy": "anonymized",
+        "constraints": {
+          "aspect_ratios": [],
+          "resolutions": [
+            "360p",
+            "540p",
+            "720p",
+            "1080p"
+          ],
+          "durations": [
+            "3s",
+            "5s",
+            "8s",
+            "10s",
+            "15s"
+          ],
+          "audio_configurable": true
+        }
+      }
+    }
   }
 }

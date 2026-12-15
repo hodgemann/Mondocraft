@@ -2,6 +2,7 @@
 
 Run: .venv/bin/python -m unittest discover -s tests -p test_venice.py
 """
+import base64
 import gzip
 import json
 import time
@@ -59,6 +60,8 @@ class VeniceImageCatalogTests(unittest.TestCase):
     def test_every_catalog_model_builds_requests_and_prices(self):
         venice._model_list.update(fetched=time.time(), models={})   # quotes read the catalog's prices
         for key, m in venice.MODELS.items():
+            if m["kind"] != "image":
+                continue
             p = dict(model=key, prompt="A ceramic bowl", options={})
             uses = ([] if m["needs_image"] else [0]) + ([1, m["max_refs"]] if m["max_refs"] else [])
             for n in uses:
@@ -233,6 +236,174 @@ class VenicePriceTests(unittest.TestCase):
                            {"id": "firered-image-edit", "type": "inpaint", "model_spec": {"pricing": {"inpaint": {"usd": .03}}}}]}
         found = venice.live_unit_prices(reply(200, listed), "", "", {"m1": "chroma", "m2": "firered-image-edit"}.values())
         self.assertEqual(found, {"chroma": (.005, "image"), "firered-image-edit": (.03, "image")})
+
+
+MP4 = b"\x00\x00\x00\x18ftypmp42video-bytes"
+FRAME = "https://example.com/frame.png"
+
+
+def replies(*answers):
+    """A fake http that gives each answer in turn: (status, body, headers)."""
+    calls, queue = [], list(answers)
+
+    def http(method, url, **kwargs):
+        calls.append(dict(kwargs, method=method, url=url))
+        status, body, headers = queue.pop(0)
+        if kwargs.get("response_headers") is not None:
+            kwargs["response_headers"].update(headers)
+        return status, body if isinstance(body, bytes) else json.dumps(body).encode()
+    http.calls = calls
+    return http
+
+
+class VeniceVideoCatalogTests(unittest.TestCase):
+    def test_each_family_is_text_to_video_plus_a_first_frame(self):
+        videos = {k: m for k, m in venice.MODELS.items() if m["kind"] == "video"}
+        self.assertEqual(len(videos), 12)
+        for key, m in videos.items():
+            with self.subTest(key=key):
+                text, frames = m["catalog_endpoints"]["text"], m["catalog_endpoints"]["frames"]
+                self.assertTrue(text["id"].endswith(("text-to-video", "text-to-video-basic", "text-to-video-private")))
+                self.assertEqual(frames["id"], m["venice"]["frames"]["id"])
+                self.assertEqual(frames["required"], ["prompt", "image_url"])
+                self.assertEqual((m["modes"], m["slots"]["frames"]), (["frames"], dict(kind="frames", field="image_url", max=1)))
+                self.assertIn(m["default_duration"], frames["fields"]["duration"]["enum"] + text["fields"]["duration"]["enum"])
+                self.assertEqual(m["label"][-10:], " on Venice")
+                self.assertTrue(m["remote_price"])
+
+    def test_frame_aspects_follow_the_frame_where_the_model_can(self):
+        self.assertEqual(venice._frame_aspects({"aspect_ratios": []}), ["auto"])
+        self.assertEqual(venice._frame_aspects({"aspect_ratios": ["adaptive", "16:9", "9:16"]}), ["auto", "16:9", "9:16"])
+        self.assertEqual(venice._frame_aspects({"aspect_ratios": ["auto", "16:9"]}), ["auto", "16:9"])
+        self.assertEqual(venice._frame_aspects({"aspect_ratios": ["16:9", "9:16"]}), ["16:9", "9:16"])
+
+    def test_resolutions_sort_low_to_high_and_default_to_720p_or_the_lowest(self):
+        self.assertEqual(sorted(["4k", "1080p", "720p", "480p"], key=venice._resolution_rank), ["480p", "720p", "1080p", "4k"])
+        self.assertEqual(sorted(["1080p", "2k", "4k"], key=venice._resolution_rank), ["1080p", "2k", "4k"])
+        self.assertEqual(venice._default_resolution(["480P", "768P", "1080P"]), "480P")
+        self.assertEqual(venice._default_resolution(["1080p", "720p", "480p"]), "720p")
+        self.assertEqual(venice._seconds(["5s", "10s", "Auto"]), [5, 10])
+
+    def test_audio_switch_only_where_venice_takes_one(self):
+        self.assertEqual([o["key"] for o in venice.MODELS["venice-wan-3-0"]["options"]], ["audio"])
+        self.assertEqual(venice.MODELS["venice-kling-v4"]["options"], [])
+
+
+class VeniceVideoPayloadTests(unittest.TestCase):
+    def test_text_to_video_states_an_aspect_ratio(self):
+        p = dict(model="venice-kling-v4", prompt=" A fox teapot steams ", duration="7.2", resolution="1080p", aspect="21:9")
+        self.assertEqual(venice.build_payload(p, [], 0, venice.MODELS), ("video/queue", {
+            "model": "kling-v4-text-to-video", "prompt": "A fox teapot steams", "duration": "8s", "resolution": "1080p",
+            "aspect_ratio": "21:9"}))
+
+    def test_first_frame_uses_the_image_to_video_model(self):
+        p = dict(model="venice-kling-v4", prompt="It wakes up", aspect="auto")
+        _, body = venice.build_payload(p, [FRAME], 0, venice.MODELS)
+        self.assertEqual((body["model"], body["image_url"]), ("kling-v4-image-to-video", FRAME))
+        self.assertNotIn("aspect_ratio", body)   # Venice refuses one from a model that lists none
+        _, body = venice.build_payload(dict(p, model="venice-wan-3-0"), [FRAME], 0, venice.MODELS)
+        self.assertEqual(body["aspect_ratio"], "adaptive")
+        _, body = venice.build_payload(dict(p, model="venice-gemini-omni-flash-1-1", aspect="9:16"), [FRAME], 0, venice.MODELS)
+        self.assertEqual(body["aspect_ratio"], "9:16")
+
+    def test_local_frames_are_sent_as_data_urls(self):
+        png = base64.b64encode(PNG).decode()
+        _, body = venice.build_payload(dict(model="venice-veo3.1-fast", prompt="It wakes up"), [png], 0, venice.MODELS)
+        self.assertEqual(body["image_url"], "data:image/png;base64," + png)
+        with self.assertRaisesRegex(ProviderError, "PNG, JPEG or WebP"):
+            venice.build_payload(dict(model="venice-veo3.1-fast", prompt="x"), [base64.b64encode(b"GIF89a").decode()], 0, venice.MODELS)
+
+    def test_audio_choice_and_duration_snapping(self):
+        p = dict(model="venice-wan-3-0", prompt="Rain", duration=12, options={"audio": False})
+        _, body = venice.build_payload(p, [], 0, venice.MODELS)
+        allowed = venice._seconds(venice.MODELS["venice-wan-3-0"]["venice"]["text"]["constraints"]["durations"])
+        self.assertEqual(body["duration"], f"{min(allowed, key=lambda d: (abs(d - 12), d))}s")
+        self.assertIs(body["audio"], False)
+        _, body = venice.build_payload(dict(p, options={}), [], 0, venice.MODELS)
+        self.assertIs(body["audio"], True)
+
+    def test_refusals(self):
+        with self.assertRaisesRegex(ProviderError, "one first-frame image"):
+            venice.build_payload(dict(model="venice-kling-v4", prompt="x"), [FRAME, FRAME], 0, venice.MODELS)
+        with self.assertRaisesRegex(ProviderError, "needs a prompt"):
+            venice.build_payload(dict(model="venice-kling-v4", prompt=""), [], 0, venice.MODELS)
+        with self.assertRaisesRegex(ProviderError, "aspect ratio"):
+            venice.build_payload(dict(model="venice-kling-v4", prompt="x", aspect="4:3"), [], 0, venice.MODELS)
+
+
+class VeniceVideoJobTests(unittest.TestCase):
+    def setUp(self):
+        venice._results.clear(); venice._downloads.clear(); venice._next_read.clear(); venice._quotes.clear()
+
+    def queue(self, answer):
+        return venice.submit(replies(answer), "https://api.venice.ai/api/v1", "video/queue",
+                             {"model": "kling-v4-text-to-video", "prompt": "x"}, "secret")
+
+    def test_finished_video_arrives_in_the_retrieve_body(self):
+        rid = self.queue((200, {"model": "kling-v4-text-to-video", "queue_id": "4f6c-9a1b-77de"}, {}))
+        self.assertEqual(rid, "video:kling-v4-text-to-video:4f6c-9a1b-77de")
+        http = replies((200, {"status": "PROCESSING", "average_execution_time": 145000}, {"content-type": "application/json"}),
+                       (200, MP4, {"content-type": "video/mp4"}))
+        self.assertEqual(venice.poll(http, "https://api.venice.ai/api/v1", rid, "secret"), ("running", []))
+        self.assertEqual(venice.poll(http, "https://api.venice.ai/api/v1", rid, "secret"), ("running", []))
+        self.assertEqual(len(http.calls), 1)   # status reads are spaced out
+        self.assertEqual((http.calls[0]["url"], http.calls[0]["body"]),
+                         ("https://api.venice.ai/api/v1/video/retrieve", {"model": "kling-v4-text-to-video", "queue_id": "4f6c-9a1b-77de"}))
+        venice._next_read[rid] = 0
+        state, outputs = venice.poll(http, "https://api.venice.ai/api/v1", rid, "secret")
+        self.assertEqual((state, outputs), ("completed", [f"venice:{rid}/0.mp4"]))
+        self.assertEqual(venice.fetch_output(http, "", outputs[0], "secret"), (200, MP4))
+        again = replies((200, MP4, {"content-type": "video/mp4"}))   # no longer held: Venice keeps it for a day
+        self.assertEqual(venice.fetch_output(again, "https://api.venice.ai/api/v1", outputs[0], "secret", timeout=900), (200, MP4))
+        self.assertEqual(again.calls[0]["url"], "https://api.venice.ai/api/v1/video/retrieve")
+
+    def test_models_with_a_download_url_answer_retrieve_with_a_status(self):
+        url = "https://downloads.example/v.mp4?sig=1"
+        rid = self.queue((200, {"queue_id": "abcd-1234-ef", "download_url": url}, {}))
+        http = replies((200, {"status": "COMPLETED"}, {"content-type": "application/json"}))
+        self.assertEqual(venice.poll(http, "", rid, "secret"), ("completed", [url]))
+        venice._downloads.clear()
+        venice._next_read.clear()
+        with self.assertRaisesRegex(ProviderError, "lost its download link"):
+            venice.poll(replies((200, {"status": "COMPLETED"}, {})), "", rid, "secret")
+
+    def test_busy_answers_wait_and_recorded_failures_end_the_job(self):
+        rid = self.queue((200, {"queue_id": "abcd-1234-ef"}, {}))
+        self.assertEqual(venice.poll(replies((503, b"busy", {})), "", rid, "k"), ("running", []))
+        self.assertGreater(venice._next_read[rid] - time.time(), venice.VIDEO_READ_EVERY)
+        for status, rejected in ((422, True), (404, True), (500, True), (401, False)):
+            venice._next_read.clear()
+            body = {"error": {"message": "Your prompt was rejected", "type": "provider_content_policy"},
+                    "credits_refunded": True}
+            with self.subTest(status=status), self.assertRaises(ProviderError) as err:
+                venice.poll(replies((status, body, {})), "", rid, "k")
+            self.assertEqual(err.exception.rejected, rejected)
+
+    def test_queue_refusals(self):
+        with self.assertRaisesRegex(ProviderError, "Insufficient"):
+            self.queue((402, {"error": "Insufficient USD or Diem balance"}, {}))
+        with self.assertRaisesRegex(ProviderError, "invalid video queue ID"):
+            self.queue((200, {"queue_id": "../../etc"}, {}))
+
+    def test_quotes_are_free_reads_reused_for_the_same_settings(self):
+        m = venice.MODELS["venice-wan-3-0"]
+        http = replies((200, {"quote": .55}, {}))
+        p = dict(resolution="720p", duration=5, aspect="16:9", options={"audio": True})
+        quote = venice.estimate_cost(http, "https://api.venice.ai/api/v1", "k", m, p, 0, 2)
+        self.assertEqual((quote["unit_list_usd"], quote["total_list_usd"], quote["seconds"], quote["per_second_usd"]),
+                         (.55, 1.1, 5, .11))
+        self.assertEqual(http.calls[0]["body"], {"model": "wan-3-0-text-to-video", "duration": "5s", "resolution": "720p",
+                                                 "aspect_ratio": "16:9", "audio": True})
+        venice.estimate_cost(http, "https://api.venice.ai/api/v1", "k", m, p, 0, 1)
+        self.assertEqual(len(http.calls), 1)
+        frames = venice.estimate_cost(replies((200, {"quote": .6}, {})), "", "k", m, p, 1, 1)
+        self.assertEqual(frames["unit_list_usd"], .6)
+        with self.assertRaisesRegex(ValueError, "at most 1"):
+            venice.estimate_cost(None, "", "k", m, p, 2, 1)
+
+    def test_daily_price_check_skips_videos(self):
+        found = venice.live_unit_prices(reply(200, {"data": []}), "", "", ["kling-v4-text-to-video"])
+        self.assertEqual(found, {})
 
 
 class VeniceAccountTests(unittest.TestCase):

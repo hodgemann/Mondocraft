@@ -35,7 +35,7 @@ Account displays and pricing sources differ by provider:
 - **WaveSpeed:** prices include current discounts. The balance is shown in US dollars and requires an unlocked key. The discount list in Options shows the discounts already included in quotes.
 - **Black Forest Labs:** prices use its published price list. The balance shows credits and their dollar value; Advanced options holds the credit conversion rate and **Show prices in credits** setting.
 - **fal:** quotes use endpoint rates and documented billing tiers; final charges appear on the account dashboard. The `API` key preset cannot read the account balance, so the balance line reports that limitation.
-- **Venice:** image prices come from Venice's public model list, read again once a day, and include each extra reference image an edit model charges for. The balance is what the key can spend now: its US dollar, DIEM and bundled credit balances together, since a DIEM pays for one dollar of API use.
+- **Venice:** image prices come from Venice's public model list, read again once a day, and include each extra reference image an edit model charges for. Video prices are Venice's own quote for the selected model, length, resolution, shape and audio, reused for an hour. The balance is what the key can spend now: its US dollar, DIEM and bundled credit balances together, since a DIEM pays for one dollar of API use.
 
 ## Content controls
 
