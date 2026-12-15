@@ -2233,7 +2233,10 @@ def run_job(job: dict) -> None:
                 dest = dest.with_name(f"{dest.stem}_{n}{dest.suffix}")
                 n += 1
             for attempt in range(3):
-                st, blob = http("GET", url, timeout=900 if video else 300)
+                if hasattr(mod, "fetch_output"):   # results the provider delivers itself, not as download URLs
+                    st, blob = mod.fetch_output(http, base, url, key, timeout=900 if video else 300)
+                else:
+                    st, blob = http("GET", url, timeout=900 if video else 300)
                 if st == 200:
                     break
                 time.sleep(2)

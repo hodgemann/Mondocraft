@@ -22,6 +22,8 @@ The local server manages settings, workspaces, history, downloads and job schedu
 
 A provider module declares its catalog with `KEY_NAME`, `DISPLAY_NAME` and `MODELS`; `BASE` and `API_HOSTS` add its row under **API keys**. Saved API connections hold a name, base URL and encrypted key. Generation through a connection requires a provider adapter.
 
+Results are downloaded from the URLs that a provider's `poll` returns. A provider that delivers results another way, such as image data in the reply, defines `fetch_output(http, base, url, key, timeout=…)` to return `(status, bytes)` for each of them.
+
 ## Checks and tools
 
 Prepare an isolated source copy before running checks, so tests cannot write to your saved work:
