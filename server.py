@@ -938,13 +938,19 @@ def prompts_encrypted() -> bool:
     return load_config().get("encrypt_prompts") is True
 
 
-def _prompt_cipher(create: bool = False):
+def _prompt_file_key(create: bool = False) -> bytes:
+    """The Fernet key that encrypts the prompt files, created on first use when nothing is encrypted yet."""
     from cryptography.fernet import Fernet
     if not PROMPT_KEY.exists():
         if not create or _has_encrypted_prompt_data():  # a new key would leave the old data unreadable
             raise PromptFileError("The prompt files are encrypted, and secrets/prompts.key is missing.")
         _write_private(PROMPT_KEY, Fernet.generate_key())
-    return Fernet(PROMPT_KEY.read_bytes())
+    return PROMPT_KEY.read_bytes()
+
+
+def _prompt_cipher(create: bool = False):
+    from cryptography.fernet import Fernet
+    return Fernet(_prompt_file_key(create))
 
 
 def _has_encrypted_prompt_data() -> bool:
@@ -2835,7 +2841,7 @@ def _archive_plain(path, checked):
         return path
     target = _archive_temp(checked, 'plain')
     try:
-        archive_stream.fernet_decrypt_file(path, target, _prompt_cipher(), PROMPT_MAGIC)
+        archive_stream.fernet_decrypt_file(path, target, _prompt_file_key(), PROMPT_MAGIC)
     except Exception as exc:
         from cryptography.fernet import InvalidToken
         if isinstance(exc, InvalidToken):
@@ -2851,7 +2857,7 @@ def _write_archive_text(path, value, encrypt=True):
         target = value.with_name('encrypted-' + uuid.uuid4().hex)
         private_files.stage(target, b'', value.parent)
         try:
-            archive_stream.fernet_encrypt_file(value, target, _prompt_cipher(create=True), PROMPT_MAGIC)
+            archive_stream.fernet_encrypt_file(value, target, _prompt_file_key(create=True), PROMPT_MAGIC)
             _write_private(path, target)
         finally:
             target.unlink(missing_ok=True)
