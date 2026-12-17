@@ -84,10 +84,11 @@ Video-frame references require ffmpeg. The [setup guide](docs/setup.md) covers d
 
 1. **[hodgemann](https://github.com/hodgemann)** — creator and project lead.
 2. **[hellonearthis](https://github.com/hellonearthis)** — early testing and code/security reviews that informed the fixes, including the security updates in 1.124.10.
-3. **Codex (OpenAI)** — AI development assistant.
-4. **Claude (Anthropic)** — AI development assistant.
-5. **Qwen Code (Alibaba)** — AI development assistant.
-6. **Grok Build (xAI)** — AI development assistant.
+3. **[sabrinaaquino](https://github.com/sabrinaaquino)** (Sabrina Aquino) — the fix that keeps encrypted workspace export and import working on cryptography 51 (1.148.2).
+4. **Codex (OpenAI)** — AI development assistant.
+5. **Claude (Anthropic)** — AI development assistant.
+6. **Qwen Code (Alibaba)** — AI development assistant.
+7. **Grok Build (xAI)** — AI development assistant.
 
 ## License
 
