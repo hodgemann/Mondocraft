@@ -23,8 +23,9 @@ KEY_PAGE = "https://fal.ai/dashboard/keys"
 MODEL_OVERRIDES_FILE = "models_override_fal.json"
 DEFAULT_DISCOUNTS = {}
 ADVANCED_OPTIONS = {}
-REF_FIELDS = ("image_urls", "image_url", "end_image_url", "keyframes", "video_url",
-              "reference_image_urls", "style_image_url", "subject_image_url", "mask_url", "view_images")
+REF_FIELDS = ("image_urls", "image_url", "start_image_url", "end_image_url", "keyframes", "video_url",
+              "reference_image_urls", "style_image_url", "subject_image_url", "mask_url", "view_images",
+              "image_references", "video_references", "audio_references")
 URL_TTL = None
 
 IMAGE_ASPECTS = ["21:9", "2:1", "16:9", "3:2", "7:5", "4:3", "5:4", "1:1", "4:5", "3:4", "5:7", "2:3", "9:16", "1:2"]
@@ -830,6 +831,344 @@ def _ltx_payload(m, p, refs):
     return m["endpoint"], payload
 
 
+# Kling 4.5 Preview, maker launch 2026-12-14 (https://kling.ai/blog/kling45preview-is-now-live-subscribers-get-early-access).
+# Schemas: the three fal OpenAPI documents. Text requires a prompt (max 52,000 characters, the maker's limit).
+# Frames take a start image in slot 1 and an optional end image in slot 2; an end image alone is not sent.
+# Draft finishes a 480p result at 1080p and sends only draft_id. Resolution default is 1080p (480p is Draft Mode).
+# Duration is 3–45 seconds, default 10; null ("read the prompt, else 30") is not sent — the duration box is.
+# Page prices read 2026-12-14 from https://fal.ai/models/kling/v4.5-preview/text-to-video:
+# each second costs $0.049 at 480p and $0.197 at 1080p. draft-to-video bills $0.197 a second at 1080p.
+# The live unit is treated as that 1080p rate. 480p scales by 0.049/0.197. A draft quotes at the 1080p rate.
+KLING45_ASPECTS = ["auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
+KLING45_RESOLUTIONS = ["480p", "1080p"]
+KLING45_TIERS = {"480p": 0.049 / 0.197, "1080p": 1}
+KLING45_PROMPT_MAX = 52000
+
+
+def _kling45():
+    root = "kling/v4.5-preview"
+    common = dict(duration=dict(type="integer", minimum=3, maximum=45, default=10),
+                  resolution=dict(type="string", enum=KLING45_RESOLUTIONS, default="1080p"),
+                  enable_safety_checker=dict(type="boolean", default=True))
+    return dict(label="Kling 4.5 Preview by fal", provider=KEY_NAME, kind="video",
+                endpoint=root + "/text-to-video", released="2026-12-14", video_style="kling45",
+                modes=["text", "frames", "draft"], default_mode="text", prompt_optional=True, mode_aspects=True,
+                catalog_endpoints={
+                    "text": dict(id=root + "/text-to-video", required=["prompt"],
+                                 fields=dict(prompt=dict(type="string", maxLength=KLING45_PROMPT_MAX),
+                                             aspect_ratio=dict(type="string", enum=KLING45_ASPECTS, default="16:9"),
+                                             **common)),
+                    "frames": dict(id=root + "/image-to-video", required=[],
+                                   fields=dict(prompt=dict(type="string", maxLength=KLING45_PROMPT_MAX),
+                                               start_image_url=dict(type="string"),
+                                               end_image_url=dict(type="string"), **common)),
+                    "draft": dict(id=root + "/draft-to-video", required=["draft_id"],
+                                  fields=dict(draft_id=dict(type="string")))},
+                slots={"text": dict(kind="none", field=None, max=0),
+                       "frames": dict(kind="frames", field="start_image_url", max=2, last=True),
+                       "draft": dict(kind="none", field=None, max=0)},
+                mode_max={"text": 0, "frames": 2, "draft": 0},
+                frames_max=2, refs_max=0, refs_field=None, max_refs=2, refs_hint="",
+                aspects=KLING45_ASPECTS, aspects_text=KLING45_ASPECTS,
+                # No reference mode: text, a start frame, or a draft. The empty list is what the model list reports.
+                aspects_frames=["auto"], aspects_draft=["auto"], aspects_refs=[], default_aspect="16:9",
+                resolutions=KLING45_RESOLUTIONS, default_resolution="1080p",
+                durations=list(range(3, 46)), min_duration=3, max_duration=45, default_duration=10,
+                formats=[], default_format=None, seed=False, negative=False, sequential=False,
+                count_per_request=1,
+                options=[dict(key="enable_safety_checker", label="Safety checker", type="bool", default=True)],
+                needs_image=False, nsfw=False, remote_price=True, default_visible=False, ref_tag="@image_{n}")
+
+
+def _kling45_mode(m: dict, p: dict) -> str:
+    modes = m["modes"]
+    chosen = p.get("ref_mode")
+    return chosen if chosen in modes else (m.get("default_mode") or modes[0])
+
+
+def _kling45_payload(m: dict, p: dict, refs: list[str]) -> tuple[str, dict]:
+    """Text, a start frame (slot 1) with an optional end frame (slot 2), or a 480p draft id finished at 1080p.
+    A draft sends only draft_id. Text and frames send the duration box, never null."""
+    mode = _kling45_mode(m, p)
+    endpoint = m["catalog_endpoints"][mode]["id"]
+    if mode != "frames" and refs:
+        raise ProviderError(f"{m['label']} takes no images in {'text-to-video' if mode == 'text' else 'draft'} mode.")
+    if mode == "draft":
+        draft_id = str((p.get("api_inputs") or {}).get("draft_id") or "").strip()
+        if not draft_id:
+            raise ProviderError("Paste a draft id.")
+        return endpoint, {"draft_id": draft_id}
+    prompt = (p.get("prompt") or "").strip()
+    if mode == "text" and not prompt:
+        raise ProviderError("Prompt is required.")
+    if len(prompt) > KLING45_PROMPT_MAX:
+        raise ProviderError(f"prompt must be text up to {KLING45_PROMPT_MAX} characters.")
+    if mode == "frames":
+        if not refs:
+            raise ProviderError("Add a source image in reference slot 1.")
+        if len(refs) > 2:
+            raise ProviderError(f"{m['label']} accepts at most 2 images in frames mode.")
+        payload: dict = {}
+        if prompt:
+            payload["prompt"] = prompt
+        payload["start_image_url"] = _data_uri(refs[0])
+        if len(refs) > 1:
+            payload["end_image_url"] = _data_uri(refs[1])
+    else:
+        aspect = p.get("aspect") or m["default_aspect"]
+        if aspect not in m["aspects_text"]:
+            raise ProviderError("Choose an aspect ratio and resolution offered by this model.")
+        payload = {"prompt": prompt, "aspect_ratio": aspect}
+    resolution = p.get("resolution") or m["default_resolution"]
+    if resolution not in KLING45_RESOLUTIONS:
+        raise ProviderError("Choose an aspect ratio and resolution offered by this model.")
+    payload["resolution"] = resolution
+    payload["duration"] = video_seconds(m, p)
+    for option in m["options"]:
+        if option["key"] != "enable_safety_checker":
+            continue
+        value = (p.get("options") or {}).get(option["key"], option["default"])
+        if type(value) is not bool:
+            raise ProviderError("Safety checker must be true or false.")
+        payload[option["key"]] = value
+    return endpoint, payload
+
+
+# PixVerse V7, maker launch 2026-12-15 (the maker's posts on 2026-12-14 name that day; the WaveSpeed copy uses it).
+# Schemas: the three fal OpenAPI documents, read 2026-12-14. Text requires a prompt and an aspect (16:9 default).
+# Frames take one start image and follow it, so there is no aspect; the prompt is optional. References take a
+# prompt, up to 30 images, 5 videos and 5 audio clips, and need at least one image or video. Each reference is
+# named image1, video1 or audio1 so the prompt can say @image1, @video1 or @audio1. fal's prompt text says
+# "2048 UTF-8 encoded bytes" and sets no maxLength; the same sentence is on pixverse/v6/text-to-video. The maker
+# and the WaveSpeed copy cap the prompt at 20,000 characters, so that is the limit sent here.
+# Page prices read 2026-12-14 from https://fal.ai/models/pixverse/v7/text-to-video/llms.txt and the reference
+# page: $0.03552 / $0.07104 / $0.14208 / $0.26640 a second at 480p / 720p / 1080p / 2K. Generated audio is free.
+# The live unit is treated as the 720p rate (the default resolution). Reference videos add their own seconds at
+# the same rate; image and audio references add nothing. A quote is the output seconds only.
+PIXVERSE7_ASPECTS = ["16:9", "4:3", "3:2", "21:9", "1:1", "9:16", "3:4", "2:3"]
+PIXVERSE7_RESOLUTIONS = ["480p", "720p", "1080p", "2k"]
+PIXVERSE7_TIERS = {"480p": 0.5, "720p": 1, "1080p": 2, "2k": 3.75}
+PIXVERSE7_PROMPT_MAX = 20000
+PIXVERSE7_SEED_MAX = 2147483647  # the maker's range, as WaveSpeed's schema states it; fal's schema gives no range
+
+
+def _pixverse_v7():
+    root = "pixverse/v7"
+    prompt = dict(type="string", maxLength=PIXVERSE7_PROMPT_MAX)
+    # Audio is included at no charge. fal's schema default is false; on is the same price, so it is the default,
+    # and the bool is sent because leaving it out would use fal's false.
+    common = dict(resolution=dict(type="string", enum=PIXVERSE7_RESOLUTIONS, default="720p"),
+                  duration=dict(type="integer", minimum=3, maximum=60, default=5),
+                  generate_audio_switch=dict(type="boolean", default=True),
+                  enable_safety_checker=dict(type="boolean", default=True),
+                  seed=dict(type="integer", minimum=0, maximum=PIXVERSE7_SEED_MAX))
+    options = [dict(key="generate_audio_switch", label="Generate audio", type="bool", default=True),
+               dict(key="enable_safety_checker", label="Safety checker", type="bool", default=True)]
+    return dict(label="PixVerse V7 by fal", provider=KEY_NAME, kind="video",
+                endpoint=root + "/text-to-video", released="2026-12-15", video_style="pixverse7",
+                modes=["text", "frames", "refs"], default_mode="text", explicit_modes=True,
+                prompt_optional=True, mode_aspects=True,
+                catalog_endpoints={
+                    "text": dict(id=root + "/text-to-video", required=["prompt"],
+                                 fields=dict(prompt=prompt,
+                                             aspect_ratio=dict(type="string", enum=PIXVERSE7_ASPECTS, default="16:9"),
+                                             **common)),
+                    "frames": dict(id=root + "/image-to-video", required=["image_url"],
+                                   fields=dict(prompt=prompt, image_url=dict(type="string"), **common)),
+                    "refs": dict(id=root + "/reference-to-video", required=["prompt"],
+                                 fields=dict(prompt=prompt,
+                                             aspect_ratio=dict(type="string", enum=["auto", *PIXVERSE7_ASPECTS],
+                                                               default="auto"),
+                                             videos=dict(type="array", maxItems=5),
+                                             audios=dict(type="array", maxItems=5),
+                                             **common))},
+                slots={"text": dict(kind="none", field=None, max=0),
+                       "frames": dict(kind="frames", field="image_url", max=1, last=False),
+                       "refs": dict(kind="list", field="image_references", max=30)},
+                mode_max={"text": 0, "frames": 1, "refs": 30},
+                frames_max=1, refs_max=30, refs_field="image_references", max_refs=30, refs_hint="",
+                aspects=PIXVERSE7_ASPECTS, aspects_text=PIXVERSE7_ASPECTS, aspects_frames=["auto"],
+                aspects_refs=["auto", *PIXVERSE7_ASPECTS], default_aspect="16:9",
+                resolutions=PIXVERSE7_RESOLUTIONS, default_resolution="720p",
+                durations=list(range(3, 61)), min_duration=3, max_duration=60, default_duration=5,
+                formats=[], default_format=None, seed=True, negative=False, sequential=False,
+                count_per_request=1, options=options,
+                needs_image=False, nsfw=False, remote_price=True, default_visible=False, ref_tag="@image{n}")
+
+
+def _pixverse7_mode(m: dict, p: dict) -> str:
+    modes = m["modes"]
+    chosen = p.get("ref_mode")
+    return chosen if chosen in modes else (m.get("default_mode") or modes[0])
+
+
+def _pixverse7_bool(m: dict, p: dict, key: str) -> bool:
+    option = next(item for item in m["options"] if item["key"] == key)
+    value = (p.get("options") or {}).get(key, option["default"])
+    if type(value) is not bool:
+        raise ProviderError(f"{option['label']} must be true or false.")
+    return value
+
+
+def _pixverse7_urls(value, label: str, limit: int) -> list[str]:
+    if value in (None, ""):
+        return []
+    if not isinstance(value, list) or len(value) > limit or any(not isinstance(item, str) or not item.strip() for item in value):
+        raise ProviderError(f"{label} needs a list of at most {limit} URLs.")
+    return [item.strip() for item in value]
+
+
+def _pixverse7_seed(p: dict, job_index: int):
+    seed = p.get("seed")
+    if seed in (None, "", -1, "-1"):
+        return None
+    try:
+        number = int(seed)
+    except (TypeError, ValueError):
+        raise ProviderError(f"Seed must be a whole number from 0 to {PIXVERSE7_SEED_MAX}.") from None
+    number += job_index
+    if number < 0 or number > PIXVERSE7_SEED_MAX:
+        raise ProviderError(f"Seed must be a whole number from 0 to {PIXVERSE7_SEED_MAX}.")
+    return number
+
+
+def _pixverse7_payload(m: dict, p: dict, refs: list[str], job_index: int = 0) -> tuple[str, dict]:
+    """Text, one start frame, or named image, video and audio references.
+    Reference names follow the order sent: image1, video1, audio1. A prompt of @image N becomes @imageN."""
+    mode = _pixverse7_mode(m, p)
+    endpoint = m["catalog_endpoints"][mode]["id"]
+    prompt = (p.get("prompt") or "").strip()
+    if mode != "frames" and not prompt:
+        raise ProviderError("Prompt is required.")
+    if len(prompt) > PIXVERSE7_PROMPT_MAX:
+        raise ProviderError(f"prompt must be text up to {PIXVERSE7_PROMPT_MAX} characters.")
+    if mode == "text":
+        if refs:
+            raise ProviderError(f"{m['label']} takes no images in text-to-video mode.")
+        aspect = p.get("aspect") or m["default_aspect"]
+        if aspect not in m["aspects_text"]:
+            raise ProviderError("Choose an aspect ratio and resolution offered by this model.")
+        payload: dict = {"prompt": prompt, "aspect_ratio": aspect}
+    elif mode == "frames":
+        if not refs:
+            raise ProviderError("Add a source image in reference slot 1.")
+        if len(refs) > 1:
+            raise ProviderError(f"{m['label']} accepts at most 1 image in frames mode.")
+        payload = {"image_url": _data_uri(refs[0])}
+        if prompt:
+            payload["prompt"] = prompt
+    else:
+        inputs = p.get("api_inputs") or {}
+        if not isinstance(inputs, dict):
+            raise ProviderError("Additional API inputs must be a JSON object.")
+        unknown = set(inputs) - {"videos", "audios"}
+        if unknown:
+            raise ProviderError(f"{m['label']} references do not accept {', '.join(sorted(unknown))}.")
+        videos = _pixverse7_urls(inputs.get("videos"), "Reference videos", 5)
+        audios = _pixverse7_urls(inputs.get("audios"), "Reference audio clips", 5)
+        if len(refs) > m["refs_max"]:
+            raise ProviderError(f"{m['label']} accepts at most {m['refs_max']} images in references mode.")
+        if not refs and not videos:
+            raise ProviderError("Add a reference image or video.")
+        aspect = p.get("aspect") or "auto"
+        if aspect not in m["aspects_refs"]:
+            raise ProviderError("Choose an aspect ratio and resolution offered by this model.")
+        payload = {"prompt": prompt, "aspect_ratio": aspect}
+        if refs:
+            payload["image_references"] = [{"image_url": _data_uri(url), "ref_name": f"image{i + 1}"}
+                                           for i, url in enumerate(refs)]
+        if videos:
+            payload["video_references"] = [{"video_url": url, "ref_name": f"video{i + 1}"}
+                                           for i, url in enumerate(videos)]
+        if audios:
+            payload["audio_references"] = [{"audio_url": url, "ref_name": f"audio{i + 1}"}
+                                           for i, url in enumerate(audios)]
+    resolution = p.get("resolution") or m["default_resolution"]
+    if resolution not in PIXVERSE7_RESOLUTIONS:
+        raise ProviderError("Choose an aspect ratio and resolution offered by this model.")
+    payload["resolution"] = resolution
+    payload["duration"] = video_seconds(m, p)
+    payload["generate_audio_switch"] = _pixverse7_bool(m, p, "generate_audio_switch")
+    payload["enable_safety_checker"] = _pixverse7_bool(m, p, "enable_safety_checker")
+    seed = _pixverse7_seed(p, job_index)
+    if seed is not None:
+        payload["seed"] = seed
+    return endpoint, payload
+
+
+def _pixverse7_estimate(http, base: str, key: str, m: dict, p: dict, n_refs: int, count: int) -> dict:
+    """Quote output seconds at the mode's endpoint. The live unit is the 720p per-second rate.
+    Reference-video seconds are billed on top and are not in this quote."""
+    mode = _pixverse7_mode(m, p)
+    limit = m["mode_max"][mode]
+    if n_refs < 0 or n_refs > limit:
+        raise ValueError(f"{m['label']} accepts at most {limit} images in {mode} mode.")
+    if mode == "frames" and n_refs != 1:
+        raise ValueError("Add a source image in reference slot 1.")
+    inputs = p.get("api_inputs") or {}
+    if not isinstance(inputs, dict):
+        raise ValueError("Additional API inputs must be a JSON object.")
+    videos = inputs.get("videos") or []
+    if mode == "refs":
+        if not isinstance(videos, list):
+            raise ValueError("Reference videos needs a list of at most 5 URLs.")
+        if n_refs == 0 and not videos:
+            raise ValueError("Add a reference image or video.")
+    aspects = m["aspects_text"] if mode == "text" else m["aspects_refs"] if mode == "refs" else ["auto"]
+    if mode != "frames":
+        aspect = p.get("aspect") or (m["default_aspect"] if mode == "text" else "auto")
+        if aspect not in aspects:
+            raise ValueError("Choose an aspect ratio and resolution offered by this model.")
+    res = p.get("resolution") or m["default_resolution"]
+    if res not in PIXVERSE7_TIERS:
+        raise ValueError("Choose an aspect ratio and resolution offered by this model.")
+    endpoint = m["catalog_endpoints"][mode]["id"]
+    rate, billing_unit = live_unit_price(http, base, key, endpoint)
+    if billing_unit != "seconds":
+        raise ProviderError("fal changed this model's billing unit; its price needs review.")
+    seconds = video_seconds(m, p)
+    unit = round(rate * PIXVERSE7_TIERS[res] * seconds, 6)
+    note = f"Estimate: {count} × {seconds} s at fal's current base rate, adjusted for {res}."
+    quote = dict(unit_list_usd=unit, count=count, total_list_usd=round(unit * count, 6), discount_pct=0,
+                 total_after_discount_usd=round(unit * count, 6), note=note,
+                 seconds=seconds, per_second_usd=round(unit / seconds, 6))
+    if mode == "refs" and videos:
+        quote["output_only"] = True
+        quote["note"] = note + " Reference videos add their own seconds at the same rate; this quote is the output only."
+    return quote
+
+
+def _kling45_estimate(http, base: str, key: str, m: dict, p: dict, n_refs: int, count: int) -> dict:
+    """Quote the mode's own endpoint. The live unit is the 1080p per-second rate; 480p scales by 0.049/0.197.
+    A draft is billed at that endpoint's 1080p rate for the duration shown. No generation is sent."""
+    mode = _kling45_mode(m, p)
+    if n_refs < 0 or n_refs > (m["frames_max"] if mode == "frames" else 0):
+        raise ValueError(f"{m['label']} accepts at most {m['frames_max'] if mode == 'frames' else 0} images.")
+    if mode == "frames" and n_refs < 1:
+        raise ValueError("Add a source image in reference slot 1.")
+    if mode == "text":
+        aspect = p.get("aspect") or m["default_aspect"]
+        if aspect not in m["aspects_text"]:
+            raise ValueError("Choose an aspect ratio and resolution offered by this model.")
+    if mode == "draft":
+        res, factor = "1080p", KLING45_TIERS["1080p"]
+    else:
+        res = p.get("resolution") or m["default_resolution"]
+        if res not in KLING45_TIERS:
+            raise ValueError("Choose an aspect ratio and resolution offered by this model.")
+        factor = KLING45_TIERS[res]
+    endpoint = m["catalog_endpoints"][mode]["id"]
+    rate, billing_unit = live_unit_price(http, base, key, endpoint)
+    if billing_unit != "seconds":
+        raise ProviderError("fal changed this model's billing unit; its price needs review.")
+    seconds = video_seconds(m, p)
+    unit = round(rate * factor * seconds, 6)
+    note = f"Estimate: {count} × {seconds} s at fal's current base rate, adjusted for {res}."
+    return dict(unit_list_usd=unit, count=count, total_list_usd=round(unit * count, 6), discount_pct=0,
+                total_after_discount_usd=round(unit * count, 6), note=note,
+                seconds=seconds, per_second_usd=round(unit / seconds, 6))
+
+
 MODELS = {
     "fal-kling4-long": _KLING_LONG,
     "fal-ideogram46": _ideogram46(),
@@ -847,6 +1186,8 @@ MODELS = {
     "fal-h3-max-turbo": _video("H3 Max Turbo by fal", "minimax/h3-max-turbo/image-to-video", "2026-09-02", h3=True, turbo=True),
     "fal-flux3-max-video": _video("FLUX 3 Max by fal", "blackforestlabs/flux-3-max/text-to-video", "2026-10-16"),
     "fal-flux31-video": _flux31_video(),
+    "fal-kling45": _kling45(),
+    "fal-pixverse-v7": _pixverse_v7(),
     # FLUX 3.1 Image Fast: fal's fast-mode endpoints of Black Forest Labs' 2026-12-03 release, so they carry the
     # base model's date. Published OpenAPI schemas read 2026-12-04: aspect_ratio and the 1K/2K/4K resolution
     # tiers, prompt expansion off by default, safety tolerance 0-4 default 2, and up to 10 reference images on
@@ -920,6 +1261,10 @@ def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tup
         return _ltx_payload(m, p, refs)
     if m.get("video_style") == "flux31":
         return _flux31_video_payload(m, p, refs)
+    if m.get("video_style") == "kling45":
+        return _kling45_payload(m, p, refs)
+    if m.get("video_style") == "pixverse7":
+        return _pixverse7_payload(m, p, refs, job_index)
     if m.get("image_style") == "seedream55":
         return _seedream55_payload(m, p, refs)
     if m.get("image_style") == "seedream-us":
@@ -1243,6 +1588,10 @@ def recent_models(http, base: str, key: str) -> list[dict]:
 
 
 def estimate_cost(http, base: str, key: str, m: dict, p: dict, n_refs: int, count: int) -> dict:
+    if m.get("video_style") == "kling45":
+        return _kling45_estimate(http, base, key, m, p, n_refs, count)
+    if m.get("video_style") == "pixverse7":
+        return _pixverse7_estimate(http, base, key, m, p, n_refs, count)
     if m.get("image_style") in ("kling-long", "ideogram46"):
         return _new_image_estimate(m, p, n_refs, count)
     if m.get("video_style") == "ltx25":
@@ -1394,6 +1743,17 @@ def _queue_app(endpoint: str) -> str:
     return "/".join(parts[:3] if parts[0] in FAL_APP_NAMESPACES else parts[:2])
 
 
+_drafts: dict[str, str] = {}
+_drafts_lock = threading.Lock()
+
+
+def take_draft(rid: str) -> str | None:
+    """The draft id a completed Kling 480p result reported, once. A second take is empty. Poll itself stays a
+    (state, urls) pair so every caller that unpacks two values keeps working."""
+    with _drafts_lock:
+        return _drafts.pop(rid, None)
+
+
 def poll(http, base: str, rid: str, key: str) -> tuple[str, list[str]]:
     match = _RID.fullmatch(rid)
     if not match:
@@ -1416,6 +1776,10 @@ def poll(http, base: str, rid: str, key: str) -> tuple[str, list[str]]:
     urls = [item.get("url") for item in media if isinstance(item, dict) and item.get("url")]
     if not urls:
         raise ProviderError("fal result contained no downloadable images, video or 3D files.")
+    draft_id = data.get("draft_id")
+    if isinstance(draft_id, str) and draft_id.strip():
+        with _drafts_lock:
+            _drafts[rid] = draft_id.strip()
     return "completed", urls
 
 

@@ -191,7 +191,7 @@ class PromptRemixTests(unittest.TestCase):
             for n in range(30):
                 server.remix_prompt("image", random.Random(n))
         with self.assertRaises(ValueError):
-            server.reject_remix("audio", "x")
+            server.reject_remix("clip", "x")
 
     def test_live_remix_prefers_families_and_openings_not_seen_lately(self):
         a1 = "a red fox sleeps under a tall oak tree in the quiet morning forest light with mist"

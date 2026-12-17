@@ -447,7 +447,8 @@ _AUDIO = dict(key="generate_audio", label="Generate audio", type="bool", default
 
 # "Spicy" (less filtered) variants: image-to-video only, so they need a first-frame image; the prompt is optional.
 # Listed at the bottom of the model menu. Schemas from WaveSpeed's authenticated model list 2026-11-02 (their public
-# pages are hidden); the Fast / Mini / Prime spicy tiers are deliberately not offered.
+# pages are hidden); the Fast / Mini / Prime spicy tiers of these three are deliberately not offered. HappyWan Prime
+# Spicy and HappyWan Spicy come from the video catalog (build_video_catalog.py) instead.
 def _spicy(label: str, i2v: str, *, aspects: list[str], resolutions: list[str], durations: tuple[int, int],
            options: list[dict]) -> dict:
     return dict(label=label, kind="video", nsfw=True, needs_image=True, modes=["frames"], t2i=i2v, edit=i2v,
@@ -475,6 +476,8 @@ _VIDEO_DEFAULT_RESOLUTIONS = {
     "seedance20-mini": "480p", "wan3-prime": "480p", "wan25-video": "480p",
     "happyhorse11": "480p", "gemini-omni12": "360p", "gemini-omni11": "360p", "veo31": "1080p",
     "vidu-q4": "540p", "vidu-q3": "540p", "grok15": "480p",
+    # Kling 4.5 Preview's own default. 480p is the cheaper draft quality; 1080p is the endpoint default.
+    "kling45": "1080p",
     **{f"copycat-{variant}": "480p" for variant in ("ranking", "podcast", "interview", "talking")},
 }
 
@@ -549,6 +552,10 @@ def _catalog_video(key: str, spec: dict) -> dict:
                                  choices=prop["enum"], default=prop.get("default", prop["enum"][0])))
     if "b_roll" in all_fields:
         controls.append(dict(key="b_roll", label="B-roll", type="bool", default=False))
+    if "generate_audio_switch" in all_fields:
+        prop = all_fields["generate_audio_switch"]
+        # Labeled by hand: the name list would invent "Generate audio switch". "Generate audio" is the existing label.
+        controls.append(dict(key="generate_audio_switch", label="Generate audio", type="bool", default=bool(prop.get("default", True))))
     slots = {mode: slot_plan(entry["fields"]) for mode, entry in endpoints.items()}
     if "frames_last" in endpoints:
         slots["frames"] = dict(slots["frames"], max=2, last=True)
@@ -977,7 +984,11 @@ def build_catalog_video_payload(m: dict, p: dict, refs: list[str], job_index: in
     if refs:
         plan = slot_plan(fields)
         if plan["kind"] == "list":
-            payload[plan["field"]] = refs
+            url_key = (fields.get(plan["field"]) or {}).get("object_url")
+            # PixVerse V7 reference images are objects ({image, ref_name}), not URL strings. type stays at the
+            # API default (subject): the schema marks it optional and the docs do not require another value.
+            payload[plan["field"]] = ([{url_key: url, "ref_name": f"image{i + 1}"} for i, url in enumerate(refs)]
+                                      if url_key else refs)
         elif plan["kind"] == "last":
             payload["last_image"] = refs[0]
         elif plan["kind"] == "frames":
@@ -1003,8 +1014,12 @@ def build_catalog_video_payload(m: dict, p: dict, refs: list[str], job_index: in
             raise ProviderError(f"{name} needs a list of at most {prop.get('maxItems', 'the supported number of')} items.")
         if prop.get("minItems") and len(value) < prop["minItems"]:
             raise ProviderError(f"{name} needs at least {prop['minItems']} items.")
-        if prop.get("items_type") == "string" and any(not isinstance(item, str) or not item.strip() for item in value):
+        if prop.get("items_type") == "string" and isinstance(value, list) and any(not isinstance(item, str) or not item.strip() for item in value):
             raise ProviderError(f"{name} needs a list of nonempty strings.")
+        if prop.get("object_url") and isinstance(value, list):
+            url_key = prop["object_url"]
+            if any(not isinstance(item, dict) or not isinstance(item.get(url_key), str) or not item[url_key].strip() for item in value):
+                raise ProviderError(f"{name} needs a list of objects with a nonempty {url_key}.")
         if "maxLength" in prop and (not isinstance(value, str) or len(value) > prop["maxLength"]):
             raise ProviderError(f"{name} must be text up to {prop['maxLength']} characters.")
         if "item_max_length" in prop and any(not isinstance(item, str) or len(item) > prop["item_max_length"] for item in value):
@@ -1029,16 +1044,34 @@ REF_FIELDS = ("images", "image", "last_image", "keyframes", "reference_images", 
               "audios", "presenter_image", "presenter_audio", "guest_image", "guest_audio", "background_music")
 MODE_NAMES = {"text": "text-to-video", "frames": "frames", "frames_last": "frames", "refs": "references",
               "ref_edit": "reference edit", "edit": "video edit", "extend": "video extend",
-              "motion": "motion control", "avatar": "talking avatar"}
+              "motion": "motion control", "avatar": "talking avatar", "draft": "draft"}
 
 
 def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
-    """The endpoint and JSON body for one generation. The body always states the content filter choice: off
-    unless the caller turns it on."""
+    """The endpoint and JSON body for one generation. Image and video bodies state the content filter choice:
+    off unless the caller turns it on. 3D and music endpoints do not accept it."""
     path, payload = _model_payload(p, refs, job_index, models)
-    if models[p['model']].get('kind') != '3d':
+    if models[p['model']].get('kind') not in ('3d', 'audio'):
         payload[CONTENT_FILTER["key"]] = bool((p.get("options") or {}).get(CONTENT_FILTER["key"], CONTENT_FILTER["default"]))
     return path, payload
+
+
+def build_audio_payload(m: dict, p: dict, refs: list[str], job_index: int) -> tuple[str, dict]:
+    """A music model: prompt, requested duration, lyrics only when the box has text, and a seed only when one is
+    set. An empty lyrics box is an instrumental, so the field is left out. An unset seed is left out too: the
+    API rejects -1. Leftover image slots are not part of the request."""
+    del refs
+    prompt = (p.get("prompt") or "").strip()
+    if not prompt:
+        raise ProviderError("Prompt is required.")
+    payload: dict = {"prompt": prompt, "duration": clamp_duration(m, p.get("duration"))}
+    lyrics = str((p.get("options") or {}).get("lyrics") or "").strip()
+    if lyrics:
+        payload["lyrics"] = lyrics
+    seed = p.get("seed")
+    if m.get("seed") and seed not in (None, "", -1, "-1"):
+        payload["seed"] = int(seed) + job_index
+    return m["t2i"], payload
 
 
 def _model_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tuple[str, dict]:
@@ -1049,6 +1082,8 @@ def _model_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tu
         return build_mesh_payload(m, p, refs, job_index)
     if is_video(m):
         return build_video_payload(m, p, refs, job_index, models)
+    if m.get("kind") == "audio":
+        return build_audio_payload(m, p, refs, job_index)
     prompt = (p.get("prompt") or "").strip()
     payload: dict = {}
     if m.get("sequential"):
@@ -1367,11 +1402,29 @@ MODELS["flux2-klein"].update(family="flux-2-klein", base_price=0.01)   # 9B
 MODELS["seedream5-pro"].update(family="seedream-5-pro", base_price=0.045)   # 1.5k, its default tier
 MODELS["wavespeed-ai-hunyuan-3d-v3.6-image-to-3d"].update(family="hunyuan-3d-3.6-image-to-3d")
 
+# ACE Music v1 Flash (ACE-Step, released 2026-12-11). Schema from the WaveSpeed llms.txt for
+# wavespeed-ai/ace-music-v1-flash: prompt required, lyrics optional (empty is an instrumental), duration 10–600
+# seconds default 120, seed optional. Billed on the requested duration, rounded up to whole minutes, minimum one
+# minute, $0.05 a minute (120 s is $0.10). The live quote is the price; this note is the list rate. Output URLs
+# do not document a suffix, so a download keeps the URL's own suffix. Not a video: it stays out of the video catalog.
+MODELS["ace-music-flash"] = dict(
+    label="ACE Music v1 Flash", kind="audio",
+    t2i="wavespeed-ai/ace-music-v1-flash", edit="wavespeed-ai/ace-music-v1-flash",
+    no_aspect=True, aspects=["auto"], default_aspect="auto",
+    resolutions=[], default_resolution=None, formats=[], default_format=None,
+    max_refs=0, frames_max=0, refs_max=0, seed=True, negative=False, sequential=False,
+    count_per_request=1, needs_image=False, nsfw=False, no_prompt=False,
+    min_duration=10, max_duration=600, default_duration=120,
+    remote_price=True, default_visible=False,
+    options=[dict(key="lyrics", label="Lyrics", type="textarea", default="",
+                  help_key="Section tags such as [Verse] and [Chorus] on their own lines. Leave empty for an instrumental.")],
+)
+
 # Public release date of each model (the maker's launch or general availability; a variant WaveSpeed serves,
 # such as Spicy, Ultra or Multi, carries its base model's date). Shown when hovering a model in Options.
 # Researched 2026-11-06 from the makers' announcements and launch coverage. A model whose launch day could not
 # be confirmed has no date (P-H3 Image, Seedance 2.5 Turbo, Seedance 2.0 Turbo, Kling 4.0 Flash, WAN 3.0 Prime,
-# Seed3D 3.0, and HappyWan and HappyWan Prime: on 2026-12-07 launch coverage disagreed between Dec 5, 7 and 8 and
+# Seed3D 3.0, and HappyWan, HappyWan Prime and their Spicy variants: on 2026-12-07 launch coverage disagreed between Dec 5, 7 and 8 and
 # no Alibaba announcement or Model Studio page could be found).
 RELEASED = {
     # Sand AI's launch, MiniMax H3 Image Highspeed's first public API availability,
@@ -1433,11 +1486,25 @@ RELEASED = {
     # FLUX 3.1 Video: Black Forest Labs' general availability, 2026-12-09 (the release notes at
     # https://docs.bfl.ml/release-notes.md); the four WaveSpeed endpoints are that release.
     "flux31-video": "2026-12-09",
+    # PixVerse V7: the maker's posts on 2026-12-14 say it launches December 15
+    # (https://x.com/PixVerse). WaveSpeed already lists the API; the date is the maker's launch day.
+    "pixverse-v7": "2026-12-15",
+    # Meta Muse Video 2: Meta's launch on the Meta Model API and its apps, 2026-12-16
+    # (https://x.com/AIatMeta/status/2133323393197887676 and launch coverage that day). The five WaveSpeed
+    # endpoints are that release.
+    "muse-video2": "2026-12-16",
+    # ACE-Step ACE Music v1 Flash: the maker's release, 2026-12-11 (GitHub and Hugging Face). The WaveSpeed
+    # endpoint is that release, so it carries the base model's date.
+    "ace-music-flash": "2026-12-11",
     "flux3-klein": "2026-10-15", "flux2-klein": "2026-01-15", "z-image-turbo": "2025-11-27",
     "seedance20": "2026-02-12", "seedance20-spicy": "2026-02-12", "seedance20-mini": "2026-06-15",
     "seedance25": "2026-07-31", "seedance25-spicy": "2026-07-31",
     "kling26": "2025-12-03", "kling3": "2026-02-05", "kling-o3": "2026-02-05", "kling3-turbo": "2026-06-17",
     "kling4": "2026-10-15",
+    # Kling 4.5 Preview: Kuaishou's launch, 2026-12-14
+    # (https://kling.ai/blog/kling45preview-is-now-live-subscribers-get-early-access). The two WaveSpeed
+    # endpoints are that release. WaveSpeed has no draft-to-video endpoint for it.
+    "kling45": "2026-12-14",
     "happyhorse10": "2026-04-27", "happyhorse11": "2026-06-22",
     "gemini-omni11": "2026-08-27", "gemini-omni12": "2026-11-05",
     "veo31": "2025-10-15", "veo31-lite": "2026-03-31",
@@ -1447,7 +1514,7 @@ RELEASED = {
 for _key, _date in RELEASED.items():
     MODELS[_key]["released"] = _date
 for _m in MODELS.values():
-    if _m.get('kind') != '3d':
+    if _m.get('kind') not in ('3d', 'audio'):
         _m["options"] = [*_m["options"], CONTENT_FILTER]
 
 # How each model's prompt names its reference images, from the prompt field descriptions in GET /api/v3/models
@@ -1458,7 +1525,11 @@ for _m in MODELS.values():
 _REF_TAG_FAMILIES = {
     "@Image {n}": ("seedance25", "seedance25-turbo", "seedance25-spicy", "seedance20", "seedance20-turbo",
                    "seedance20-mini", "seedance20-spicy"),
-    "@Image{n}": ("kling4", "kling4-flash", "magi-2"),
+    "@Image{n}": ("kling4", "kling4-flash", "magi-2", "muse-video2"),   # Meta: tags are case-sensitive
+    # PixVerse V7 names each reference image image1, image2, … matching the ref_name sent with the image object.
+    "@image{n}": ("pixverse-v7",),
+    # Kling 4.5 Preview names the first frame @image_1 and the last frame @image_2.
+    "@image_{n}": ("kling45",),
     "<<<image_{n}>>>": ("kling3", "kling3-turbo", "kling-o3", "kling-image4-edit", "kling-image4-set"),
     "<Picture {n}>": ("minimax-h3", "p-h3", "minimax-h3-video", "minimax-h3-spicy"),
     "Image {n}": ("wan3", "wan3-prime", "wan3-spicy", "wan27-video", "wan27-spicy"),

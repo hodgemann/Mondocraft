@@ -2,7 +2,7 @@
 
 One configurable interface for artistic exploration with image, video and 3D models. The same prompt box, reference slots and results history work across different APIs, keeping the tools familiar as the ideas and models change.
 
-![The prompt box, model settings and Generate beside saved image results](docs/screenshots/console.png)
+![The prompt box, model settings and Generate beside image results found by a history search](docs/screenshots/console.png)
 
 An idea can develop through a series of variations, take a different direction with another model, or begin with something found in earlier work. Prompts, references and results stay together through that process. Each batch keeps its prompt and settings, so an earlier direction remains available to revisit and develop.
 
@@ -42,7 +42,7 @@ Generated files are saved on the computer running the app. Downloaded outputs ke
 
 ## Installation
 
-Download the [Windows x64 installer (1.143.1)](https://github.com/hodgemann/Mondocraft/releases/download/v1.143.1/Mondocraft-1.143.1-windows-x64-setup.exe) or its [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.143.1/Mondocraft-1.143.1-windows-x64-setup.exe.sha256).
+Download the [Windows x64 installer (1.148.1)](https://github.com/hodgemann/Mondocraft/releases/download/v1.148.1/Mondocraft-1.148.1-windows-x64-setup.exe) or its [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.148.1/Mondocraft-1.148.1-windows-x64-setup.exe.sha256).
 It bundles the runtime and dependencies. Choose an
 installation folder, then open **Mondocraft** from the Start menu. See
 [Windows installer](docs/windows-installer.md) for requirements, uninstall support

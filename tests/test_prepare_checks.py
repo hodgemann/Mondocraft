@@ -71,6 +71,36 @@ class PrepareChecksTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Private data must not be tracked'):
             checks.prepare(self.dest, self.root)
 
+    def track_link(self, name, target):
+        link = self.root / name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(target)
+        subprocess.run(['git', '-C', str(self.root), 'add', name], check=True)
+
+    def test_symlink_inside_the_source_points_at_the_copys_own_files(self):
+        skill = self.root / '.agents/skills/example'
+        skill.mkdir(parents=True)
+        (skill / 'SKILL.md').write_text('neutral skill')
+        subprocess.run(['git', '-C', str(self.root), 'add', '.agents'], check=True)
+        self.track_link('.claude/skills/example', '../../.agents/skills/example')
+        checks.prepare(self.dest, self.root)
+        copied = self.dest / '.claude/skills/example'
+        self.assertTrue(copied.is_symlink())
+        self.assertEqual(copied.resolve(), (self.dest / '.agents/skills/example').resolve())
+        self.assertEqual((copied / 'SKILL.md').read_text(), 'neutral skill')
+
+    def test_refuses_symlinks_that_leave_the_source_or_reach_private_data(self):
+        (self.base / 'outside.txt').write_text('outside')
+        (self.root / 'secrets').mkdir()
+        for i, (target, message) in enumerate((('../outside.txt', 'leaves the source'),
+                                               (str(self.root / 'server.py'), 'leaves the source'),
+                                               ('secrets', 'Private data'), ('config.json', 'Private data'))):
+            with self.subTest(target=target):
+                self.track_link('link', target)
+                with self.assertRaisesRegex(ValueError, message):
+                    checks.prepare(self.base / f'checks-{i}', self.root)
+                (self.root / 'link').unlink()
+
 
 if __name__ == '__main__':
     unittest.main()

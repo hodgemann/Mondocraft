@@ -212,6 +212,7 @@ const searchExcerpt = (text, query) => {
 /** A result's URL whose path ends in its file name, so a drag out of the browser drops a file with that name. */
 const fileURL = f => `/file/${encodeURIComponent(String(f).split(/[\\/]/).pop())}?p=${encodeURIComponent(f)}`;
 const isVidFile = f => /\.(mp4|mov|webm)$/i.test(f);
+const isAudFile = f => /\.(mp3|wav|flac|m4a|ogg|aac)$/i.test(f);
 const isModelFile = f => /\.(glb|gltf|fbx|obj|stl)$/i.test(f);
 const is3D = m => m?.kind === '3d';
 const isResultImage = f => /\.(png|jpe?g|webp|gif|avif)$/i.test(f);
@@ -253,6 +254,7 @@ const isImageFile = f => f.type.startsWith('image/');
 // ---- models ----
 const SOURCE_MODES = ['edit','extend','motion','avatar'], FOLLOWS_SOURCE = ['edit','extend','motion'];
 const isV = m => !!m && m.kind === 'video';
+const isAudio = m => !!m && m.kind === 'audio';
 const maxRefs = (m, mode) => isV(m)
   ? (m.mode_max && mode in m.mode_max ? m.mode_max[mode] : mode === 'refs' ? m.refs_max : m.frames_max)
   : m.max_refs;
@@ -298,7 +300,8 @@ function modelPickerHTML(server) {
   const grp = f => Object.entries(server.models).filter(([k, m]) => visible.has(k) && f(m))
     .map(([k, m]) => `<option value="${k}" data-tooltip="${esc(modelInfo(server, m))}">${esc(pickerLabel(server, k, m, visible))}</option>`).join('');
   const nsfw = server.nsfw_group ? grp(m => m.nsfw) : '';   // the provider names this group (WaveSpeed: Spicy); no name, no group
-  return `<optgroup label="${esc(t('Image'))}">${grp(m => !isV(m) && !is3D(m) && !m.nsfw)}</optgroup><optgroup label="${esc(t('Video'))}">${grp(m => isV(m) && !m.nsfw)}</optgroup>`
+  return `<optgroup label="${esc(t('Image'))}">${grp(m => !isV(m) && !is3D(m) && !isAudio(m) && !m.nsfw)}</optgroup><optgroup label="${esc(t('Video'))}">${grp(m => isV(m) && !m.nsfw)}</optgroup>`
+    + (Object.values(server.models).some(isAudio) ? `<optgroup label="${esc(t('Music'))}">${grp(isAudio)}</optgroup>` : '')
     + (Object.values(server.models).some(is3D) ? `<optgroup label="${esc(t('3D'))}">${grp(is3D)}</optgroup>` : '')
     + (nsfw ? `<optgroup label="${esc(server.nsfw_group)}">${nsfw}</optgroup>` : '');
 }
@@ -311,7 +314,8 @@ function modelChecksHTML(server) {
     return items.length ? `<div class="modelgroup"><label class="h">${esc(name)}</label><div class="modelgrid">` + items
       .map(([k, m]) => `<label class="chk" data-provider="${esc(m.provider || '')}" data-tooltip="${esc(modelInfo(server, m))}"><input type="checkbox" data-model-visible="${k}" ${visible.has(k)?'checked':''}>${esc(m.label)}${bag.has(k)?` <span aria-label="${esc(t('cheaper provider'))}">💰</span>`:''}<span class="disctag" data-disc-tag="${k}"${discTag(server, k)?'':' hidden'}>${discTag(server, k)}</span></label>`).join('') + '</div></div>' : '';
   };
-  return group(t('Image'), m => !isV(m) && !is3D(m) && !m.nsfw) + group(t('Video'), m => isV(m) && !m.nsfw) + group(t('3D'), is3D) + (server.nsfw_group ? group(server.nsfw_group, m => m.nsfw) : '');
+  return group(t('Image'), m => !isV(m) && !is3D(m) && !isAudio(m) && !m.nsfw) + group(t('Video'), m => isV(m) && !m.nsfw)
+    + group(t('Music'), isAudio) + group(t('3D'), is3D) + (server.nsfw_group ? group(server.nsfw_group, m => m.nsfw) : '');
 }
 /** The provider filter above the model checkboxes: All providers, then each provider with its model count, by name.
  * Empty when only one provider serves models. */
@@ -380,8 +384,8 @@ function apiInputsHTML(m, ctx, previous) {
     // edit and motion follow their source video unless these are set below; extend uses the duration box
     ...(FOLLOWS_SOURCE.includes(mode) ? [] : ['aspect_ratio']),
     ...(['edit','motion'].includes(mode) ? [] : ['duration']),
-    ...(plan && plan.field ? [plan.field, ...(plan.kind === 'frames' ? ['last_image','keyframes'] : [])] : [])]);
-  const labels = {script: t('Script'), language: t('Language'), presenter_image: t('Presenter image URL'),
+    ...(plan && plan.field ? [plan.field, ...(plan.kind === 'frames' ? ['last_image','keyframes','end_image_url'] : [])] : [])]);
+  const labels = {script: t('Script'), language: t('Language'), draft_id: t('Draft id'), presenter_image: t('Presenter image URL'),
     presenter_audio: t('Presenter audio URL'), guest_image: t('Guest image URL'), guest_audio: t('Guest audio URL'),
     background_music: t('Background music URL'), tier_labels: t('Tier labels')};
   return Object.entries(endpoint.fields).filter(([name]) => !handled.has(name)).map(([name, prop]) => {
@@ -536,6 +540,7 @@ function sourceHint(m, mode) {
   return join(video, imgs);
 }
 const optionLabel = o => t(o.label_key || o.label, o.label_vars);   // label_key: one translation key for a label that varies
+const optionHelp = (m, o) => o.help_key ? t(o.help_key) : is3D(m) && o.help ? t(o.help) : (o.help || '');
 function optionChoice(m, key, choice) {
   if (key === 'caption_style' || key === 'board_style') {
     const labels = {bold: t('Bold'), highlight: t('Highlight'), clean: t('Clean'), boxed: t('Boxed'),
@@ -544,9 +549,10 @@ function optionChoice(m, key, choice) {
   }
   return is3D(m) ? t(String(choice)) : choice;
 }
-const optionsHTML = m => m.options.map(o => is3D(m) ? {...o, label:optionLabel(o), help:o.help ? t(o.help) : ''} : {...o, label:optionLabel(o)}).map(o => o.type === 'bool'
+const optionsHTML = m => m.options.map(o => ({...o, label: optionLabel(o), help: optionHelp(m, o)})).map(o => o.type === 'bool'
   ? `<div class="chk"><input type="checkbox" id="opt_${o.key}" ${o.default?'checked':''}><label for="opt_${o.key}">${esc(o.label)}</label></div>`
   : o.type === 'text' ? `<div><label class="h" for="opt_${o.key}">${esc(o.label)}</label><input type="text" id="opt_${o.key}" placeholder="${esc(o.placeholder ?? 'https://…')}" value="${esc(o.default||'')}">${o.help?`<small class="dim">${esc(o.help)}</small>`:''}</div>`
+  : o.type === 'textarea' ? `<div><label class="h" for="opt_${o.key}">${esc(o.label)}</label><textarea id="opt_${o.key}">${esc(o.default||'')}</textarea>${o.help?`<small class="dim">${esc(o.help)}</small>`:''}</div>`
   : o.type === 'number' ? `<div><label class="h">${esc(o.label)}</label><input type="number" id="opt_${o.key}" value="${o.default}" ${o.minimum!=null?`min="${o.minimum}"`:''} ${o.maximum!=null?`max="${o.maximum}"`:''} step="${o.step||'any'}">${o.help?`<small class="dim">${esc(o.help)}</small>`:''}</div>`
   : `<div><label class="h">${esc(o.label)}</label><select id="opt_${o.key}">${o.choices.map(c => `<option value="${esc(c)}" ${c===o.default?'selected':''}>${esc(optionChoice(m,o.key,c))}</option>`).join('')}</select>${o.help?`<small class="dim">${esc(o.help)}</small>`:''}</div>`).join('');
 /** Whether each model option is shown: some only apply with or without reference images, or to the current endpoint. */
@@ -616,12 +622,14 @@ function movedAspectOrder(shown, order, from, to) {
 }
 function countView(server, m, isVideo, selected, optionCount) {
   const max = m.sequential ? m.max_count : (server.max_generations || 8), shown = m.sequential ? max : Math.max(max, selected);
+  const audio = isAudio(m);
   const seedNote = m.seed ? t('With a seed set, each uses seed+1, +2… so they differ.') : '', join = (...x) => x.filter(Boolean).join(' ');
   return {
     options: optionCount !== shown ? shown : null,   // rebuild the menu only when its length changes
     value: String(m.sequential ? Math.min(selected, max) : selected),
-    label: m.sequential ? t('Images from one request (max {n})', {n: max}) : isVideo ? t('Videos (max {n})', {n: max}) : t('Generations (max {n})', {n: max}),
+    label: m.sequential ? t('Images from one request (max {n})', {n: max}) : audio ? t('Songs (max {n})', {n: max}) : isVideo ? t('Videos (max {n})', {n: max}) : t('Generations (max {n})', {n: max}),
     hint: m.sequential ? t('One API call returns all the images.')
+      : audio ? join(t('Each song is its own paid request, billed on the requested length.'), seedNote)
       : isVideo ? join(m.needs_image && t('Needs a first-frame image.'), (m.duration_price_with_base
         ? t('Each video has a base charge plus a rate per requested second.')
         : m.no_prompt ? t('Each video is its own paid request, billed per second of input.') : t('Each video is its own paid request, billed per second of output.')), seedNote)
@@ -634,35 +642,45 @@ function countView(server, m, isVideo, selected, optionCount) {
     reset: a different model was chosen (options go back to their defaults); draftMode: a reopened draft's video mode;
     aspect: the aspect chosen before. Returns the values to show, with the chosen video mode and aspect. */
 function panel(server, form, refs, aspect, {reset = false, draftMode} = {}) {
-  const m = server.models[form.model], video = isV(m);
+  const m = server.models[form.model], video = isV(m), audio = isAudio(m);
   const mode0 = reset && video ? (m.modes.includes(draftMode) ? draftMode : m.default_mode || (m.modes.includes('refs') ? 'refs' : 'frames')) : form.rmode;
   const mode = video && !m.modes.includes(mode0) ? m.modes[0] : mode0;
   if (reset) form = {...form, opts: {}};
   const n = usedCount(refs), hasRefs = n > 0, ctx = {mode, n};
   const editing = video && SOURCE_MODES.includes(mode);
   const fixedShape = ideogramSourceShape(m, form) && (m.needs_image || hasRefs);
-  const modeAspects = video && (m.explicit_modes || editing || hasRefs) ? m['aspects_'+mode] : null;
+  const modeAspects = video && (m.explicit_modes || m.mode_aspects || editing || hasRefs) ? m['aspects_'+mode] : null;
   const aspects = fixedShape ? ['auto'] : video ? (modeAspects || m.aspects) : ((hasRefs && m.aspects_edit) || m.aspects);
   const prev = !reset && aspect;
   const chosen = aspects.includes(prev) ? prev : aspects.includes(m.default_aspect) ? m.default_aspect : aspects[0];
-  const auto = !video ? t('Auto') : editing ? (mode === 'avatar' ? t('Auto (follows the image)') : t('Auto (follows the source video)')) : t('Auto (follows the first frame)');
-  const allowed = video ? allowedDurations(m, ctx) : null;
+  const auto = !video ? t('Auto') : (m.video_style === 'kling45' && mode === 'text') ? t('Auto')
+    : editing ? (mode === 'avatar' ? t('Auto (follows the image)') : t('Auto (follows the source video)')) : t('Auto (follows the first frame)');
+  const allowed = (audio || video) ? allowedDurations(m, ctx) : null;
   const durMin = allowed?.[0] ?? m.min_duration, durMax = allowed?.[allowed.length-1] ?? m.max_duration;
   const resolutions = modelResolutionChoices(m, form, ctx);
+  const klingDraft = m.video_style === 'kling45' && mode === 'draft';
   return {
     model: form.model, mode, aspect: chosen,
-    showPrompt: !m.no_prompt && (!is3D(m) || !!m.mesh_schema?.prompt),
-    promptPlaceholder: is3D(m) ? t('Describe the 3D model…') : t('Describe the image…'),
-    modes: video ? Object.fromEntries(['frames','refs','ref_edit','edit','extend','motion','avatar',
+    showPrompt: !m.no_prompt && (!is3D(m) || !!m.mesh_schema?.prompt) && !klingDraft,
+    promptOptional: m.video_style === 'kling45' ? mode !== 'text'
+      : m.video_style === 'pixverse7' ? mode === 'frames' : null,
+    promptPlaceholder: is3D(m) ? t('Describe the 3D model…') : audio ? t('Describe the song…') : t('Describe the image…'),
+    modes: video ? Object.fromEntries(['frames','refs','ref_edit','edit','extend','motion','avatar','draft',
       ...(m.modes.includes('text') ? ['text'] : [])].map(x => [x, m.modes.includes(x)])) : null,
     showModes: video && m.modes.length > 1,
-    modeHint: !video ? null : mode === 'text' ? '' : editing ? sourceHint(m, mode) : (mode === 'refs' || mode === 'ref_edit') ? m.refs_hint
+    modeHint: !video ? null : mode === 'draft'
+      ? t("Paste the draft id from a 480p result. The duration is that draft's length, used for the 1080p price.")
+      : mode === 'text' ? '' : editing ? sourceHint(m, mode)
+      : (m.video_style === 'pixverse7' && mode === 'refs')
+        ? t('Name images image1, videos video1 and audio clips audio1. Refer to them as @image1, @video1 and @audio1.')
+      : (mode === 'refs' || mode === 'ref_edit') ? m.refs_hint
       : m.frames_max > 2 ? t('Slot 1 is the first frame and the last filled slot is the last frame; any in between are keyframes, in order.')
       : m.frames_max === 2 ? t('Slot 1 is the first frame; slot 2 is an optional last frame.') : t('The image is the first frame.'),
     aspectsHTML: aspectChipsHTML(aspects, chosen, auto),
-    showDuration: video && !['edit','motion','avatar'].includes(mode) && (!m.catalog_endpoints || !!catalogFields(m, ctx).duration),
-    hideRefs: !!m.media_clip_range || webpageLayout(m, form) || (is3D(m) && !m.max_refs),
-    duration: video ? {min: durMin, max: durMax, label: mode === 'extend' ? t('Added length ({min}–{max} s)', {min: durMin, max: durMax}) : t('Duration ({min}–{max} s)', {min: durMin, max: durMax}),
+    hideAspect: !!m.no_aspect || klingDraft,
+    showDuration: audio || (video && !['edit','motion','avatar'].includes(mode) && (mode === 'draft' || !m.catalog_endpoints || !!catalogFields(m, ctx).duration)),
+    hideRefs: !!m.media_clip_range || webpageLayout(m, form) || (is3D(m) && !m.max_refs) || audio || (m.video_style === 'kling45' && mode !== 'frames'),
+    duration: (audio || video) ? {min: durMin, max: durMax, label: video && mode === 'extend' ? t('Added length ({min}–{max} s)', {min: durMin, max: durMax}) : t('Duration ({min}–{max} s)', {min: durMin, max: durMax}),
       value: form.dur === '' ? m.default_duration : clampDur(m, ctx, form.dur)} : null,
     apiInputsHTML: ((m.catalog_endpoints || m.media_clip_range || is3D(m)) && apiInputsHTML(m, ctx, reset ? {} : form.apiInputs)) || null,
     resolutions, resolution: !reset && resolutions.includes(form.res) ? form.res : resolutions.includes(m.default_resolution) ? m.default_resolution : resolutions[0],
@@ -676,8 +694,18 @@ function panel(server, form, refs, aspect, {reset = false, draftMode} = {}) {
 
 // ---- prices ----
 const optionValues = (m, opts) => Object.fromEntries(m.options.map(o => [o.key, o.type === 'bool' ? opts[o.key]?.checked : opts[o.key]?.value]));
-const durationFor = (m, form, refs) => isV(m) ? clampDur(m, {mode: form.rmode, n: usedCount(refs)}, form.dur) : null;
+const durationFor = (m, form, refs) => (isV(m) || isAudio(m)) ? clampDur(m, {mode: form.rmode, n: usedCount(refs)}, form.dur) : null;
 const modelRefs = (m, form, refs) => webpageLayout(m, form) ? [] : refs;
+function kling45Error(m, mode, refs, inputs) {
+  if (m.video_style !== 'kling45') return null;
+  if (mode === 'frames' && !occupied(refs[0])) return t('Add a source image in reference slot 1.');
+  if (mode === 'draft' && !String(inputs.draft_id || '').trim()) return t('Paste a draft id.');
+  return null;
+}
+function requestRefs(m, form, refs) {
+  if (isAudio(m) || (m.video_style === 'kling45' && form.rmode !== 'frames')) return [];
+  return modelRefs(m, form, refs);
+}
 function mediaInputError(m, inputs) {
   if (!m.media_clip_range) return null;
   const [min, max] = m.media_clip_range, n = inputs.videos?.length || 0;
@@ -686,6 +714,9 @@ function mediaInputError(m, inputs) {
 function explicitModeError(m, mode, refs, inputs) {
   if (!m.explicit_modes) return null;
   if (mode === 'frames' && !occupied(refs[0])) return t('Add a source image in reference slot 1.');
+  // fal PixVerse references need an image or a video. Audio alone is not a reference.
+  if (m.video_style === 'pixverse7' && mode === 'refs' && !usedCount(refs) && !inputs.videos?.length)
+    return t('Add a reference image or video.');
   if (mode === 'refs' && !usedCount(refs) && !inputs.videos?.length && !inputs.audios?.length)
     return t('Add a reference image, video or audio clip.');
   return null;
@@ -703,9 +734,9 @@ function viewInputError(m, refs) {
 function quoteRequest(server, form, refs, aspect) {
   const m = server.models[form.model], inputs = parseApiInputs(form.apiInputList);
   if (inputs.error) return {error: inputs.error};
-  const mediaError = mediaInputError(m, inputs.value) || explicitModeError(m, form.rmode, refs, inputs.value);
+  const mediaError = mediaInputError(m, inputs.value) || explicitModeError(m, form.rmode, refs, inputs.value) || kling45Error(m, form.rmode, refs, inputs.value);
   if (mediaError) return {error: mediaError};
-  refs = modelRefs(m, form, refs);
+  refs = requestRefs(m, form, refs);
   const viewError = viewInputError(m, refs);
   if (viewError) return {error: viewError};
   if (m.needs_image && !usedCount(refs)) return {error: t('Add a source image in reference slot 1 to see the price.')};
@@ -715,12 +746,14 @@ function quoteRequest(server, form, refs, aspect) {
     duration: durationFor(m, form, refs), ref_mode: isV(m) ? form.rmode : null, api_inputs: inputs.value}};
 }
 const quoteButton = (quote, fx = USD) => ({text: t('Generate · {price}', {price: money(quote.total_after_discount_usd, fx)}),
-  title: quote.upper_bound ? t('Upper bound: source-sized edits are quoted at the highest rate for this quality.') : ''});
+  title: quote.output_only ? t('This price is the output only. Reference videos add their own seconds at the same rate.')
+    : quote.upper_bound ? t('Upper bound: source-sized edits are quoted at the highest rate for this quality.') : ''});
 /** Sum independently priced aspect ratios without rounding each displayed price first. */
 function aspectQuoteButton(entries, fx = USD) {
   if (entries.length === 1) return quoteButton(entries[0].quote, fx);
   const total = entries.reduce((n, e) => n + e.quote.total_after_discount_usd, 0);
-  return quoteButton({total_after_discount_usd: total, upper_bound: entries.some(e => e.quote.upper_bound)}, fx);
+  return quoteButton({total_after_discount_usd: total,
+    upper_bound: entries.some(e => e.quote.upper_bound), output_only: entries.some(e => e.quote.output_only)}, fx);
 }
 /** The Generate button for a model priced from the local tables, less WaveSpeed's discount. */
 function localPrice(server, form, refs, aspectCount = 1) {
@@ -744,14 +777,14 @@ function localPrice(server, form, refs, aspectCount = 1) {
 function generateRequest(server, form, refs, aspect) {
   const m = server.models[form.model], inputs = parseApiInputs(form.apiInputList);
   if (inputs.error) return {error: inputs.error};
-  const mediaError = mediaInputError(m, inputs.value) || explicitModeError(m, form.rmode, refs, inputs.value);
+  const mediaError = mediaInputError(m, inputs.value) || explicitModeError(m, form.rmode, refs, inputs.value) || kling45Error(m, form.rmode, refs, inputs.value);
   if (mediaError) return {error: mediaError};
-  refs = modelRefs(m, form, refs);
+  refs = requestRefs(m, form, refs);
   const viewError = viewInputError(m, refs);
   if (viewError) return {error: viewError};
   if (m.needs_image && !usedCount(refs)) return {error: t('Add a source image in reference slot 1.')};
   if (m.api_fields?.model && !inputs.value.model) return {error: t('Choose a source 3D model.')};
-  const takesPrompt = !m.no_prompt && (!is3D(m) || !!m.mesh_schema?.prompt);
+  const takesPrompt = !m.no_prompt && (!is3D(m) || !!m.mesh_schema?.prompt) && !(m.video_style === 'kling45' && form.rmode === 'draft');
   return {body: {model: form.model, prompt: takesPrompt ? form.prompt : '', negative: form.neg, aspect, resolution: form.res,
     format: m.formats.length ? form.fmt : null, options: optionValues(m, form.opts), api_inputs: inputs.value,
     seed: m.seed ? form.seed : null, count: +form.count || 1, save_prompt: takesPrompt && form.savePrompt,
@@ -868,7 +901,7 @@ const advancedValues = (port, entries, httpsPort = 9443) => ({listen_port: Numbe
 function newPrompt(allPrompts, text, kind) {
   if (!text.trim()) return {error: t('Paste a prompt first.')};
   if (allPrompts.some(p => (p.kind || 'image') === kind && p.text.trim() === text.trim()))
-    return {error: kind === '3d' ? t('This prompt is already in your saved 3D prompts.') : kind === 'video' ? t('This prompt is already in your saved video prompts.') : t('This prompt is already in your saved image prompts.')};
+    return {error: kind === '3d' ? t('This prompt is already in your saved 3D prompts.') : kind === 'video' ? t('This prompt is already in your saved video prompts.') : kind === 'audio' ? t('This prompt is already in your saved music prompts.') : t('This prompt is already in your saved image prompts.')};
   return {text: text.trim(), kind};
 }
 /** The "Max generations" box: {value} or {error}. */
@@ -931,10 +964,10 @@ const remixAnchor = (on, text) => on && text.trim() ? text : undefined;
 /** True while the prompt box still holds the last remix, unedited, for the same kind of model. */
 const remixShown = (remix, kind, text) => !!remix && remix.kind === kind && remix.prompt === text;
 function promptsHeader(kind, prompts, style = 'splice') {
-  const eligible = remixable(prompts).length, image = kind === 'image', v = {n: prompts.length};
+  const eligible = remixable(prompts).length, image = kind === 'image', audio = kind === 'audio', v = {n: prompts.length};
   const styled = style !== 'splice' && REMIX_STYLES[style] && REMIX_STYLES[style]().title;
-  return {button: kind === '3d' ? t('Saved 3D prompts ({n}) ▾', v) : image ? t('Saved image prompts ({n}) ▾', v) : t('Saved video prompts ({n}) ▾', v), remixDisabled: eligible < 2,
-    remixTitle: eligible < 2 ? (kind === '3d' ? t('Save at least two 3D prompts with 12 words each to remix them.') : image ? t('Save at least two text-to-image prompts with 12 words each to remix them.') : t('Save at least two video prompts with 12 words each to remix them.'))
+  return {button: kind === '3d' ? t('Saved 3D prompts ({n}) ▾', v) : audio ? t('Saved music prompts ({n}) ▾', v) : image ? t('Saved image prompts ({n}) ▾', v) : t('Saved video prompts ({n}) ▾', v), remixDisabled: eligible < 2,
+    remixTitle: eligible < 2 ? (kind === '3d' ? t('Save at least two 3D prompts with 12 words each to remix them.') : audio ? t('Save at least two music prompts with 12 words each to remix them.') : image ? t('Save at least two text-to-image prompts with 12 words each to remix them.') : t('Save at least two video prompts with 12 words each to remix them.'))
       : styled ? styled
       : image ? t('Create a new prompt by joining two saved text-to-image prompts at shared wording. Prompts used only with reference images are skipped.')
       : t('Create a new prompt by joining two saved prompts at shared wording.')};
@@ -957,6 +990,7 @@ function promptRows(prompts, rawQuery, lastDeleted, kind) {
 const promptsEmptyText = (query, kind) => query ? t('No matching prompts.') : kind === 'video'
   ? t('No saved video prompts yet. Tick “Save prompt when I generate” and they will be kept here for video models.')
   : kind === '3d' ? t('No saved 3D prompts yet. Tick “Save prompt when I generate” to keep them here.')
+  : kind === 'audio' ? t('No saved music prompts yet. Tick “Save prompt when I generate” and they will be kept here for music models.')
   : t('No saved image prompts yet. Tick “Save prompt when I generate” and they will be kept here for image models.');
 /** The viewer's search text as a literal pattern (no regular expressions): case is ignored and any run of white space
  *  matches any other, as the search does. Same as prompt_find_pattern in server.py. null for an empty search. */
@@ -1051,7 +1085,8 @@ function shapeOf(aspect) {
 }
 const batchKind = (models, b) => models[b.model]?.kind || b.kind
   || ((b.jobs || []).some(j => (j.files || []).some(isModelFile)) ? '3d'
-  : (b.jobs || []).some(j => (j.files || []).some(isVidFile)) ? 'video' : 'image');
+  : (b.jobs || []).some(j => (j.files || []).some(isVidFile)) ? 'video'
+  : (b.jobs || []).some(j => (j.files || []).some(isAudFile)) ? 'audio' : 'image');
 const dayOf = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; };
 /** The [start, end) of a date filter in seconds, for `now` (a Date); null keeps every date. Weeks start on Monday. */
 function dateSpan(f, now) {
@@ -1150,7 +1185,7 @@ function filtersHTML(choices, f, opened = []) {
   const same = f.prompt ? sec('prompt', t('Same prompt'), `<label class="chk"><input type="checkbox" data-rf="prompt" value="${esc(f.prompt)}" checked><span dir="auto">${esc(promptKey(f.prompt))}</span></label>`, ' rf-prompt') : '';
   const reset = `<button type="button" class="rf-reset" data-rf-clear data-tooltip="${esc(t('Clear filters'))}" aria-label="${esc(t('Clear filters'))}"${filtersActive(f) ? '' : ' disabled'}>`
     + '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.6"/><path d="M3 2.5v3h3"/></svg></button>';
-  return reset + same + sec('type', t('Type'), `<div class="rf-row">${radio('', t('All'))}${radio('image', t('Images'))}${radio('video', t('Videos'))}${radio('3d', t('3D'))}</div>`)
+  return reset + same + sec('type', t('Type'), `<div class="rf-row">${radio('', t('All'))}${radio('image', t('Images'))}${radio('video', t('Videos'))}${radio('audio', t('Music'))}${radio('3d', t('3D'))}</div>`)
     + sec('date', t('Date'), `<select data-rf="date" aria-label="${esc(t('Date'))}">${dates.map(([v, x]) => `<option value="${v}" ${f.date === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`
       + `<div class="rf-row rf-range"${f.date === 'range' ? '' : ' hidden'}><input type="date" data-rf="from" value="${esc(f.from || '')}" aria-label="${esc(t('From'))}"><span class="dim">–</span><input type="date" data-rf="to" value="${esc(f.to || '')}" aria-label="${esc(t('To'))}"></div>`)
     + sec('aspect', t('Aspect ratio'), `<div class="rf-row">${shape('', t('All'))}${shape('landscape', t('Landscape'))}${shape('portrait', t('Portrait'))}${shape('square', t('Square'))}</div>`
@@ -1210,11 +1245,14 @@ function batchSettings(models, b) {
 function batchHTML(models, b, when, saved, faveMark = ' +++', now = Date.now() / 1000) {
   const copyBtn = `<button class="act offline-ok" data-copy="${b.id}" data-tooltip="${esc(t('Copy prompt to clipboard'))}">${esc(t('⎘ Copy'))}</button>`;
   const tiles = b.jobs.flatMap(x => {
+    const finish = x.draft_id ? `<button class="act" data-finish-draft="${esc(x.draft_id)}" data-batch="${esc(b.id)}" data-tooltip="${esc(t('Finish at 1080p'))}">${esc(t('Finish at 1080p'))}</button>` : '';
     const files = x.files.map(f => isModelFile(f)
       ? `<div class="tile model"><button class="model-open offline-ok" data-model-result="${encodeURIComponent(f)}" draggable="true" data-tooltip="${esc(t('Open in 3D viewer'))}"><svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m32 5 24 14v27L32 60 8 46V19L32 5 32 32 8 19m24 13 24-13M32 32v28"/></svg><span>${esc(f.split(/[\\/]/).pop())}</span></button><div class="acts"><a class="act offline-ok" href="${fileURL(f)}" download>${esc(t('Download'))}</a>${copyBtn}</div></div>`
-      : (batchKind(models, b) === '3d' && !isVidFile(f) && !isResultImage(f) || /\.zip$/i.test(f)) ? `<div class="tile"><a class="offline-ok" href="${fileURL(f)}" download>${esc(f.split(/[\\/]/).pop())}</a></div>`
+      : ((batchKind(models, b) === '3d' && !isVidFile(f) && !isResultImage(f) && !isAudFile(f)) || /\.zip$/i.test(f)) ? `<div class="tile"><a class="offline-ok" href="${fileURL(f)}" download>${esc(f.split(/[\\/]/).pop())}</a></div>`
       : isVidFile(f)
-      ? `<div class="tile vid"><video src="${fileURL(f)}" data-result="${encodeURIComponent(f)}" draggable="true" controls preload="metadata" playsinline loop data-tooltip="${esc(t('Drag to an image reference slot for this frame, or to reference videos for the hosted video URL'))}" onloadedmetadata="this.parentNode.style.setProperty('--a',this.videoWidth/this.videoHeight)"></video>${revealButton(f)}${faveButton(x, f, faveMark)}<div class="acts"><button class="act" data-frame="1" data-tooltip="${esc(t('Use the frame you are paused on as a reference image. Scrub to the end to continue the shot from its last frame.'))}">${esc(t('⧉ Frame'))}</button>${copyBtn}</div></div>`
+      ? `<div class="tile vid"><video src="${fileURL(f)}" data-result="${encodeURIComponent(f)}" draggable="true" controls preload="metadata" playsinline loop data-tooltip="${esc(t('Drag to an image reference slot for this frame, or to reference videos for the hosted video URL'))}" onloadedmetadata="this.parentNode.style.setProperty('--a',this.videoWidth/this.videoHeight)"></video>${revealButton(f)}${faveButton(x, f, faveMark)}<div class="acts">${finish}<button class="act" data-frame="1" data-tooltip="${esc(t('Use the frame you are paused on as a reference image. Scrub to the end to continue the shot from its last frame.'))}">${esc(t('⧉ Frame'))}</button>${copyBtn}</div></div>`
+      : (isAudFile(f) || batchKind(models, b) === 'audio')
+      ? `<div class="tile aud"><audio src="${fileURL(f)}" controls preload="metadata" data-tooltip="${esc(t('Play this song'))}"></audio>${revealButton(f)}${faveButton(x, f, faveMark)}<div class="acts">${copyBtn}</div></div>`
       : `<div class="tile"><img onload="this.parentNode.style.setProperty('--a',this.naturalWidth/this.naturalHeight)" loading="lazy" decoding="async" src="${fileURL(f)}" data-full="${encodeURIComponent(f)}" data-tooltip="${esc(t('Drag to a reference slot or click to view full size'))}" draggable="true">${revealButton(f)}${faveButton(x, f, faveMark)}<div class="acts"><button class="act" data-useref="${encodeURIComponent(f)}" data-tooltip="${esc(t('Use as reference image'))}">${esc(t('⧉ Ref'))}</button>${copyBtn}</div></div>`);
     if (x.status === 'done' || x.status === 'saved-only') return files;
     if (x.status === 'failed') return [...files, `<div class="tile bad"><div>${esc(outboundError(x.error)||t('failed'))}</div><button data-retry="${x.id}" data-tooltip="${esc(x.resumable?t('Continue the existing WaveSpeed request'):t('Submit a new WaveSpeed request'))}">${esc(x.resumable?t('Resume'):t('Retry'))}</button><div class="acts">${copyBtn}</div></div>`];
@@ -1280,7 +1318,7 @@ function promptPopoverPlace(pane, rect, popHeight, innerHeight) {
 function defaultsFromForm(m, form, aspect, aspectOrder = []) {
   const video = isV(m);
   return {
-    ...(video ? {ref_mode: form.rmode, duration: form.dur} : {}),
+    ...(video ? {ref_mode: form.rmode, duration: form.dur} : isAudio(m) ? {duration: form.dur} : {}),
     aspect, ...(aspectOrder.length ? {aspect_order: [...aspectOrder]} : {}), resolution: form.res, format: m.formats.length ? form.fmt : null,
     options: optionValues(m, form.opts), api_inputs: form.apiInputs,
     ...(m.negative ? {negative: form.neg} : {}), ...(m.seed ? {seed: form.seed} : {}),
@@ -1365,7 +1403,7 @@ function debugInfoText(server, form, info) {
     `API keys: ${keys || 'none'}`,
     `Model: ${devPage(server, form, '').model}${m.kind ? ' [' + m.kind + ']' : ''}`,
     ...(isV(m) && m.modes ? [`Mode: ${form.rmode}`] : []),
-    `Aspect ratios: ${(info.aspects || []).join(', ') || '(none)'}; resolution ${form.res || '-'}; format ${form.fmt || '-'}` + (isV(m) ? `; duration ${form.dur || '-'}` : ''),
+    `Aspect ratios: ${(info.aspects || []).join(', ') || '(none)'}; resolution ${form.res || '-'}; format ${form.fmt || '-'}` + ((isV(m) || isAudio(m)) ? `; duration ${form.dur || '-'}` : ''),
     `Generations: ${form.count}; seed ${form.seed || 'random'}; reference slots filled ${filled.length} of ${(info.refs || []).length}`,
     ...(opts.length ? [`Options: ${opts.join(', ')}`] : []),
     ...((form.apiInputList || []).length ? [`Additional inputs: ${form.apiInputList.map(e => e.name + (e.value ? ' (set)' : '')).join(', ')}`] : []),
@@ -1384,7 +1422,7 @@ function transferPromptRows(prompts, rawQuery, selected = []) {
   return { keys: matches.map(p => p.key),
     all: !matches.length || !shownPicked ? 'none' : shownPicked === matches.length ? 'all' : 'some',
     count: tn(prompts.length, '{selected} selected · {n} prompt', '{selected} selected · {n} prompts', {selected: selected.length}),
-    html: matches.map(p => `<label class="pvrow"><input type="checkbox" class="pvpick" data-transfer-key="${esc(p.key)}"${picked.has(p.key) ? ' checked' : ''} aria-label="${esc(t('Select this prompt'))}"><span class="pvtext" dir="auto">${esc(p.text)}</span><small class="dim">${esc(t(p.kind === 'video' ? 'Video prompts' : p.kind === '3d' ? '3D prompts' : 'Image prompts'))}</small></label>`).join('')
+    html: matches.map(p => `<label class="pvrow"><input type="checkbox" class="pvpick" data-transfer-key="${esc(p.key)}"${picked.has(p.key) ? ' checked' : ''} aria-label="${esc(t('Select this prompt'))}"><span class="pvtext" dir="auto">${esc(p.text)}</span><small class="dim">${esc(t(p.kind === 'video' ? 'Video prompts' : p.kind === '3d' ? '3D prompts' : p.kind === 'audio' ? 'Music prompts' : 'Image prompts'))}</small></label>`).join('')
       || `<div class="pvrow dim">${esc(t(prompts.length ? 'No matching prompts.' : 'No saved prompts.'))}</div>` };
 }
 
@@ -1417,7 +1455,7 @@ function workspaceThemeOnSwitch(ws, lastId) {
 
 return deepFreeze({
   esc, deepFreeze, setAt, t, tn, archiveError, outboundError, networkError, apiError, setLanguage, locale, languageCode, matchLanguage, chosenLanguage, languageLocale, languageOptionsHTML, languageDir,
-  USD, localeCurrency, chosenCurrency, fxOf, priceFx, money, countText, currencyOptionsHTML, currencyNote, frameTime, frameDuration, frameStepTime, one, searchExcerpt, fileURL, isVidFile, isModelFile, is3D, isVideoInputFile, isImageFile,
+  USD, localeCurrency, chosenCurrency, fxOf, priceFx, money, countText, currencyOptionsHTML, currencyNote, frameTime, frameDuration, frameStepTime, one, searchExcerpt, fileURL, isVidFile, isAudFile, isModelFile, is3D, isAudio, isVideoInputFile, isImageFile,
   SOURCE_MODES, FOLLOWS_SOURCE, isV, maxRefs, slotPlan, catalogMode, catalogFields, availableRes, allowedDurations, clampDur,
   providerName, releasedText, modelInfo, pickerVisible, pickerLabel, modelPickerHTML, modelChecksHTML, discTag, providerFilterHTML, modelCountText, cheaperView,
   parseApiInputs, apiInputsHTML, droppedVideo, addVideoUrl,

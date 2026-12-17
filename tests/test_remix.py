@@ -391,7 +391,7 @@ class ContentFilterTests(Base):
     """WaveSpeed's content filter is shown on every WaveSpeed model, off by default, and every request states it."""
 
     def test_every_wavespeed_model_offers_it_off(self):
-        ws = [m for m in self.s.MODELS.values() if m["provider"] == "wavespeed" and m.get('kind') != '3d']
+        ws = [m for m in self.s.MODELS.values() if m["provider"] == "wavespeed" and m.get('kind') not in ('3d', 'audio')]
         self.assertTrue(ws)
         for m in ws:
             opt = [o for o in m["options"] if o["key"] == "enable_content_filter"]
@@ -400,6 +400,8 @@ class ContentFilterTests(Base):
             self.assertTrue(opt[0]["every_endpoint"])
         self.assertFalse(any(o["key"] == "enable_content_filter" for m in self.s.MODELS.values()
                              if m["provider"] == "bfl" for o in m["options"]))
+        self.assertFalse(any(o["key"] == "enable_content_filter" for m in self.s.MODELS.values()
+                             if m.get("kind") == "audio" for o in m["options"]))
 
     def test_requests_send_the_choice(self):
         p = dict(model="seedream5-pro", prompt="a heron", aspect="1:1", resolution="2k", format="png", options={})
@@ -495,7 +497,7 @@ class ImageCatalogTests(Base):
         labels = {m["label"] for m in self.s.MODELS.values() if not self.s.is_video(m)}
         self.assertTrue(expected <= labels, expected - labels)
         self.assertEqual(len([m for m in self.s.MODELS.values()
-                              if m.get("remote_price") and m.get('kind') != '3d' and not self.s.is_video(m) and m["provider"] == "wavespeed"]), 39)
+                              if m.get("remote_price") and m.get('kind') not in ('3d', 'audio') and not self.s.is_video(m) and m["provider"] == "wavespeed"]), 39)
         self.assertTrue(all(k in self.s.visible_models() for k in self.s.DEFAULT_VISIBLE_MODELS))
         self.assertFalse(any(k in self.s.visible_models() for k, m in self.s.MODELS.items()
                              if m.get("remote_price") and not m.get("default_visible")))
@@ -1243,11 +1245,17 @@ class ReleaseDateTests(Base):
         import datetime
         undated = {k for k, m in self.s.MODELS.items() if not m.get("released")}
         self.assertEqual(undated, {"p-h3", "seedance25-turbo", "seedance20-turbo",
-                                   "wan3-prime", "happywan", "happywan-prime", "kling4-flash", "meshy-relief",
+                                   "wan3-prime", "happywan", "happywan-prime", "happywan-prime-spicy", "happywan-spicy",
+                                   "kling4-flash", "meshy-relief",
                                    "bytedance-seed3d-3.0-image-to-3d"})
         for k, m in self.s.MODELS.items():
             if m.get("released"):
-                self.assertLessEqual(datetime.date.fromisoformat(m["released"]), datetime.date.today(), k)
+                # PixVerse names December 15, 2026 as its launch. The catalog carries that day even when
+                # this check runs the day before.
+                limit = datetime.date.today()
+                if k in ("pixverse-v7", "fal-pixverse-v7"):
+                    limit = max(limit, datetime.date(2026, 12, 15))
+                self.assertLessEqual(datetime.date.fromisoformat(m["released"]), limit, k)
 
 
 class AdvancedOptionsTests(Base):
@@ -1317,7 +1325,15 @@ class GenerationLimitTests(Base):
     def test_mcp_reports_accepted_count_above_picker_limit(self):
         self.s.save_config({"download_dir": str(self.tmp / "dl"), "max_generations": 2})
         import mcp_server
-        self.assertEqual(mcp_server.call_tool("mondocraft_list_models", {})["gpt2"]["max_count"], 2)
+        listed = mcp_server.call_tool("mondocraft_list_models", {})
+        self.assertEqual(listed["gpt2"]["max_count"], 2)
+        self.assertEqual(listed["fal-kling45"]["kind"], "video")
+        self.assertEqual(listed["fal-kling45"]["aspects_with_refs"], [])
+        self.assertEqual(listed["ace-music-flash"]["kind"], "audio")
+        self.assertEqual(listed["ace-music-flash"]["duration_range"], [10, 600])
+        self.assertEqual(listed["ace-music-flash"]["default_duration"], 120)
+        self.assertEqual(listed["pixverse-v7"]["kind"], "video")
+        self.assertTrue(listed["pixverse-v7"]["aspects_with_refs"])
         b = self.gen(count=3)
         self.assertEqual(mcp_server.call_tool("mondocraft_get_batch", {"batch_id": b["id"]})["accepted_generations"], 3)
         with self.assertRaisesRegex(ValueError, "whole number"):
@@ -1704,6 +1720,19 @@ class VideoTests(Base):
         self.assertTrue(path.endswith("wavespeed-ai/minimax-h3/image-to-video-spicy"))
         self.assertEqual((body["image"], body["last_image"]), (self.U[0], self.U[1]))
 
+    def test_happywan_spicy_tiers_take_a_first_and_optional_last_frame(self):
+        for key, base in (("happywan-prime-spicy", "alibaba/happywan-prime"), ("happywan-spicy", "alibaba/happywan")):
+            m = self.s.MODELS[key]
+            self.assertTrue(m["nsfw"] and m["needs_image"])
+            self.assertEqual(m["modes"], ["frames"])
+            self.assertEqual((m["frames_max"], m["max_duration"], m["default_resolution"]), (2, 45, "720p"))
+            self.assertIn("21:9", m["aspects_frames"])
+            _, (path, body) = self.vid(key, self.U[:2], prompt="", aspect="21:9", duration=45, resolution="1080p")
+            self.assertTrue(path.endswith(base + "/image-to-video-spicy"))
+            self.assertEqual((body["image"], body["last_image"], body["duration"], body["aspect_ratio"], body["resolution"]),
+                             (self.U[0], self.U[1], 45, "21:9", "1080p"))
+            self.assertNotIn("prompt", body)
+
     def test_original_video_models_remain_in_the_picker_by_default(self):
         for key in ("seedance25", "seedance20", "kling4", "wan3"):
             self.assertIn(key, self.s.DEFAULT_VISIBLE_MODELS)
@@ -1711,7 +1740,8 @@ class VideoTests(Base):
             if model.get("catalog_endpoints") and key not in ("seedance25", "seedance20", "kling4", "wan3"):
                 self.assertNotIn(key, self.s.DEFAULT_VISIBLE_MODELS)
         self.assertEqual([k for k, m in self.s.MODELS.items() if m.get("nsfw")], ["seedance25-spicy", "seedance20-spicy", "wan3-spicy",
-                                                                                     "minimax-h3-spicy", "wan27-spicy", "wan26-spicy"])
+                                                                                     "minimax-h3-spicy", "wan27-spicy", "wan26-spicy",
+                                                                                     "happywan-prime-spicy", "happywan-spicy"])
 
     def test_new_video_catalog_covers_screenshot_and_endpoint_fields(self):
         expected = {"Seedance 2.5", "Seedance 2.0", "Kling 4.0", "Wan 3.0", "Seedance 2.5 Turbo", "Seedance 2.0 Turbo", "Seedance 2.0 Mini", "MiniMax H3",
@@ -1719,7 +1749,7 @@ class VideoTests(Base):
                     "WAN 2.7", "WAN 2.6", "WAN 2.5", "Happy Horse 1.1", "Happy Horse 1.0",
                     "Kling 2.6", "Gemini Omni 1.2 Flash", "Gemini Omni 1.1 Flash", "Veo 3.1", "Veo 3.1 Lite",
                     "Vidu Q4", "Vidu Q3", "Hailuo 2.3", "Grok Imagine 1.5", "Grok Imagine", "MiniMax H3 2K",
-                    "MAGI-2", "FLUX 3.1 Video", "Copycat Ranking", "Copycat Podcast", "Copycat Interview", "Copycat Talking"}
+                    "MAGI-2", "Kling 4.5 Preview", "PixVerse V7", "FLUX 3.1 Video", "Muse Video 2", "Copycat Ranking", "Copycat Podcast", "Copycat Interview", "Copycat Talking"}
         wavespeed = {k: m for k, m in self.s.MODELS.items() if m["provider"] == "wavespeed"}
         added = {m["label"] for m in wavespeed.values() if m.get("catalog_endpoints") and not m.get("nsfw")}
         self.assertEqual(added, expected)
@@ -1739,6 +1769,124 @@ class VideoTests(Base):
                 self.assertEqual(path, endpoint["id"])
                 self.assertFalse(set(payload) - set(endpoint["fields"]) - {"enable_content_filter"}, (key, mode, payload))
                 self.assertFalse(set(endpoint["required"]) - set(payload), (key, mode, payload))
+
+    def test_pixverse_v7_references_are_named_objects_and_starts_unchecked(self):
+        m = self.s.MODELS["pixverse-v7"]
+        self.assertEqual((m["label"], m["released"]), ("PixVerse V7", "2026-12-15"))
+        self.assertFalse(m.get("default_visible"))
+        self.assertNotIn("pixverse-v7", self.s.DEFAULT_VISIBLE_MODELS)
+        p = dict(model="pixverse-v7", prompt="a fox runs", aspect="16:9", resolution="720p",
+                 duration=5, ref_mode="refs", options={o["key"]: o["default"] for o in m["options"]})
+        path, payload = self.s.build_payload(p, ["https://example.com/a.png"], 0)
+        self.assertEqual(path, "pixverse/pixverse-v7/reference-to-video")
+        self.assertEqual(payload["images"], [{"image": "https://example.com/a.png", "ref_name": "image1"}])
+        self.assertNotIn("type", payload["images"][0])
+        self.assertIs(payload["generate_audio_switch"], True)
+        self.assertNotIn("seed", payload)
+
+    def test_kling45_preview_is_text_and_frames_and_starts_unchecked(self):
+        m = self.s.MODELS["kling45"]
+        self.assertEqual((m["label"], m["released"], m["ref_tag"]),
+                         ("Kling 4.5 Preview", "2026-12-14", "@image_{n}"))
+        self.assertFalse(m.get("default_visible"))
+        self.assertNotIn("kling45", self.s.DEFAULT_VISIBLE_MODELS)
+        self.assertEqual(m["modes"], ["text", "frames"])
+        self.assertEqual((m["default_resolution"], m["default_duration"]), ("1080p", 5))
+        self.assertEqual((m["durations"][0], m["durations"][-1]), (3, 45))
+        self.assertEqual(m["aspects"], ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"])
+        self.assertEqual(m["aspects_frames"], ["auto"])
+        opts = {o["key"]: o["default"] for o in m["options"]}
+        text = dict(model="kling45", prompt="a fox runs", aspect="16:9", resolution="1080p",
+                    duration=5, ref_mode="text", options=opts)
+        path, payload = self.s.build_payload(text, [], 0)
+        self.assertEqual(path, "kwaivgi/kling-v4.5-preview/text-to-video")
+        self.assertEqual(payload, {"prompt": "a fox runs", "aspect_ratio": "16:9", "resolution": "1080p",
+                                   "duration": 5, "enable_content_filter": False})
+        _, wide = self.s.build_payload({**text, "aspect": "21:9", "duration": 3}, [], 0)
+        self.assertEqual((wide["aspect_ratio"], wide["duration"]), ("21:9", 3))
+        _, four = self.s.build_payload({**text, "aspect": "4:3"}, [], 0)
+        self.assertEqual(four["aspect_ratio"], "4:3")
+        frames = dict(model="kling45", prompt="@image 1 meets @image 2", aspect="auto", resolution="1080p",
+                      duration=45, ref_mode="frames", options=opts,
+                      refs=[{"url": u, "slot": i} for i, u in enumerate(self.U[:2])])
+        path, payload = self.s.build_payload(frames, self.U[:2], 0)
+        self.assertEqual(path, "kwaivgi/kling-v4.5-preview/image-to-video")
+        self.assertEqual((payload["image"], payload["last_image"], payload["prompt"]),
+                         (self.U[0], self.U[1], "@image_1 meets @image_2"))
+        self.assertEqual((payload["resolution"], payload["duration"]), ("1080p", 45))
+        self.assertNotIn("aspect_ratio", payload)
+        _, one = self.s.build_payload({**frames, "prompt": "a fox runs", "duration": 5, "resolution": "480p",
+                                       "refs": [{"url": self.U[0], "slot": 0}]}, self.U[:1], 0)
+        self.assertEqual((one["image"], one["resolution"], one["duration"]), (self.U[0], "480p", 5))
+        self.assertNotIn("last_image", one)
+        with self.assertRaisesRegex(self.s.provider.ProviderError, "image in slot 1"):
+            self.s.build_payload({**frames, "refs": []}, [], 0)
+        with self.assertRaisesRegex(self.s.provider.ProviderError, "no images in text-to-video"):
+            self.s.build_payload(text, self.U[:1], 0)
+        with self.assertRaisesRegex(ValueError, "Prompt is required"):
+            self.s.start_batch({**text, "prompt": "  ", "count": 1, "refs": []})
+        with self.assertRaisesRegex(ValueError, "reference slot 1"):
+            self.s.start_batch({**frames, "prompt": "a fox runs", "count": 1, "refs": []})
+
+    def test_muse_video2_covers_its_five_endpoints_and_starts_unchecked(self):
+        m, base = self.s.MODELS["muse-video2"], "meta/muse-video-2/"
+        self.assertEqual((m["label"], m["released"], m["ref_tag"]), ("Muse Video 2", "2026-12-16", "@Image{n}"))
+        self.assertNotIn("muse-video2", self.s.DEFAULT_VISIBLE_MODELS)
+        self.assertEqual({mode: e["id"] for mode, e in m["catalog_endpoints"].items()},
+                         {"text": base + "text-to-video", "frames": base + "image-to-video",
+                          "refs": base + "reference-to-video", "edit": base + "video-edit", "extend": base + "video-extend"})
+        self.assertEqual(m["modes"], ["frames", "refs", "edit", "extend"])
+        self.assertEqual(m["mode_max"], {"frames": 1, "refs": 20, "edit": 20, "extend": 20})
+        self.assertEqual((m["min_duration"], m["max_duration"], m["default_duration"]), (4, 30, 5))
+        self.assertEqual((m["resolutions"], m["default_resolution"]), ([], None))   # always 720p: no field to send
+        self.assertEqual(m["aspects"], ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"])
+        video, audio = "https://example.com/source.mp4", "https://example.com/voice.mp3"
+        p = dict(model="muse-video2", prompt="a fox runs", aspect="21:9", resolution=None, duration=30, options={})
+        self.assertEqual(self.s.build_payload(p, [], 0),
+                         (base + "text-to-video", {"prompt": "a fox runs", "duration": 30, "aspect_ratio": "21:9",
+                                                   "enable_content_filter": False}))
+        # One first frame; Auto leaves the shape out, so the clip follows the image.
+        frames = {**p, "aspect": "auto", "ref_mode": "frames", "duration": 2}
+        self.assertEqual(self.s.build_payload(frames, self.U[:1], 0),
+                         (base + "image-to-video", {"prompt": "a fox runs", "duration": 4, "image": self.U[0],
+                                                    "enable_content_filter": False}))
+        with self.assertRaisesRegex(self.s.provider.ProviderError, "at most 1 images"):
+            self.s.build_payload(frames, self.U[:2], 0)
+        refs = {**p, "prompt": "@image 1 greets @image 2", "ref_mode": "refs", "api_inputs": {"reference_audios": [audio]},
+                "refs": [{"url": u, "slot": i} for i, u in enumerate(self.U[:2])]}
+        path, body = self.s.build_payload(refs, self.U[:2], 0)
+        self.assertEqual((path, body["prompt"], body["reference_images"], body["reference_audios"], body["aspect_ratio"]),
+                         (base + "reference-to-video", "@Image1 greets @Image2", self.U[:2], [audio], "21:9"))
+        with self.assertRaisesRegex(self.s.provider.ProviderError, "at most 5"):
+            self.s.build_payload({**refs, "api_inputs": {"reference_audios": [audio] * 6}}, self.U[:2], 0)
+        # Edit keeps the source's length; extend sends the length of the new footage. Neither has a shape field.
+        source = {**p, "aspect": "auto", "duration": 12, "api_inputs": {"video": video}}
+        self.assertEqual(self.s.build_payload({**source, "ref_mode": "edit"}, self.U[:1], 0),
+                         (base + "video-edit", {"prompt": "a fox runs", "video": video, "reference_images": self.U[:1],
+                                                "enable_content_filter": False}))
+        self.assertEqual(self.s.build_payload({**source, "ref_mode": "extend"}, [], 0),
+                         (base + "video-extend", {"prompt": "a fox runs", "video": video, "duration": 12,
+                                                  "enable_content_filter": False}))
+        for mode in ("edit", "extend"):
+            with self.assertRaisesRegex(self.s.provider.ProviderError, "source video"):
+                self.s.build_payload({**source, "ref_mode": mode, "api_inputs": {}}, [], 0)
+
+    def test_ace_music_flash_sends_lyrics_duration_and_seed_and_starts_unchecked(self):
+        m = self.s.MODELS["ace-music-flash"]
+        self.assertEqual((m["kind"], m["released"]), ("audio", "2026-12-11"))
+        self.assertFalse(m.get("default_visible"))
+        self.assertNotIn("ace-music-flash", self.s.DEFAULT_VISIBLE_MODELS)
+        path, payload = self.s.build_payload(dict(model="ace-music-flash", prompt="a quiet piano", duration=120,
+                                                   options={"lyrics": "  [Verse]\nhello  "}),
+                                              ["https://example.com/leftover.png"], 0)
+        self.assertEqual(path, "wavespeed-ai/ace-music-v1-flash")
+        self.assertEqual(payload, {"prompt": "a quiet piano", "duration": 120, "lyrics": "[Verse]\nhello"})
+        _, bare = self.s.build_payload(dict(model="ace-music-flash", prompt="hum", duration=9, seed=-1, options={}), [], 0)
+        self.assertEqual(bare, {"prompt": "hum", "duration": 10})
+        _, seeded = self.s.build_payload(dict(model="ace-music-flash", prompt="hum", duration=120, seed=4, options={}), [], 1)
+        self.assertEqual(seeded["seed"], 5)
+        with self.assertRaises(self.s.provider.ProviderError):
+            self.s.build_payload(dict(model="ace-music-flash", prompt="  ", duration=120, options={}), [], 0)
 
     def test_gemini_omni_12_edit_mode_takes_a_source_video_and_no_images(self):
         m = self.s.MODELS["gemini-omni12"]
@@ -1763,7 +1911,7 @@ class VideoTests(Base):
         self.assertEqual(edit["seedance25-turbo"], "bytedance/seedance-2.5/video-edit-turbo")
         self.assertEqual(set(edit), {"seedance25", "seedance20", "kling4", "wan3", "seedance25-turbo", "seedance20-turbo", "seedance20-mini", "minimax-h3-video",
                                      "wan3-prime", "happywan", "happywan-prime", "kling4-flash", "kling-o3", "wan27-video", "happyhorse10",
-                                     "gemini-omni12", "gemini-omni11", "grok", "flux31-video"})
+                                     "gemini-omni12", "gemini-omni11", "grok", "flux31-video", "muse-video2"})
         for key in edit:
             self.assertIn("edit", self.s.MODELS[key]["modes"])
 
@@ -1942,7 +2090,9 @@ class PromptKindTests(Base):
         self.assertEqual([p["text"] for p in self.s.list_prompts("video")], ["a pasted pan"])
         self.assertEqual([p["text"] for p in self.s.list_prompts("image")], ["a pasted fox"])
         with self.assertRaises(ValueError):
-            self.s.save_prompt("x", "", kind="audio")
+            self.s.save_prompt("x", "", kind="clip")
+        self.s.save_prompt("a quiet piano", "", kind="audio")
+        self.assertEqual([p["text"] for p in self.s.list_prompts("audio")], ["a quiet piano"])
 
     def test_image_remix_skips_prompts_used_only_with_reference_images(self):
         fox = "a red fox sleeps under a tall oak tree in the quiet morning forest light with mist"
@@ -2593,9 +2743,20 @@ class McpTests(Base):
         init = self.m.handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}})
         self.assertEqual(init["result"]["serverInfo"]["name"], "mondocraft")
         self.assertIsNone(self.m.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
-        names = {t["name"] for t in self.m.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]}
+        tools = self.m.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
+        names = {t["name"] for t in tools}
         self.assertTrue({"mondocraft_generate", "mondocraft_remix", "mondocraft_get_draft", "mondocraft_estimate_cost"} <= names)
+        by_name = {t["name"]: t for t in tools}
+        self.assertIn("draft", by_name["mondocraft_generate"]["inputSchema"]["properties"]["ref_mode"]["enum"])
+        self.assertIn("audio", by_name["mondocraft_list_prompts"]["inputSchema"]["properties"]["kind"]["enum"])
         self.assertIn("error", self.m.handle({"jsonrpc": "2.0", "id": 3, "method": "nope"}))
+        draft = self.m._params(dict(model="fal-kling45", prompt="", ref_mode="draft", duration=8,
+                                    api_inputs={"draft_id": "abc"}))
+        self.m._check(draft, self.m._model(dict(model="fal-kling45")))
+        self.assertEqual(draft["ref_mode"], "draft")
+        song = self.m._params(dict(model="ace-music-flash", prompt="a quiet piano", duration=5))
+        with self.assertRaisesRegex(self.m.ToolError, "10-600"):
+            self.m._check(song, self.m._model(dict(model="ace-music-flash")))
 
     def test_generate_requires_consent_cap_and_respects_it(self):
         MOCK["submits"].clear()
@@ -2639,7 +2800,12 @@ class McpTests(Base):
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
             {"jsonrpc": "2.0", "method": "notifications/initialized"},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"})) + "\n"
-        out = subprocess.run([sys.executable, str(Path(self.m.__file__)), ], input=req.replace("\\n", "\n"), capture_output=True, text=True, timeout=30)
+        # The neutral Test workspace stands in for the main workspace's private files, so the subprocess never reads
+        # the user's history: load_history alone outlasts this timeout on a large history.jsonl. Same switch as
+        # tools/ui_check.js uses; the timeout itself stays as it is.
+        neutral = Path(self.m.__file__).resolve().parent / "workspaces" / "test"
+        env = {**os.environ, "MONDOCRAFT_DATA_FOLDER": str(neutral)}
+        out = subprocess.run([sys.executable, str(Path(self.m.__file__)), ], input=req.replace("\\n", "\n"), capture_output=True, text=True, timeout=30, env=env)
         lines = [json.loads(x) for x in out.stdout.splitlines()]
         self.assertEqual([x["id"] for x in lines], [1, 2])
 

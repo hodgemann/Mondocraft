@@ -37,6 +37,7 @@ function optionLabels() {
     const src = read(`providers/${f}`);
     for (const m of src.matchAll(/\bkey=["']\w+["'],\s*label=(f?)("[^"\n]*"|'[^'\n]*')(?:,\s*label_key=("[^"\n]*"|'[^'\n]*'))?/g))
       if (m[3]) out.add(unquote(m[3])); else if (!m[1]) out.add(unquote(m[2]));
+    for (const m of src.matchAll(/\bhelp_key=(?:"([^"\n]*)"|'([^'\n]*)')/g)) out.add(m[1] ?? m[2]);
   }
   const ws = read('providers/wavespeed.py'), list = /controls = \[\]\s*for name in \(([^)]*)\)/.exec(ws);
   if (!list) throw new Error('providers/wavespeed.py: the catalog video control list (_catalog_video) was not found');

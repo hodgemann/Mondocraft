@@ -14,6 +14,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = ('prompts.json', 'remix_rejections.json', 'prompt_rejections.json',
            'history.jsonl', 'config.json')
+PRIVATE_FOLDERS = ('secrets', 'workspaces', 'downloads', 'dev', '.venv')
 
 
 def stamp(path):
@@ -79,12 +80,19 @@ def prepare(dest, root=ROOT):
         if relative.is_absolute() or '..' in relative.parts:
             raise ValueError('Unsafe tracked path.')
         source = root / relative
-        if source.is_symlink():
-            raise ValueError(f'Tracked symlink is not supported: {name}')
-        if relative.name in PRIVATE or relative.parts[0] in (
-                'secrets', 'workspaces', 'downloads', 'dev', '.venv'):
+        link = source.readlink() if source.is_symlink() else None
+        if link is not None and (link.is_absolute() or not source.resolve().is_relative_to(root)):
+            raise ValueError(f'Tracked symlink leaves the source folder: {name}')
+        if relative.name in PRIVATE or relative.parts[0] in PRIVATE_FOLDERS:
             raise ValueError(f'Private data must not be tracked: {name}')
-        if source.is_file():
+        if link is not None:   # recreated as a link, so it points at the copy's own files
+            private = source.resolve().relative_to(root)
+            if private.name in PRIVATE or private.parts[:1] and private.parts[0] in PRIVATE_FOLDERS:
+                raise ValueError(f'Private data must not be tracked: {name}')
+            target = dest / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.symlink_to(link)
+        elif source.is_file():
             target = dest / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)

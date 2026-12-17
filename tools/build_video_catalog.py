@@ -45,6 +45,10 @@ FAMILIES = {
     "happywan": ("HappyWan", "alibaba/happywan", ""),
     "happywan-prime": ("HappyWan Prime", "alibaba/happywan-prime", ""),
     "kling4-flash": ("Kling 4.0 Flash", "kwaivgi/kling-v4.0-flash", ""),
+    # Kling 4.5 Preview (maker launch 2026-12-14): text-to-video and image-to-video only. Image-to-video takes a
+    # first frame and an optional last frame, and the clip follows that frame. No reference, edit, extend or draft
+    # endpoint is published. Schemas from the model pages read 2026-12-14.
+    "kling45": ("Kling 4.5 Preview", "kwaivgi/kling-v4.5-preview", ""),
     "kling3": ("Kling 3.0", "kwaivgi/kling-v3.0-pro", ""),
     "kling3-turbo": ("Kling 3.0 Turbo", "kwaivgi/kling-v3-turbo-pro", ""),
     "kling-o3": ("Kling O3", "kwaivgi/kling-video-o3-pro", ""),
@@ -67,10 +71,20 @@ FAMILIES = {
     "minimax-h3-spicy": ("MiniMax H3 Spicy", "wavespeed-ai/minimax-h3", "-spicy"),
     "wan27-spicy": ("Wan 2.7 Spicy", "alibaba/wan-2.7", "-spicy"),
     "wan26-spicy": ("Wan 2.6 Spicy", "alibaba/wan-2.6", "-spicy"),
+    # HappyWan Spicy (WaveSpeed catalog 2026-12-16): image-to-video only, first frame plus an optional last frame.
+    "happywan-prime-spicy": ("HappyWan Prime Spicy", "alibaba/happywan-prime", "-spicy"),
+    "happywan-spicy": ("HappyWan Spicy", "alibaba/happywan", "-spicy"),
     "magi-2": ("MAGI-2", "sand-ai/magi-2", ""),
+    # PixVerse V7 (maker launch 2026-12-15): text-to-video, image-to-video and reference-to-video. Reference
+    # images are objects ({image, ref_name}), not URL strings. No video-edit, extend, motion or avatar endpoint.
+    "pixverse-v7": ("PixVerse V7", "pixverse/pixverse-v7", ""),
     # Black Forest Labs' FLUX 3.1 Video (GA 2026-12-09): text-to-video, image-to-video, reference-to-video and
     # video-edit endpoints. No video-extend, motion-control or talking-avatar endpoints exist for this family.
     "flux31-video": ("FLUX 3.1 Video", "black-forest-labs/flux-3.1-video", ""),
+    # Meta Muse Video 2 (maker launch 2026-12-16): text-to-video, image-to-video (one first frame), reference-to-video,
+    # video-edit and video-extend. Output is always 720p, so no endpoint has a resolution field. WaveSpeed's limits
+    # match Meta's own (https://dev.meta.ai/docs/muse-video): 4-30 seconds, 20 reference images, 5 audio clips.
+    "muse-video2": ("Muse Video 2", "meta/muse-video-2", ""),
     **{f"copycat-{format}": (f"Copycat {format.title()}", "wavespeed-ai/copycat", "")
        for format in ("ranking", "podcast", "interview", "talking")},
 }
@@ -82,10 +96,14 @@ def fields_of(schema):
     fields = {}
     for name, prop in schema["properties"].items():
         fields[name] = {k: prop[k] for k in keys if k in prop}
-        if prop.get("items", {}).get("type"):
-            fields[name]["items_type"] = prop["items"]["type"]
-        if "maxLength" in prop.get("items", {}):
-            fields[name]["item_max_length"] = prop["items"]["maxLength"]
+        items = prop.get("items") or {}
+        if items.get("type"):
+            fields[name]["items_type"] = items["type"]
+        if items.get("type") == "object" and "image" in (items.get("properties") or {}):
+            # PixVerse V7 reference images: each item is {image, ref_name?, type?}, not a URL string.
+            fields[name]["object_url"] = "image"
+        if "maxLength" in items:
+            fields[name]["item_max_length"] = items["maxLength"]
     return fields
 
 
@@ -124,7 +142,7 @@ def main(path):
             raise ValueError(f"No endpoints for {label}")
         result[key] = {"label": label, "endpoints": endpoints, **({"spicy": True} if suffix == "-spicy" else {}),
                        **({"default_visible": True} if key in DEFAULT_VISIBLE else {}),
-                       **({"explicit_modes": True} if key == "magi-2" else {})}
+                       **({"explicit_modes": True} if key in ("magi-2", "pixverse-v7", "kling45") else {})}
     dest = ROOT / "providers" / "video_catalog.json"
     dest.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
     print(f"Wrote {len(result)} video families to {dest}")

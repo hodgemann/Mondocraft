@@ -2,6 +2,7 @@
 Uses a temporary program folder and config. No network. Run: python3 -m unittest tests.test_workspaces"""
 import json
 import http.client
+import os
 import sys
 import tempfile
 import threading
@@ -168,6 +169,51 @@ class WorkspaceTests(unittest.TestCase):
             server.sync_workspace()
             self.assertEqual(server.HISTORY, tmp / "history.jsonl")
             self.assertEqual(server.PROMPTS, tmp / "p.json")
+
+    def test_data_folder_stands_in_for_the_main_workspace_files(self):
+        # MONDOCRAFT_DATA_FOLDER (set at startup by tools/ui_check.js) stands in for the main workspace's private
+        # files, so a throwaway server never reads or writes the user's prompts, rejections or history. A workspace
+        # with a folder of its own keeps that folder's files.
+        neutral = self.app / "neutral"
+        neutral.mkdir()
+        entry = dict(path=str(self.app / "n.png"), batch="nb", job="nj", model="gpt2", prompt="a neutral fixture",
+                     created=1)
+        (self.app / "n.png").write_bytes(b"x")
+        (neutral / "history.jsonl").write_text(json.dumps(entry) + "\n")
+        (self.app / "history.jsonl").write_text(json.dumps({**entry, "batch": "theirs", "job": "tj"}) + "\n")
+        with patch.object(server, "DATA_FOLDER", neutral):
+            server.use_workspace()
+            for key, name in server.WORKSPACE_FILES.items():
+                self.assertEqual(getattr(server, key.upper()), neutral / name)
+            server.load_history()
+            self.assertEqual(set(server.BATCHES), {"nb"})   # the program folder's history.jsonl stayed unread
+            server.new_workspace("Own folder")
+            folder = Path(server.workspaces()[1]["folder"])
+            self.assertEqual(server.PROMPTS, folder / "prompts.json")
+            self.assertEqual(server.HISTORY, folder / "history.jsonl")
+            server.select_workspace("main")
+            self.assertEqual(server.HISTORY, neutral / "history.jsonl")
+            self.assertEqual(set(server.BATCHES), {"nb"})   # a workspace switch keeps the stand-in folder
+
+    def test_startup_reads_the_data_folder_switch(self):
+        # apply_data_folder_env() is the one place MONDOCRAFT_DATA_FOLDER is read. server.main() and the MCP entry
+        # (mcp_server.main) call it at startup, before use_workspace(), so a throwaway MCP process starts on the
+        # neutral catalog instead of the user's history.
+        neutral = self.app / "neutral"
+        with patch.object(server, "DATA_FOLDER", None), patch.dict(os.environ):
+            os.environ.pop("MONDOCRAFT_DATA_FOLDER", None)
+            server.apply_data_folder_env()   # no variable set: nothing changes
+            self.assertIsNone(server.DATA_FOLDER)
+            os.environ["MONDOCRAFT_DATA_FOLDER"] = str(neutral)
+            server.apply_data_folder_env()
+            self.assertEqual(server.DATA_FOLDER, neutral)
+            self.assertTrue(neutral.is_dir())   # the folder is created when it is not there yet
+            server.use_workspace()
+            for key, name in server.WORKSPACE_FILES.items():
+                self.assertEqual(getattr(server, key.upper()), neutral / name)
+            os.environ.pop("MONDOCRAFT_DATA_FOLDER")
+            server.apply_data_folder_env()
+            self.assertEqual(server.DATA_FOLDER, neutral)   # read once at startup: a later call never clears it
 
     def test_encryption_covers_every_workspace(self):
         server.save_prompt("main prompt", "gpt2")

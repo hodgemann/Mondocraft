@@ -96,6 +96,8 @@ REMIX_REJECTIONS = APP / "remix_rejections.json"   # remix drafts the user rejec
 REFURLS = APP / provider.REFURLS_FILE  # hosted URLs we know for images
 MODEL_UPDATES_FILE = APP / "model_updates.json"
 VIDEO_EXT = (".mp4", ".mov", ".webm")
+AUDIO_EXT = (".mp3", ".wav", ".flac", ".m4a", ".ogg", ".aac")
+PROMPT_KINDS = ("image", "video", "3d", "audio")
 
 # Every provider in CATALOG_PROVIDERS contributes its models; each model carries its provider's KEY_NAME and
 # requests for it go to that provider. Overrides never mutate a built-in catalog.
@@ -460,6 +462,12 @@ MAIN_WORKSPACE = "main"
 WORKSPACE_FILES = {"prompts": "prompts.json", "remix_rejections": "remix_rejections.json",
                    "prompt_rejections": "prompt_rejections.json", "history": "history.jsonl"}
 ACTIVE_WORKSPACE = MAIN_WORKSPACE
+# MONDOCRAFT_DATA_FOLDER, read once at startup by apply_data_folder_env() from main() and the MCP entry, stands in
+# for the main workspace's private files. A throwaway process (tools/ui_check.js, the MCP stdio smoke test) then never
+# reads or writes the user's prompts, rejections or history, and /api/state stays small however large the user's own
+# history grows. A workspace with a folder of its own keeps that folder's files: the override only stands in for the
+# program folder's.
+DATA_FOLDER: Path | None = None
 
 
 @functools.lru_cache(maxsize=1)
@@ -676,11 +684,23 @@ def workspace_state(cfg: dict | None = None) -> dict:
     return {"active": active_workspace(cfg)["id"], "list": workspaces(cfg), "download_dir": cfg["download_dir"]}
 
 
+def apply_data_folder_env() -> None:
+    """Read MONDOCRAFT_DATA_FOLDER into DATA_FOLDER. Startup only: main() and the MCP entry call this once before
+    use_workspace(); nothing else may reset the file globals from configuration."""
+    global DATA_FOLDER
+    folder = os.environ.get("MONDOCRAFT_DATA_FOLDER")
+    if folder:
+        DATA_FOLDER = Path(os.path.abspath(Path(folder).expanduser()))
+        DATA_FOLDER.mkdir(parents=True, exist_ok=True)
+
+
 def use_workspace(cfg: dict | None = None) -> None:
     """Point the prompt, rejection and history files at the active workspace (no history reload)."""
     global PROMPTS, HISTORY, REMIX_REJECTIONS, PROMPT_REJECTIONS, ACTIVE_WORKSPACE
     ws = active_workspace(cfg)
     paths = workspace_paths(ws)
+    if DATA_FOLDER is not None and ws["main"]:
+        paths = {key: DATA_FOLDER / name for key, name in WORKSPACE_FILES.items()}
     if not ws["main"]:
         Path(ws["folder"]).mkdir(parents=True, exist_ok=True)
     with _lock:
@@ -1227,7 +1247,7 @@ def prompt_kind(model: str) -> str:
 
 
 def _prompt_key(model: str, text: str) -> str:
-    kind = model if model in ("image", "video", "3d") else prompt_kind(model)
+    kind = model if model in PROMPT_KINDS else prompt_kind(model)
     return hashlib.sha256(f"{kind}\0{text.strip()}".encode()).hexdigest()
 
 
@@ -1274,7 +1294,7 @@ def _workspace_catalog(wid: str) -> tuple[Path, list[dict]]:
         raise ValueError("That workspace's prompt catalog is damaged.") from None
     if not isinstance(items, list) or any(
         not isinstance(p, dict) or not isinstance(p.get("text"), str) or
-        p.get("kind", prompt_kind(p.get("model", ""))) not in ("image", "video", "3d") for p in items
+        p.get("kind", prompt_kind(p.get("model", ""))) not in PROMPT_KINDS for p in items
     ):
         raise ValueError("That workspace's prompt catalog is damaged.")
     return path, items
@@ -1360,12 +1380,12 @@ def save_prompt(text: str, model: str, t2i: bool | None = None, kind: str | None
     """Add to the master file unless the identical prompt is already saved for this kind of model (then just bump it).
     The same text can be saved once as an image prompt and once as a video prompt.
     For image prompts, t2i records whether the request had no reference images; once true it stays true.
-    kind ("image" or "video") overrides the model's kind, for prompts pasted in without a model."""
+    kind ("image", "video", "3d" or "audio") overrides the model's kind, for prompts pasted in without a model."""
     text = text.strip()
     if not text:
         return
-    if kind is not None and kind not in ("image", "video", "3d"):
-        raise ValueError("Prompt kind must be image, video or 3d.")
+    if kind is not None and kind not in PROMPT_KINDS:
+        raise ValueError("Prompt kind must be image, video, 3d or audio.")
     kind = kind or prompt_kind(model)
     with _lock:
         items = _stored_prompts()
@@ -1463,7 +1483,7 @@ def undo_prompt_replace(changed: list[dict]) -> None:
             removed = c.get("removed")
             if isinstance(removed, dict):
                 old = str(removed.get("text", ""))
-                if (removed.get("id") in by_id or not old.strip() or removed.get("kind") not in ("image", "video", "3d")
+                if (removed.get("id") in by_id or not old.strip() or removed.get("kind") not in PROMPT_KINDS
                         or saved_elsewhere(removed, old)):
                     continue
                 index = c.get("index")
@@ -1509,7 +1529,7 @@ def _remix_sources(kind: str) -> tuple[list[str], list[int]]:
     """The saved prompts a remix of this kind draws on, one per distinct text, with each one's success count.
     In the order they were first saved (then by text), so using a prompt (a last_used bump) leaves the order, and
     the remix caches keyed on it, as they were."""
-    if kind not in ("image", "video", "3d"):
+    if kind not in PROMPT_KINDS:
         raise ValueError("Choose an image or video model.")
     saved, created = {}, {}
     for p in list_prompts(kind):
@@ -1690,7 +1710,7 @@ def warm_remix() -> None:
 
 def _warm_remix() -> None:
     try:
-        sources = {kind: _remix_sources(kind)[0] for kind in ("image", "video", "3d")}
+        sources = {kind: _remix_sources(kind)[0] for kind in PROMPT_KINDS}
         for kind, texts in sources.items():
             _retain_remix_sources(kind, texts)
         for kind, texts in sources.items():
@@ -1712,7 +1732,7 @@ def _rejected_remixes(kind: str) -> list[str]:
 
 def reject_remix(kind: str, draft: str) -> None:
     """Keep this remix draft, and near copies of it, out of future remixes of this kind."""
-    if kind not in ("image", "video", "3d"):
+    if kind not in PROMPT_KINDS:
         raise ValueError("Choose an image or video model.")
     draft = " ".join(str(draft).split())
     if not draft:
@@ -2070,6 +2090,8 @@ def timing_settings(batch: dict) -> dict:
     if is_video(m):
         settings["duration"] = p.get("duration")
         settings["ref_mode"] = p.get("ref_mode")
+    elif m.get("kind") == "audio":
+        settings["duration"] = p.get("duration")
     if m.get("sequential"):
         settings["requested_outputs"] = p.get("count", 1)
     return settings
@@ -2172,13 +2194,14 @@ def run_job(job: dict) -> None:
         job["expect"] = job_expectation(batch)
         video = is_video(MODELS[p["model"]])
         mesh = MODELS[p['model']].get('kind') == '3d'
-        deadline = time.monotonic() + (VIDEO_TIMEOUT if video or mesh else JOB_TIMEOUT)
+        audio = MODELS[p['model']].get('kind') == 'audio'
+        deadline = time.monotonic() + (VIDEO_TIMEOUT if video or mesh or audio else JOB_TIMEOUT)
         outputs, errors = [], 0
         while True:
             if time.monotonic() > deadline:
                 job["resumable"] = True  # outcome unknown: a retry resumes this request, it does not resubmit
                 raise WSError(f"Timed out waiting on {rid}; it may still finish. Check the {mod.DISPLAY_NAME} dashboard.")
-            time.sleep(POLL_SECONDS * (2 if video else 1))
+            time.sleep(POLL_SECONDS * (2 if video or audio else 1))
             try:
                 state, result = mod.poll(http, base, rid, key)
             except WSError as e:
@@ -2195,9 +2218,15 @@ def run_job(job: dict) -> None:
             if state == "completed":
                 outputs = result
                 job["completed"] = now()  # before the download, so the timing is the provider's alone
+                take_draft = getattr(mod, "take_draft", None)
+                if take_draft:
+                    draft_id = take_draft(rid)
+                    if isinstance(draft_id, str) and draft_id:
+                        job["draft_id"] = draft_id
                 break
         if not outputs:
-            raise WSError(f"Completed but returned no {'3D outputs' if mesh else 'video' if video else 'images'}.")
+            what = "3D outputs" if mesh else "video" if video else "audio" if audio else "images"
+            raise WSError(f"Completed but returned no {what}.")
         timing = timing_fields(batch, job, len(outputs))
         job["status"] = "downloading"
         out_dir = Path(batch.get("save_dir") or save_dir()).expanduser()
@@ -2215,7 +2244,7 @@ def run_job(job: dict) -> None:
                 files.append(previous["path"])
                 job["files"] = files.copy()
                 continue
-            ext = Path(urlparse(url).path).suffix.lower() or ('.glb' if mesh else ".mp4" if video else "." + (p.get("format") or "png").replace("jpeg", "jpg"))
+            ext = Path(urlparse(url).path).suffix.lower() or ('.glb' if mesh else '.mp3' if audio else ".mp4" if video else "." + (p.get("format") or "png").replace("jpeg", "jpg"))
             dest = out_dir / f"{stamp}_{p['model']}_{batch['id'][:4]}-{job['index'] + 1}" \
                              f"{'' if len(outputs) == 1 else f'-{i + 1}'}{ext}"
             if mesh:
@@ -2227,22 +2256,29 @@ def run_job(job: dict) -> None:
                 dest = dest.with_name(f"{dest.stem}_{n}{dest.suffix}")
                 n += 1
             for attempt in range(3):
-                st, blob = http("GET", url, timeout=900 if video else 300)
+                st, blob = http("GET", url, timeout=900 if video or audio else 300)
                 if st == 200:
                     break
                 time.sleep(2)
             else:
-                raise WSError(f"{'3D output' if mesh else 'Video' if video else 'Image'} download failed (HTTP {st}).")
-            if not video and not mesh:  # some viewers show C2PA's embedded preview instead of the image
+                noun = "3D output" if mesh else "Video" if video else "Audio" if audio else "Image"
+                raise WSError(f"{noun} download failed (HTTP {st}).")
+            if not video and not mesh and not audio:  # some viewers show C2PA's embedded preview instead of the image
                 blob = strip_c2pa(blob)
             dest.write_bytes(blob)
             files.append(str(dest))
             if mod.URL_TTL:  # a hosted URL that later batches can reuse as a reference
                 remember_url("file:" + str(dest), url)
-            _record_history(dict(path=str(dest), batch=batch["id"], job=job["id"], model=p["model"],
-                                 prompt=p["prompt"], created=now(), params={k: v for k, v in payload.items() if k not in REF_FIELDS},
-                                 draft=draft_of(batch), **timing, **({'kind': '3d'} if mesh else {})),
-                            batch.get("history"))
+            record = dict(path=str(dest), batch=batch["id"], job=job["id"], model=p["model"],
+                          prompt=p["prompt"], created=now(), params={k: v for k, v in payload.items() if k not in REF_FIELDS},
+                          draft=draft_of(batch), **timing)
+            if mesh:
+                record["kind"] = "3d"
+            elif audio:
+                record["kind"] = "audio"
+            if job.get("draft_id"):
+                record["draft_id"] = job["draft_id"]
+            _record_history(record, batch.get("history"))
             downloaded[i] = {"url": url, "path": str(dest)}
             job["files"] = files.copy()
         job.update(status="done", files=files, resumable=False)
@@ -2269,6 +2305,9 @@ def start_batch(p: dict) -> dict:
                              f"{m['label']} accepts at most {limit} images in {provider.MODE_NAMES[mode]} mode.")
         if m.get("explicit_modes") and mode == "frames" and 0 not in ref_tags.sent_slots(p.get("refs"), limit):
             raise ValueError("Add a source image in reference slot 1.")
+    # Kling frames compact occupied slots, so a picture in slot 2 with slot 1 empty would be sent as the start.
+    if m.get("video_style") == "kling45" and ref_mode(p) == "frames" and 0 not in ref_tags.sent_slots(p.get("refs"), m["max_refs"]):
+        raise ValueError("Add a source image in reference slot 1.")
     if m.get("needs_image"):
         if not any((r.get("url") or "").strip() or r.get("file") or r.get("data") for r in p.get("refs") or []):
             place = "first-frame image" if is_video(m) else "source image"
@@ -3037,7 +3076,7 @@ def _update_workspace(checked: dict, target) -> dict:
                 plain = _archive_plain(files['prompts'], checked)
                 for entry in archive_stream.json_array(plain):
                     if not isinstance(entry, dict) or not isinstance(entry.get('text'), str) or \
-                            entry.get('kind', prompt_kind(entry.get('model', ''))) not in ('image', 'video', '3d'):
+                            entry.get('kind', prompt_kind(entry.get('model', ''))) not in PROMPT_KINDS:
                         raise ValueError
                     items.append(entry)
                     existing[key(entry)] = True
@@ -3046,7 +3085,7 @@ def _update_workspace(checked: dict, target) -> dict:
                 raise ValueError("That workspace's prompt catalog is damaged.") from None
         for entry in archive_stream.json_array(texts.get(WORKSPACE_FILES['prompts'], '[]')):
             if not isinstance(entry, dict) or not isinstance(entry.get('text'), str) or \
-                    entry.get('kind', prompt_kind(entry.get('model', ''))) not in ('image', 'video', '3d'):
+                    entry.get('kind', prompt_kind(entry.get('model', ''))) not in PROMPT_KINDS:
                 continue
             ident = key(entry)
             if ident in existing:
@@ -4212,6 +4251,8 @@ def saved_draft(b: dict) -> dict:
              count=p.get("count") or 1, refs=refs)
     if is_video(MODELS.get(b["model"], {})):
         d.update(duration=p.get("duration"), ref_mode=ref_mode(p))
+    elif MODELS.get(b["model"], {}).get("kind") == "audio":
+        d["duration"] = p.get("duration")
     return d
 
 
@@ -4224,9 +4265,11 @@ def estimate_cost(model: str, resolution: str | None, options: dict, n_refs: int
     mod = model_provider(m)
     if hasattr(mod, "estimate_cost"):
         base, key = provider_access(mod)
+        # Reference lists ride along: PixVerse bills reference-video seconds on top of this output quote.
         return mod.estimate_cost(http, base, key, m,
                                  dict(model=model, resolution=resolution, aspect=aspect, options=options or {},
-                                      duration=duration, ref_mode=ref_mode, format=output_format), n_refs, n)
+                                      duration=duration, ref_mode=ref_mode, format=output_format,
+                                      api_inputs=dict(api_inputs or {})), n_refs, n)
     if hasattr(mod, "unit_price"):  # the provider publishes a price list: no quote request needed
         video = is_video(m)
         mode = provider.ref_mode({"model": model, "ref_mode": ref_mode}, MODELS) if video else None
@@ -4506,6 +4549,7 @@ def public_batch(b: dict) -> dict:
                 accepted_generations=b.get("accepted_generations", (b.get("draft") or {}).get("count") or len(b["jobs"])),
                 **batch_look(b), uploaded=b.get("uploaded", []),
                 jobs=[{**{k: JOBS[j][k] for k in ("id", "index", "status", "error", "files", "request_id")},
+                       **({"draft_id": JOBS[j]["draft_id"]} if JOBS[j].get("draft_id") else {}),
                        "resumable": bool(JOBS[j].get("resumable")), "faves": dict(JOBS[j].get("faves") or {}),
                        "due": job_due(JOBS[j])}
                       for j in b["jobs"]])
@@ -4516,18 +4560,26 @@ def public_batch(b: dict) -> dict:
 # the page number as /api/batches query fields (Core.batchQuery), and the X-Mondocraft-Older header says whether an older page follows.
 RESULTS_SHOWN = 200
 _VIDEO_FILE = re.compile(r"\.(mp4|mov|webm)$", re.I)
+_AUDIO_FILE = re.compile(r"\.(mp3|wav|flac|m4a|ogg|aac)$", re.I)
 
 
 def batch_kind(b: dict) -> str:
-    """Image, video or 3D: the model, persisted kind, or files of a removed model."""
+    """Image, video, music or 3D: the model, persisted kind, or files of a removed model."""
     m = MODELS.get(b["model"])
     if m:
         return m.get('kind') or 'image'
     if b.get('kind') == '3d':
         return '3d'
+    if b.get('kind') == 'audio':
+        return 'audio'
     if any(Path(f).suffix.lower() in MODEL_EXT for j in b['jobs'] for f in JOBS[j]['files']):
         return '3d'
-    return "video" if any(_VIDEO_FILE.search(f) for j in b["jobs"] for f in JOBS[j]["files"]) else "image"
+    files = [f for j in b["jobs"] for f in JOBS[j]["files"]]
+    if any(_VIDEO_FILE.search(f) for f in files):
+        return "video"
+    if any(_AUDIO_FILE.search(f) for f in files):
+        return "audio"
+    return "image"
 
 
 def batch_look(b: dict) -> dict:
@@ -4655,6 +4707,8 @@ def load_history() -> None:
                                   files=[], request_id=None)
             b["jobs"].append(e["job"])
         JOBS[e["job"]]["files"].append(e["path"])
+        if e.get("draft_id"):
+            JOBS[e["job"]]["draft_id"] = e["draft_id"]
         if e.get("fave") is True:
             JOBS[e["job"]].setdefault("faves", {})[e["path"]] = e.get("fave_mark") or ""
     for b in batches.values():  # how many generations the old batch had
@@ -5420,7 +5474,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(list_prompts())
             if path == "/api/prompts/replace":
                 ids = body.get("ids")
-                if body.get("kind") not in ("image", "video", "3d") or not isinstance(ids, list):
+                if body.get("kind") not in PROMPT_KINDS or not isinstance(ids, list):
                     raise ValueError("Choose the prompts to change.")
                 result = replace_in_prompts(body["kind"], body.get("find", ""), body.get("replace", ""),
                                             [str(i) for i in ids])
@@ -5669,6 +5723,7 @@ def main():
     wave = cfg["provider_options"][provider.KEY_NAME]
     BASE = os.environ.get("WAVESPEED_BASE_URL", wave["base_url"]).rstrip("/")
     SITE = os.environ.get("MONDOCRAFT_SITE", wave["site_url"]).rstrip("/")
+    apply_data_folder_env()
     use_workspace()
     load_history()
     auto_unlock()
@@ -5683,8 +5738,8 @@ def main():
         threading.Thread(target=_provider_updates_loop, daemon=True).start()
     else:
         UPCOMING["done"] = True
-    print(f"mondocraft on http://127.0.0.1:{port}  (workspace {active_workspace()['name']}, downloads → {save_dir()})",
-          flush=True)
+    print(f"mondocraft on http://127.0.0.1:{port}  (workspace {active_workspace()['name']}, downloads → {save_dir()}"
+          + (f", data → {DATA_FOLDER})" if DATA_FOLDER else ")"), flush=True)
     try:
         srv = local_server(("127.0.0.1", port), Handler)
     except OSError as e:

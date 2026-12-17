@@ -49,6 +49,9 @@ button:disabled{opacity:.5;cursor:default}
 #refbox.closed .caret{transform:rotate(-90deg)}[dir=rtl] #refbox.closed .caret{transform:rotate(90deg)}#refbox.closed .refbody{display:none}
 #rmodebox{margin-bottom:8px}#rmodebox small{display:block;margin-top:4px}
 .tile video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.tile.aud{aspect-ratio:auto;flex:1 1 320px;max-width:none;height:auto;min-height:72px;padding:10px 8px 34px}
+.tile.aud audio{position:static;width:100%;height:auto;display:block}
+.tile.aud .fave,.tile.aud .reveal{color:var(--text)}
 .tile.vid .acts{top:6px;bottom:auto}#refbox.closed .h{margin-bottom:0}
 .slot .drop{height:84px;border:1.5px dashed var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:12px;cursor:pointer;position:relative;overflow:hidden;text-align:center}
 .slot .drop.over{border-color:var(--accent);color:var(--text)}
@@ -254,7 +257,7 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
     <div id="promptfoot"><span id="promptchecks"><label class="chk"><input type="checkbox" id="saveprompt"> Save prompt when I generate</label><label class="chk" data-tooltip="Each remix keeps the prompt in this box as one of its two prompts, so you can remix a remix. With fewer than 12 words here, Remix uses two saved prompts."><input type="checkbox" id="remixanchor"> Remix from this prompt</label></span><button id="rejectremix" type="button" hidden data-tooltip="Never suggest this remix again, and show a new one">Reject remix</button></div></div>
   <div id="negbox" style="display:none"><label class="h">Negative prompt</label><textarea id="neg" dir="auto" style="min-height:60px"></textarea></div>
   <div id="refbox"><div class="h fold" id="reftoggle" data-tooltip="Show / hide reference images. Tip: Ctrl+V pastes a copied image or screenshot into the next free slot."><span class="caret">▾</span> Reference images <span id="refcount" class="dim"></span><button id="refclear" type="button" data-tooltip="Remove all reference images" aria-label="Remove all reference images" disabled><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M6 4V2.5h4V4M3.8 4l.8 9.5h6.8l.8-9.5M6.6 6.5v5M9.4 6.5v5"/></svg></button></div><div class="refbody">
-    <div id="rmodebox" style="display:none"><select id="rmode"><option value="text">Text to video</option><option value="frames">Use images as frames (first → last)</option><option value="refs">Use images as references (characters, products, style)</option><option value="ref_edit">Use images and videos as references (videos below)</option><option value="edit">Edit a video (source video below)</option><option value="extend">Extend a video (source video below)</option><option value="motion">Motion control (copy a source video's motion)</option><option value="avatar">Talking avatar (image + audio)</option></select><small class="dim" id="rmodehint"></small></div>
+    <div id="rmodebox" style="display:none"><select id="rmode"><option value="text">Text to video</option><option value="frames">Use images as frames (first → last)</option><option value="draft">Finish a 480p draft at 1080p</option><option value="refs">Use images as references (characters, products, style)</option><option value="ref_edit">Use images and videos as references (videos below)</option><option value="edit">Edit a video (source video below)</option><option value="extend">Extend a video (source video below)</option><option value="motion">Motion control (copy a source video's motion)</option><option value="avatar">Talking avatar (image + audio)</option></select><small class="dim" id="rmodehint"></small></div>
     <div id="slots"></div></div></div>
   <div id="aspectbox"><label class="h">Aspect ratio</label><div class="chips" id="aspects"></div>
     <label class="chk" id="multiaspectbox"><input type="checkbox" id="multiaspect"> Multiple aspect ratios</label></div>
@@ -275,7 +278,7 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
   <small id="version" class="offline-ok"></small>
   <div id="devrow" hidden><button id="copydebug" class="linkish offline-ok" type="button" data-tooltip="Copy the version, browser, model, mode, settings and recent page errors (no prompt text) to paste to an agent">⎘ Copy debug info</button><button id="hideprompts" class="linkish offline-ok" type="button" aria-pressed="false" data-tooltip="Hide the prompt text and the prompts above the results, for a screenshot">Hide prompts</button></div>
 </aside>
-<main id="right"><div id="result-actions"><small id="activegens" class="dim" aria-live="polite"></small><button id="rfilterbtn" class="offline-ok" type="button" data-tooltip="Filter the results" aria-label="Filter the results" aria-expanded="false" aria-controls="rfilters"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h12l-4.6 5.4v4.4l-2.8 1.4V8.4z"/></svg></button><div id="rfilters" class="offline-ok" role="group" aria-label="Filter the results" hidden></div><span id="rsearch"><button id="rsearchbtn" class="offline-ok" type="button" data-tooltip="Search the results by prompt words" aria-label="Search the results"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.8"/><path d="M10.4 10.4 14.5 14.5"/></svg></button><input id="rsearchq" class="offline-ok" type="search" dir="auto" placeholder="Search results…" aria-label="Search the results" autocomplete="off"></span><button id="open3d" type="button" aria-haspopup="dialog">3D viewer</button><button id="clearfailed" class="offline-ok" type="button" data-tooltip="Hide failed and rejected generations from the results">Clear failed</button></div><div id="out"><div class="empty">Your images, videos and 3D models will appear here.</div></div><nav id="rpages" aria-label="Result pages" hidden><button id="rnewer" type="button" data-tooltip="Show newer results">Newer</button><small id="rpagenum" class="dim"></small><button id="rolder" type="button" data-tooltip="Show older results">Older</button></nav></main>
+<main id="right"><div id="result-actions"><small id="activegens" class="dim" aria-live="polite"></small><button id="rfilterbtn" class="offline-ok" type="button" data-tooltip="Filter the results" aria-label="Filter the results" aria-expanded="false" aria-controls="rfilters"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h12l-4.6 5.4v4.4l-2.8 1.4V8.4z"/></svg></button><div id="rfilters" class="offline-ok" role="group" aria-label="Filter the results" hidden></div><span id="rsearch"><button id="rsearchbtn" class="offline-ok" type="button" data-tooltip="Search the results by prompt words" aria-label="Search the results"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.8"/><path d="M10.4 10.4 14.5 14.5"/></svg></button><input id="rsearchq" class="offline-ok" type="search" dir="auto" placeholder="Search results…" aria-label="Search the results" autocomplete="off"></span><button id="open3d" type="button" aria-haspopup="dialog">3D viewer</button><button id="clearfailed" class="offline-ok" type="button" data-tooltip="Hide failed and rejected generations from the results">Clear failed</button></div><div id="out"><div class="empty">Your images, videos, songs and 3D models will appear here.</div></div><nav id="rpages" aria-label="Result pages" hidden><button id="rnewer" type="button" data-tooltip="Show newer results">Newer</button><small id="rpagenum" class="dim"></small><button id="rolder" type="button" data-tooltip="Show older results">Older</button></nav></main>
 </div>
 
 <div id="modal"><div class="box">
@@ -340,7 +343,7 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
 <hr>
       <div><label class="h" for="addprompttext" data-tooltip="Adds the prompt to the image or video prompt catalog without generating." tabindex="0">Add prompt to catalog</label>
         <textarea id="addprompttext" dir="auto" rows="4" placeholder="paste a prompt"></textarea>
-        <div style="display:flex;gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap"><label for="addpromptkind">Save as</label><select id="addpromptkind" style="width:auto"><option value="image">Image prompt</option><option value="video">Video prompt</option></select><button id="addprompt" type="button">Add to catalog</button></div>
+        <div style="display:flex;gap:8px;margin-top:6px;align-items:center;flex-wrap:wrap"><label for="addpromptkind">Save as</label><select id="addpromptkind" style="width:auto"><option value="image">Image prompt</option><option value="video">Video prompt</option><option value="audio">Music prompt</option></select><button id="addprompt" type="button">Add to catalog</button></div>
         <div class="msg dim" id="addpromptmsg"></div>
         </div>
 <hr>
@@ -459,7 +462,7 @@ hr{border:0;border-top:1px solid var(--line);width:100%}
 </form></dialog>
 <dialog id="promptviewer" aria-labelledby="pvtitle">
   <b id="pvtitle">Saved prompts</b>
-  <div class="controls"><select id="pvkind" aria-label="Kind of prompt"><option value="image">Image prompts</option><option value="video">Video prompts</option><option value="3d">3D prompts</option></select>
+  <div class="controls"><select id="pvkind" aria-label="Kind of prompt"><option value="image">Image prompts</option><option value="video">Video prompts</option><option value="audio">Music prompts</option><option value="3d">3D prompts</option></select>
     <input id="pvsearch" dir="auto" type="search" placeholder="Search saved prompts…" aria-label="Search saved prompts"><input id="pvreplace" dir="auto" type="text" placeholder="Replace with…" aria-label="Replace with"><small id="pvcount" aria-live="polite"></small></div>
   <div class="controls" id="pvreplacebar" hidden><button id="pvtickall" type="button" class="mini">Tick all</button><button id="pvclearall" type="button" class="mini">Clear all</button><button id="pvdoreplace" type="button" class="mini"></button></div>
   <div id="pvlist"></div>
@@ -642,10 +645,10 @@ function applyModel(reset=false,draftMode){
   r.querySelector('[value="refs"]').textContent=M().explicit_modes?t('Use images, videos or audio as references'):t('Use images as references (characters, products, style)');
   if(v.modes)r.value=v.mode;
   $('aspects').innerHTML=v.aspectsHTML;
-  orderChips();paintAspects();$('multiaspect').checked=multi;$('multiaspectbox').hidden=!!M().no_aspect;
-  $('aspectbox').style.display=M().no_aspect?'none':'';
+  orderChips();paintAspects();$('multiaspect').checked=multi;$('multiaspectbox').hidden=!!(v.hideAspect||M().no_aspect);
+  $('aspectbox').style.display=(v.hideAspect||M().no_aspect)?'none':'';
   $('refbox').hidden=v.hideRefs;
-  $('promptlabel').textContent=M().prompt_optional?t('Prompt (optional)'):t('Prompt');
+  $('promptlabel').textContent=(v.promptOptional!=null?v.promptOptional:M().prompt_optional)?t('Prompt (optional)'):t('Prompt');
   $('rmodebox').style.display=v.showModes?'':'none';
   if(v.modeHint!==null)$('rmodehint').textContent=v.modeHint;
   $('durbox').style.display=v.showDuration?'':'none';
@@ -673,7 +676,7 @@ function loadModel(){
   const d=(state.server.model_defaults||{})[$('model').value];
   if(M().needs_image||M().explicit_modes)$('refbox').classList.remove('closed');
   if(d?.duration!=null&&d.duration!=='')$('dur').value=d.duration;
-  else if(M().default_mode)$('dur').value=M().default_duration;
+  else if(M().default_mode||M().kind==='audio')$('dur').value=M().default_duration;
   applyModel(true,d?.ref_mode);
   if(d)applyValues(d,true);
 }
@@ -736,7 +739,7 @@ $('opts').addEventListener('change',e=>{
   if(['opt_skill','opt_edit_precision','opt_mask_url','opt_quality','opt_transition'].includes(e.target.id)
      &&(M().image_style==='kling-long'||M().image_style==='ideogram46'||M().media_clip_range))applyModel();
 });
-$('dur').addEventListener('change',()=>{const m=M();if(Core.isV(m))$('dur').value=Core.clampDur(m,{mode:rmode(),n:Core.usedCount(state.refs)},$('dur').value);updateCost()});
+$('dur').addEventListener('change',()=>{const m=M();if(Core.isV(m)||Core.isAudio(m))$('dur').value=Core.clampDur(m,{mode:rmode(),n:Core.usedCount(state.refs)},$('dur').value);updateCost()});
 function paintAspects(){for(const c of $('aspects').children)c.classList.toggle('on',state.aspects.includes(c.dataset.a))}
 /** Put the chips in the user's order and make them draggable. */
 function orderChips(){
@@ -1244,7 +1247,7 @@ $('go').addEventListener('click',async()=>{
 });
 
 // ---- results ----
-const EMPTY=()=>`<div class="empty">${Core.esc(t('Your images, videos and 3D models will appear here.'))}</div>`;
+const EMPTY=()=>`<div class="empty">${Core.esc(t('Your images, videos, songs and 3D models will appear here.'))}</div>`;
 function render(batches){
   const v=Core.resultsView(batches,state.hiddenFailed);
   commit({batches});
@@ -1507,6 +1510,7 @@ $('out').addEventListener('click',async e=>{
   const ur=e.target.closest('[data-useref]');if(ur){useAsRef(decodeURIComponent(ur.dataset.useref));return}
   const cp=e.target.closest('[data-copy]');if(cp){copyPrompt(cp);return}
   const fr=e.target.closest('[data-frame]');if(fr){grabFrame(fr);return}
+  const fd=e.target.closest('[data-finish-draft]');if(fd){finishDraft(fd.dataset.finishDraft,fd.dataset.batch);return}
   const dr=e.target.closest('[data-draft]');if(dr){reopen(dr.dataset.draft);return}
   const fv=e.target.closest('[data-fave]');if(fv){toggleFave(fv);return}
   const rv=e.target.closest('[data-reveal]');if(rv){revealFile(rv);return}
@@ -1572,6 +1576,18 @@ async function useAsRef(file,slot=null){
   const i=Core.targetSlot(state.refs,slot);   // the slots may have changed while waiting
   if(i<0){full();return}
   setRef(i,url?{url}:{file});applyModel();if(slot===null)flashRefs(1);
+}
+function finishDraft(draftId, batchId){
+  const key='fal-kling45', m=state.server.models[key];
+  if(!m){alert(t('That model is no longer available.'));return}
+  if(![...$('model').options].some(o=>o.value===key))$('model').add(new Option(m.label+' ('+Core.providerName(state.server,m)+')',key));
+  $('model').value=key;
+  const b=state.batches.find(x=>x.id===batchId), dur=b?.settings?.duration;
+  $('dur').value=dur!=null&&dur!==''?dur:m.default_duration;
+  applyModel(true,'draft');
+  const box=$('apiinputs').querySelector('[data-api-input="draft_id"]');
+  if(box)box.value=draftId;
+  updateCost();
 }
 async function reopen(bid){
   try{
@@ -1860,7 +1876,7 @@ $('addprompt').onclick=async()=>{try{
   const p=Core.newPrompt(state.allPrompts,$('addprompttext').value,$('addpromptkind').value);
   if(p.error)throw new Error(p.error);
   setPrompts(await api('/api/prompts/add',{text:p.text,kind:p.kind,model:kindNow()===p.kind?$('model').value:''}));
-  $('addprompttext').value='';say('addpromptmsg',p.kind==='video'?t('Added to the video prompt catalog.'):t('Added to the image prompt catalog.'));
+  $('addprompttext').value='';say('addpromptmsg',p.kind==='audio'?t('Added to the music prompt catalog.'):p.kind==='video'?t('Added to the video prompt catalog.'):t('Added to the image prompt catalog.'));
 }catch(e){say('addpromptmsg',e.message,1)}};
 // ---- Options → Saved prompts: scroll through every saved prompt; edit one in place or remove it ----
 // An edit changes only the text, as written: the server keeps the prompt's other keys. While a prompt is being edited,

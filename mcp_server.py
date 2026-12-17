@@ -34,8 +34,8 @@ GEN_PROPS = {
     "prompt": {"type": "string", "description": "Name reference images as @image 1, @image 2, ... in reference_images order, for every model. Mondocraft sends them in the model's own wording."},
     "aspect": {"type": "string", "description": "e.g. '5:4'. Default is the model's default."},
     "resolution": {"type": "string", "description": "e.g. '1k', '2k' for images, '720p', '1080p', '4k' for video. Default is the model's default."},
-    "duration": {"type": "integer", "description": "Video only: seconds of output (range per model in mondocraft_list_models). Billed per second."},
-    "ref_mode": {"type": "string", "enum": ["text", "frames", "refs", "edit", "extend", "motion", "avatar"], "description": "Video only. 'text' selects the text-to-video endpoint when listed. 'frames' uses the first and optional last frame (Kling also takes middle keyframes); 'refs' uses references for characters, products or style. MAGI-2 uses 'text' by default and accepts videos and audios as URL arrays in api_inputs in 'refs' mode. Other models default to 'refs' where offered. Source modes, only on models listing them in ref_modes: 'edit' edits a source video, 'extend' continues one, 'motion' applies its motion, each with the video as api_inputs.video (a public URL); 'avatar' animates the image in reference_images[0] to api_inputs.audio (a public URL). image_limits_by_mode gives the reference image counts."},
+    "duration": {"type": "integer", "description": "Video or music: seconds of output (range per model in mondocraft_list_models). Video is billed per second; a song uses its own duration range."},
+    "ref_mode": {"type": "string", "enum": ["text", "frames", "refs", "edit", "extend", "motion", "avatar", "draft"], "description": "Video only. 'text' selects the text-to-video endpoint when listed. 'frames' uses the first and optional last frame (Kling also takes middle keyframes); 'refs' uses references for characters, products or style. MAGI-2 uses 'text' by default and accepts videos and audios as URL arrays in api_inputs in 'refs' mode. PixVerse V7 on fal does the same in 'refs' mode and needs at least one image or video; it names them image1, video1 and audio1. Other models default to 'refs' where offered. Source modes, only on models listing them in ref_modes: 'edit' edits a source video, 'extend' continues one, 'motion' applies its motion, each with the video as api_inputs.video (a public URL); 'avatar' animates the image in reference_images[0] to api_inputs.audio (a public URL). 'draft' finishes a Kling 4.5 480p result at 1080p and sends only api_inputs.draft_id. image_limits_by_mode gives the reference image counts."},
     "format": {"type": "string", "description": "png/jpeg/webp where the model supports it."},
     "options": {"type": "object", "description": "Model-specific options, e.g. {\"quality\": \"low\"} for gpt2."},
     "api_inputs": {"type": "object", "description": "Additional endpoint inputs for catalog video models. Video Merger takes videos (ordered public URL list) and optional audio (public URL)."},
@@ -53,7 +53,7 @@ TOOLS = [
     ("mondocraft_list_models", "Models with their controls, prices, discounts and max_count for the GUI picker.", {}, []),
     ("mondocraft_estimate_cost", "Price a job without spending anything. Returns list price, the user's current discount and the discounted figure.",
      {k: GEN_PROPS[k] for k in ("model", "aspect", "resolution", "format", "options", "api_inputs", "count", "duration", "ref_mode")} | {"reference_count": {"type": "integer"}}, ["model"]),
-    ("mondocraft_generate", "Generate images or videos (SPENDS MONEY). Blocks until the files are saved, then returns their paths.",
+    ("mondocraft_generate", "Generate images, videos or songs (SPENDS MONEY). Blocks until the files are saved, then returns their paths.",
      GEN_PROPS, ["model", "max_cost_usd"]),
     ("mondocraft_list_recent", "Recent generations (newest first) with batch id, prompt, model and saved image paths.",
      {"limit": {"type": "integer"}}, []),
@@ -66,9 +66,9 @@ TOOLS = [
       "use_result_as_reference": {"type": "boolean"},
       "max_cost_usd": GEN_PROPS["max_cost_usd"], "wait_seconds": GEN_PROPS["wait_seconds"]},
      ["batch_id", "max_cost_usd"]),
-    ("mondocraft_list_prompts", "The master saved-prompts list (most recently used first). Image and video prompts are kept apart: pass kind to get only one.",
-     {"kind": {"type": "string", "enum": ["image", "video"]}}, []),
-    ("mondocraft_save_prompt", "Add a prompt to the master saved-prompts file (duplicates are merged). It is filed as an image or video prompt by `model`.",
+    ("mondocraft_list_prompts", "The master saved-prompts list (most recently used first). Image, video and music prompts are kept apart: pass kind to get only one.",
+     {"kind": {"type": "string", "enum": ["image", "video", "audio"]}}, []),
+    ("mondocraft_save_prompt", "Add a prompt to the master saved-prompts file (duplicates are merged). It is filed as an image, video or music prompt by `model`.",
      {"prompt": {"type": "string"}, "model": {"type": "string"}}, ["prompt"]),
 ]
 
@@ -134,6 +134,10 @@ def _check(p: dict, m: dict) -> None:
             raise ToolError(f"Too many images for ref_mode '{p['ref_mode']}' on {m['label']}.")
         if m.get("needs_image") and not p["refs"]:
             raise ToolError(f"{m['label']} is image-to-video only: give a first-frame image in reference_images.")
+        d = int(p["duration"])
+        if not m["min_duration"] <= d <= m["max_duration"]:
+            raise ToolError(f"Duration must be {m['min_duration']}-{m['max_duration']} s for {m['label']}.")
+    elif m.get("kind") == "audio":
         d = int(p["duration"])
         if not m["min_duration"] <= d <= m["max_duration"]:
             raise ToolError(f"Duration must be {m['min_duration']}-{m['max_duration']} s for {m['label']}.")
@@ -213,7 +217,10 @@ def call_tool(name: str, a: dict):
                                 price_per_second_usd=wc.PRICES.get(k, {}).get("per_second"),
                                 image_limits_by_mode=m.get("mode_max"),
                                 catalog_endpoints=m.get("catalog_endpoints"), nsfw=bool(m.get("nsfw")))
-                           if wc.is_video(m) else dict(kind="image"))) for k, m in wc.MODELS.items()}
+                           if wc.is_video(m) else
+                           dict(kind="audio", duration_range=[m["min_duration"], m["max_duration"]],
+                                default_duration=m["default_duration"])
+                           if m.get("kind") == "audio" else dict(kind="image"))) for k, m in wc.MODELS.items()}
     if name == "mondocraft_estimate_cost":
         m = _model(a)
         options = {o["key"]: o["default"] for o in m["options"]} | (a.get("options") or {})
@@ -288,6 +295,7 @@ def handle(msg: dict) -> dict | None:
 
 def main() -> None:
     wc.private_files.harden_existing(wc._secrets_dir())
+    wc.apply_data_folder_env()
     wc.use_workspace()
     wc.load_history()
     wc.auto_unlock()

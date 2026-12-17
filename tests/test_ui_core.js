@@ -169,6 +169,7 @@ test('3D results filter separately and companion files stay out of the image til
   assert.match(html, /download>model.bin/);
   assert.equal(C.exportDropFile([b], 'mesh', '/x/model.glb'), '/x/model.glb');
   assert.match(C.filtersHTML({models: [], providers: []}, C.NO_FILTERS), /value="3d"/);
+  assert.match(C.filtersHTML({models: [], providers: []}, C.NO_FILTERS), /value="audio"/);
 });
 
 test('the module and its exports are frozen', () => {
@@ -426,7 +427,7 @@ test('panel: FLUX 3 Video shows the source video box only in Extend, with its sh
   const frames = C.panel(server, form(), [{data: 'd'}], '16:9');
   assert.equal(frames.apiInputsHTML, null);   // every input is already on the panel: no empty box
   assert.equal(frames.duration.label, 'Duration (5–20 s)');
-  assert.deepEqual(frames.modes, {frames: true, refs: false, ref_edit: false, edit: false, extend: true, motion: false, avatar: false});
+  assert.deepEqual(frames.modes, {frames: true, refs: false, ref_edit: false, edit: false, extend: true, motion: false, avatar: false, draft: false});
   const extend = C.panel(server, form({rmode: 'extend', dur: '20'}), [], '16:9');
   assert.equal(extend.aspect, 'auto');
   assert.equal(extend.duration.label, 'Added length (5–15 s)');
@@ -456,7 +457,7 @@ test('panel: FLUX 3.1 Video takes one start frame, then images, a clip and audio
   const frames = C.panel(server, form({rmode: 'frames'}), [{data: 'd'}], '16:9');
   assert.equal(frames.apiInputsHTML, null);   // the start frame comes from slot 1: no extra box
   assert.equal(frames.duration.label, 'Duration (5–20 s)');
-  assert.deepEqual(frames.modes, {frames: true, refs: true, ref_edit: false, edit: false, extend: false, motion: false, avatar: false});
+  assert.deepEqual(frames.modes, {frames: true, refs: true, ref_edit: false, edit: false, extend: false, motion: false, avatar: false, draft: false});
   assert.equal(C.slotLabel(m, 'frames', 0), 'First frame');
   assert.equal(C.maxRefs(m, 'frames'), 1);
   assert.ok(frames.optionShown.variant && frames.optionShown.safety_tolerance);   // quality/fast in Frames too
@@ -496,7 +497,7 @@ test('panel: video modes, hints and duration', () => {
   const v = C.panel(server, form(), [], null, {reset: true});
   assert.equal(v.mode, 'refs');
   assert.equal(v.modeHint, 'Refs.');
-  assert.deepEqual(v.modes, {frames: true, refs: true, ref_edit: false, edit: false, extend: false, motion: false, avatar: false});
+  assert.deepEqual(v.modes, {frames: true, refs: true, ref_edit: false, edit: false, extend: false, motion: false, avatar: false, draft: false});
   assert.equal(v.showModes, true);
   assert.deepEqual(v.duration, {min: 3, max: 10, label: 'Duration (3–10 s)', value: 5});
   const draft = C.panel(server, form({dur: '12'}), [{data: 'x'}], null, {reset: true, draftMode: 'frames'});
@@ -522,7 +523,7 @@ test('panel: the ref_edit mode keeps its own controls, hint and videos box', () 
   const v = C.panel({models: {a: m}}, form({rmode: 'ref_edit'}), [{data: 'x'}], null);
   assert.equal(v.mode, 'ref_edit');
   assert.equal(v.modeHint, 'Refs.');
-  assert.deepEqual(v.modes, {frames: true, refs: true, ref_edit: true, edit: false, extend: false, motion: false, avatar: false});
+  assert.deepEqual(v.modes, {frames: true, refs: true, ref_edit: true, edit: false, extend: false, motion: false, avatar: false, draft: false});
   assert.equal(v.showDuration, true);
   assert.equal(v.duration.min, 3);
   assert.equal(v.duration.max, 16);
@@ -1746,4 +1747,142 @@ test('HTTPS diagnostics translate in every language and preserve unknown details
     C.setLanguage('en-US');
     for (const key of keys.slice(7)) assert.equal(C.apiError(prefix + key), prefix + key);
   } finally { C.setLanguage('en-US'); }
+});
+
+test('music models and a Kling 4.5 draft stay out of the image and video controls', () => {
+  const lyrics = 'Section tags such as [Verse] and [Chorus] on their own lines. Leave empty for an instrumental.';
+  const song = img({kind: 'audio', label: 'ACE', no_aspect: true, aspects: ['auto'], default_aspect: 'auto',
+    resolutions: [], formats: [], max_refs: 0, seed: true, min_duration: 10, max_duration: 600, default_duration: 120,
+    options: [{key: 'lyrics', label: 'Lyrics', type: 'textarea', default: '', help_key: lyrics}]});
+  const server = {models: {a: song, image: img(), video: vid()}, max_generations: 8};
+  assert.match(C.modelPickerHTML(server), /<optgroup label="Music"><option value="a"/);
+  assert.match(C.modelChecksHTML(server), />Music</);
+  const v = C.panel(server, form({dur: '9', count: '3'}), [{url: 'https://x/a.png'}], null, {reset: true});
+  assert.equal(v.promptPlaceholder, 'Describe the song…');
+  assert.equal(v.showDuration, true);
+  assert.equal(v.hideRefs, true);
+  assert.equal(v.hideAspect, true);
+  assert.deepEqual([v.duration.min, v.duration.max, v.duration.value], [10, 600, 10]);
+  assert.match(v.optionsHTML, /<textarea id="opt_lyrics"><\/textarea>/);
+  assert.match(v.optionsHTML, /Section tags such as \[Verse\]/);
+  assert.equal(v.count.label, 'Songs (max 8)');
+  assert.match(v.count.hint, /Each song is its own paid request, billed on the requested length\./);
+  assert.match(v.count.hint, /seed\+1/);
+  const quoted = C.quoteRequest(server, form({dur: '120'}), [{url: 'https://x/a.png'}], 'auto').body;
+  assert.equal(quoted.reference_count, 0);
+  assert.equal(quoted.duration, 120);
+  const generated = C.generateRequest(server, form({dur: '120', prompt: 'a quiet piano'}), [{url: 'https://x/a.png'}], 'auto').body;
+  assert.deepEqual(generated.refs, []);
+  assert.equal(generated.duration, 120);
+  assert.equal(C.defaultsFromForm(song, form({dur: '90'}), 'auto').duration, '90');
+  assert.equal(C.promptsHeader('audio', []).button, 'Saved music prompts (0) ▾');
+  assert.match(C.promptRows([], '', null, 'audio').html, /saved music prompts/);
+  assert.equal(C.newPrompt([{kind: 'audio', text: 'same'}], 'same', 'audio').error,
+    'This prompt is already in your saved music prompts.');
+  const html = C.batchHTML({a: song}, {id: 'b', model: 'a', kind: 'audio', created: 1, prompt: 'p',
+    jobs: [{id: 'j', status: 'done', files: ['/x/song.mp3']}]}, 'now', null);
+  assert.match(html, /<audio /);
+  assert.match(html, /Play this song/);
+
+  const kling = vid({video_style: 'kling45', modes: ['text', 'frames', 'draft'], default_mode: 'text',
+    prompt_optional: true, mode_aspects: true, frames_max: 2, refs_max: 0, max_refs: 2,
+    aspects: ['auto', '16:9', '9:16'], aspects_text: ['auto', '16:9', '9:16'], aspects_frames: ['auto'], aspects_draft: ['auto'],
+    resolutions: ['480p', '1080p'], default_resolution: '1080p', durations: [3, 4, 5, 10],
+    min_duration: 3, max_duration: 45, default_duration: 10,
+    options: [{key: 'enable_safety_checker', label: 'Safety checker', type: 'bool', default: true}],
+    slots: {frames: {kind: 'frames', field: 'start_image_url', max: 2}, draft: {kind: 'none', field: null, max: 0}},
+    catalog_endpoints: {
+      text: {required: ['prompt'], fields: {prompt: {}, aspect_ratio: {enum: ['auto', '16:9', '9:16']},
+        resolution: {enum: ['480p', '1080p']}, duration: {minimum: 3, maximum: 45}, enable_safety_checker: {}}},
+      frames: {required: [], fields: {prompt: {}, start_image_url: {}, end_image_url: {},
+        resolution: {enum: ['480p', '1080p']}, duration: {minimum: 3, maximum: 45}, enable_safety_checker: {}}},
+      draft: {required: ['draft_id'], fields: {draft_id: {type: 'string'}}}}});
+  const ks = {models: {a: kling}, max_generations: 8};
+  const text = C.panel(ks, form({rmode: 'text'}), [{url: 'https://x/a.png'}], '16:9', {reset: true});
+  assert.equal(text.mode, 'text');
+  assert.equal(text.promptOptional, false);
+  assert.equal(text.hideRefs, true);
+  assert.equal(text.showPrompt, true);
+  assert.equal(text.modes.draft, true);
+  const draft = C.panel(ks, form({rmode: 'frames', dur: '7'}), [{url: 'https://x/a.png'}], '16:9', {reset: true, draftMode: 'draft'});
+  assert.equal(draft.mode, 'draft');
+  assert.equal(draft.showPrompt, false);
+  assert.equal(draft.promptOptional, true);
+  assert.equal(draft.hideAspect, true);
+  assert.equal(draft.hideRefs, true);
+  assert.equal(draft.showDuration, true);
+  assert.match(draft.modeHint, /Paste the draft id from a 480p result/);
+  assert.match(draft.apiInputsHTML, /data-api-input="draft_id"/);
+  assert.match(draft.apiInputsHTML, />Draft id \*</);
+  const frames = C.panel(ks, form(), [], null, {reset: true, draftMode: 'frames'});
+  assert.equal(frames.mode, 'frames');
+  assert.equal(frames.hideRefs, false);
+  assert.equal(frames.modeHint, 'Slot 1 is the first frame; slot 2 is an optional last frame.');
+  assert.equal(C.quoteRequest(ks, form({rmode: 'frames'}), [{}], 'auto').error, 'Add a source image in reference slot 1.');
+  assert.equal(C.generateRequest(ks, form({rmode: 'draft', prompt: 'x',
+    apiInputList: [{name: 'draft_id', type: 'string', value: '  '}]}), [{url: 'https://x/a.png'}], 'auto').error,
+    'Paste a draft id.');
+  const gen = C.generateRequest(ks, form({rmode: 'draft', prompt: 'x', dur: '5',
+    apiInputList: [{name: 'draft_id', type: 'string', value: 'abc'}]}), [{url: 'https://x/a.png'}], '16:9').body;
+  assert.equal(gen.prompt, '');
+  assert.deepEqual(gen.refs, []);
+  assert.equal(gen.duration, 5);
+  assert.equal(gen.api_inputs.draft_id, 'abc');
+  const tile = C.batchHTML({a: kling}, {id: 'b1', model: 'a', created: 1, prompt: 'p',
+    jobs: [{id: 'j', status: 'done', draft_id: 'abc', files: ['/x/clip.mp4']}]}, 'now', null);
+  assert.match(tile, /data-finish-draft="abc"/);
+  assert.match(tile, /data-batch="b1"/);
+  assert.match(tile, /Finish at 1080p/);
+
+  const pix = vid({video_style: 'pixverse7', provider: 'fal', modes: ['text', 'frames', 'refs'], default_mode: 'text',
+    explicit_modes: true, prompt_optional: true, mode_aspects: true, frames_max: 1, refs_max: 30, max_refs: 30,
+    aspects: ['16:9', '9:16'], aspects_text: ['16:9', '9:16'], aspects_frames: ['auto'], aspects_refs: ['auto', '16:9'],
+    resolutions: ['480p', '720p', '1080p', '2k'], default_resolution: '720p',
+    min_duration: 3, max_duration: 60, default_duration: 5, seed: true, refs_hint: '',
+    options: [{key: 'generate_audio_switch', label: 'Generate audio', type: 'bool', default: true},
+              {key: 'enable_safety_checker', label: 'Safety checker', type: 'bool', default: true}],
+    slots: {text: {kind: 'none', field: null, max: 0},
+            frames: {kind: 'frames', field: 'image_url', max: 1},
+            refs: {kind: 'list', field: 'image_references', max: 30}},
+    mode_max: {text: 0, frames: 1, refs: 30},
+    catalog_endpoints: {
+      text: {required: ['prompt'], fields: {prompt: {}, aspect_ratio: {enum: ['16:9', '9:16']}, duration: {minimum: 3, maximum: 60}}},
+      frames: {required: ['image_url'], fields: {prompt: {}, image_url: {}, duration: {minimum: 3, maximum: 60}}},
+      refs: {required: ['prompt'], fields: {prompt: {}, aspect_ratio: {enum: ['auto', '16:9']},
+        videos: {type: 'array', maxItems: 5}, audios: {type: 'array', maxItems: 5}, duration: {minimum: 3, maximum: 60}}}}});
+  const ps = {models: {a: pix}};
+  const pxText = C.panel(ps, form({rmode: 'text'}), [], '16:9', {reset: true});
+  assert.equal(pxText.promptOptional, false);
+  assert.equal(pxText.modeHint, '');
+  assert.equal(pxText.showSeed, true);
+  const pxFrames = C.panel(ps, form(), [], null, {reset: true, draftMode: 'frames'});
+  assert.equal(pxFrames.mode, 'frames');
+  assert.equal(pxFrames.promptOptional, true);
+  assert.equal(pxFrames.modeHint, 'The image is the first frame.');
+  assert.match(pxFrames.optionsHTML, /id="opt_generate_audio_switch" checked/);
+  assert.match(pxFrames.optionsHTML, /id="opt_enable_safety_checker" checked/);
+  const pxRefs = C.panel(ps, form(), [], null, {reset: true, draftMode: 'refs'});
+  assert.equal(pxRefs.promptOptional, false);
+  assert.equal(pxRefs.modeHint, 'Name images image1, videos video1 and audio clips audio1. Refer to them as @image1, @video1 and @audio1.');
+  assert.match(pxRefs.apiInputsHTML, /data-api-input="videos"/);
+  assert.match(pxRefs.apiInputsHTML, /data-api-input="audios"/);
+  assert.match(pxRefs.apiInputsHTML, /Reference videos/);
+  assert.match(pxRefs.apiInputsHTML, /Reference audio clips/);
+  const audioOnly = [{name: 'audios', type: 'array', value: '["https://example.com/a.mp3"]'}];
+  assert.equal(C.quoteRequest(ps, form({rmode: 'refs', apiInputList: audioOnly}), [], 'auto').error,
+    'Add a reference image or video.');
+  assert.equal(C.generateRequest(ps, form({rmode: 'refs', apiInputList: audioOnly}), [], 'auto').error,
+    'Add a reference image or video.');
+  const withVideo = [{name: 'videos', type: 'array', value: '["https://example.com/v.mp4"]'}];
+  assert.equal(C.quoteRequest(ps, form({rmode: 'refs', apiInputList: withVideo}), [], 'auto').error, undefined);
+  const magi = vid({explicit_modes: true, modes: ['text', 'frames', 'refs'], default_mode: 'text'});
+  assert.equal(C.quoteRequest({models: {a: magi}}, form({rmode: 'refs', apiInputList: audioOnly}), [], '16:9').error, undefined);
+  assert.equal(C.quoteButton({total_after_discount_usd: 0.3552, output_only: true}).title,
+    'This price is the output only. Reference videos add their own seconds at the same rate.');
+  assert.equal(C.aspectQuoteButton([
+    {quote: {total_after_discount_usd: 0.2, output_only: true}},
+    {quote: {total_after_discount_usd: 0.2}},
+  ]).title, 'This price is the output only. Reference videos add their own seconds at the same rate.');
+  assert.equal(C.quoteButton({total_after_discount_usd: 1, upper_bound: true}).title,
+    'Upper bound: source-sized edits are quoted at the highest rate for this quality.');
 });
