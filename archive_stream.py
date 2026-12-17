@@ -311,8 +311,23 @@ def write_object(path, entries):
         stream.write('}')
 
 
-def fernet_encrypt_file(source, target, cipher, magic):
-    """Write the existing Fernet file format without buffering the plaintext/token."""
+def fernet_keys(key):
+    """The signing and encryption keys of a Fernet key: the first and last 16 of the 32 bytes its URL-safe base64
+    encodes (Fernet specification). Read from the key itself: since cryptography 51.0 the Fernet object no longer
+    exposes them."""
+    import base64
+    import binascii
+    try:
+        raw = base64.urlsafe_b64decode(key)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError('Fernet key must be 32 url-safe base64-encoded bytes.') from exc
+    if len(raw) != 32:
+        raise ValueError('Fernet key must be 32 url-safe base64-encoded bytes.')
+    return raw[:16], raw[16:]
+
+
+def fernet_encrypt_file(source, target, key, magic):
+    """Write the existing Fernet file format without buffering the plaintext/token. `key` is the Fernet key."""
     import base64
     import hashlib
     import hmac
@@ -321,10 +336,11 @@ def fernet_encrypt_file(source, target, cipher, magic):
     import time
     from cryptography.hazmat.primitives import padding
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    signing_key, encryption_key = fernet_keys(key)
     iv = os.urandom(16)
-    encryptor = Cipher(algorithms.AES(cipher._encryption_key), modes.CBC(iv)).encryptor()
+    encryptor = Cipher(algorithms.AES(encryption_key), modes.CBC(iv)).encryptor()
     padder = padding.PKCS7(128).padder()
-    auth = hmac.new(cipher._signing_key, digestmod=hashlib.sha256)
+    auth = hmac.new(signing_key, digestmod=hashlib.sha256)
     with source.open('rb') as inp, target.open('wb') as out:
         out.write(magic)
         carry = b''
@@ -347,8 +363,8 @@ def fernet_encrypt_file(source, target, cipher, magic):
         out.write(base64.urlsafe_b64encode(carry))
 
 
-def fernet_decrypt_file(source, target, cipher, magic):
-    """Verify the entire existing token before streaming plaintext to a private file."""
+def fernet_decrypt_file(source, target, key, magic):
+    """Verify the entire existing token before streaming plaintext to a private file. `key` is the Fernet key."""
     import base64
     import hashlib
     import hmac
@@ -356,6 +372,7 @@ def fernet_decrypt_file(source, target, cipher, magic):
     from cryptography.hazmat.primitives import padding
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
     import private_files
+    signing_key, encryption_key = fernet_keys(key)
     binary = target.with_name(target.name + '.token')
     private_files.stage(binary, b'', target.parent)
     try:
@@ -380,7 +397,7 @@ def fernet_decrypt_file(source, target, cipher, magic):
         if size < 73:
             raise InvalidToken
         with binary.open('rb') as inp:
-            auth = hmac.new(cipher._signing_key, digestmod=hashlib.sha256)
+            auth = hmac.new(signing_key, digestmod=hashlib.sha256)
             remaining = size - 32
             while remaining:
                 part = inp.read(min(CHUNK, remaining))
@@ -392,7 +409,7 @@ def fernet_decrypt_file(source, target, cipher, magic):
             header = inp.read(25)
             if header[:1] != b'\x80':
                 raise InvalidToken
-            decryptor = Cipher(algorithms.AES(cipher._encryption_key), modes.CBC(header[9:])).decryptor()
+            decryptor = Cipher(algorithms.AES(encryption_key), modes.CBC(header[9:])).decryptor()
             unpadder = padding.PKCS7(128).unpadder()
             remaining = size - 25 - 32
             with target.open('wb') as out:

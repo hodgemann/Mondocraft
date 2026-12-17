@@ -128,7 +128,8 @@ class DiskStoreFailures(unittest.TestCase):
 class StreamedFernet(unittest.TestCase):
     def test_existing_format_both_directions_and_auth_before_plaintext(self):
         from cryptography.fernet import Fernet, InvalidToken
-        cipher = Fernet(Fernet.generate_key())
+        key = Fernet.generate_key()
+        cipher = Fernet(key)
         magic = b'MCPE1:'
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
@@ -137,18 +138,27 @@ class StreamedFernet(unittest.TestCase):
                     source, encrypted, decoded = (directory / n for n in ('plain', 'encrypted', 'decoded'))
                     content = (b'neutral encrypted catalog \xc3\xa9' * (size // 27 + 1))[:size]
                     source.write_bytes(content)
-                    stream.fernet_encrypt_file(source, encrypted, cipher, magic)
+                    stream.fernet_encrypt_file(source, encrypted, key, magic)
                     self.assertEqual(cipher.decrypt(encrypted.read_bytes()[len(magic):]), content)
                     encrypted.write_bytes(magic + cipher.encrypt(content))
-                    stream.fernet_decrypt_file(encrypted, decoded, cipher, magic)
+                    stream.fernet_decrypt_file(encrypted, decoded, key, magic)
                     self.assertEqual(decoded.read_bytes(), content)
                 token = bytearray(encrypted.read_bytes())
                 token[len(token) // 2] ^= 1
                 encrypted.write_bytes(token)
                 decoded.write_bytes(b'original')
                 with self.assertRaises(InvalidToken):
-                    stream.fernet_decrypt_file(encrypted, decoded, cipher, magic)
+                    stream.fernet_decrypt_file(encrypted, decoded, key, magic)
                 self.assertEqual(decoded.read_bytes(), b'original')
+
+    def test_keys_are_the_two_halves_of_the_fernet_key(self):
+        import base64
+        raw = bytes(range(32))
+        self.assertEqual(stream.fernet_keys(base64.urlsafe_b64encode(raw)), (raw[:16], raw[16:]))
+        self.assertEqual(stream.fernet_keys(base64.urlsafe_b64encode(raw).decode()), (raw[:16], raw[16:]))
+        for bad in (base64.urlsafe_b64encode(raw[:31]), b'not base64!', b''):
+            with self.subTest(key=bad), self.assertRaisesRegex(ValueError, '32 url-safe base64-encoded bytes'):
+                stream.fernet_keys(bad)
 
 
 class DiskZipDirectory(unittest.TestCase):
