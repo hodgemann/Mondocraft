@@ -263,3 +263,23 @@ class ServerHTTPTests(Base):
         err = HTTPError("https://example.com", 429, "limited", {}, io.BytesIO(b"unchanged\x00error"))
         with patch.object(net, "open_request", side_effect=err):
             self.assertEqual(self.s.http("GET", "https://example.com"), (429, b"unchanged\x00error"))
+
+    def test_response_headers_are_reported_only_when_asked_for(self):
+        from email.message import Message
+        from urllib.error import HTTPError
+        reply = Message()
+        reply["X-Result-Blocked"] = "true"
+        with patch.object(net, "open_request") as opened:
+            opened.return_value.__enter__.return_value.status = 200
+            opened.return_value.__enter__.return_value.read.return_value = b"image"
+            opened.return_value.__enter__.return_value.headers = reply
+            headers = {}
+            self.assertEqual(self.s.http("POST", "https://example.com/generate", response_headers=headers),
+                             (200, b"image"))
+            self.assertEqual(headers, {"x-result-blocked": "true"})
+            self.assertEqual(self.s.http("POST", "https://example.com/generate"), (200, b"image"))
+        err = HTTPError("https://example.com", 422, "refused", reply, io.BytesIO(b"refused"))
+        with patch.object(net, "open_request", side_effect=err):
+            headers = {}
+            self.assertEqual(self.s.http("POST", "https://example.com/edit", response_headers=headers), (422, b"refused"))
+            self.assertEqual(headers, {"x-result-blocked": "true"})

@@ -1884,7 +1884,9 @@ WSError = provider.ProviderError
 
 def http(method: str, url: str, *, key: str | None = None, body: dict | None = None,
          raw: bytes | Iterable[bytes] | None = None, ctype: str | None = None, timeout: float = 60,
-         headers: dict | None = None) -> tuple[int, bytes]:
+         headers: dict | None = None, response_headers: dict | None = None) -> tuple[int, bytes]:
+    """(status, body) of one request. A `response_headers` dict receives the answer's headers, names in lower case,
+    for providers that report a result's state only in a header."""
     protected = bool(key or headers)
     headers = {"User-Agent": "mondocraft/1.0", **(headers or {})}
     data = None
@@ -1899,8 +1901,12 @@ def http(method: str, url: str, *, key: str | None = None, body: dict | None = N
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with outbound_http.open_request(req, timeout=timeout, protected=protected) as r:
+            if response_headers is not None:
+                response_headers.update((k.lower(), v) for k, v in r.headers.items())
             return r.status, r.read()
     except urllib.error.HTTPError as e:
+        if response_headers is not None and e.headers is not None:
+            response_headers.update((k.lower(), v) for k, v in e.headers.items())
         return e.code, e.read()
     except urllib.error.URLError as e:
         raise WSError(f"Network error reaching {url}: {e.reason}") from None
@@ -2262,7 +2268,10 @@ def run_job(job: dict) -> None:
                 dest = dest.with_name(f"{dest.stem}_{n}{dest.suffix}")
                 n += 1
             for attempt in range(3):
-                st, blob = http("GET", url, timeout=900 if video or audio else 300)
+                if hasattr(mod, "fetch_output"):   # results the provider delivers itself, not as download URLs
+                    st, blob = mod.fetch_output(http, base, url, key, timeout=900 if video or audio else 300)
+                else:
+                    st, blob = http("GET", url, timeout=900 if video or audio else 300)
                 if st == 200:
                     break
                 time.sleep(2)

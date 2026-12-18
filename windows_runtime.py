@@ -131,7 +131,7 @@ def self_check(root):
         assert server.APP != root
     cipher = Fernet(Fernet.generate_key())
     assert cipher.decrypt(cipher.encrypt(b'package check')) == b'package check'
-    assert len(server.PROVIDERS) == 3
+    assert len(server.PROVIDERS) == 4
     assert len(prompt_nlp.styles()) == 11
     assert prompt_nlp.nlp()('A carpenter repairs a wooden gate.').has_annotation('DEP')
     # Exercise an actual frozen spawn worker using a harmless built-in function.
@@ -142,7 +142,7 @@ def self_check(root):
     for name in ('index.html', 'ui_core.js', 'themes.js', 'themes.css', 'tooltips.js',
                  'viewer3d.html', 'favicon.ico', 'VERSION', 'providers/video_catalog.json',
                  'providers/meshy_catalog.json', 'providers/wavespeed_3d_catalog.json',
-                 'locales/de.json', 'docs/setup.md'):
+                 'providers/venice_catalog.json', 'locales/de.json', 'docs/setup.md'):
         assert (root / name).is_file(), name
     print(json.dumps({'version': server.app_version(), 'providers': sorted(server.PROVIDERS),
                       'remix_styles': prompt_nlp.styles(), 'spawn': True, 'video_frame_tools': True}))

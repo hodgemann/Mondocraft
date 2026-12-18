@@ -35,10 +35,11 @@ Account displays and pricing sources differ by provider:
 - **WaveSpeed:** prices include current discounts. The balance is shown in US dollars and requires an unlocked key. The discount list in Options shows the discounts already included in quotes.
 - **Black Forest Labs:** prices use its published price list. The balance shows credits and their dollar value; Advanced options holds the credit conversion rate and **Show prices in credits** setting.
 - **fal:** quotes use endpoint rates and documented billing tiers; final charges appear on the account dashboard. The `API` key preset cannot read the account balance, so the balance line reports that limitation.
+- **Venice:** image prices come from Venice's public model list, read again once a day, and include each extra reference image an edit model charges for. Video prices are Venice's own quote for the selected model, length, resolution, shape and audio, reused for an hour. The balance is what the key can spend now: its US dollar, DIEM and bundled credit balances together, since a DIEM pays for one dollar of API use.
 
 ## Content controls
 
-The selected model’s safety controls appear with its settings. The **Content filter** for WaveSpeed image and video models starts off. The **Safety tolerance** for Black Forest Labs starts at the least strict level the model accepts and has no off setting. For fal, the available control depends on the model. 
+The selected model’s safety controls appear with its settings. The **Content filter** for WaveSpeed image and video models starts off. The **Safety tolerance** for Black Forest Labs starts at the least strict level the model accepts and has no off setting. For fal, the available control depends on the model. The **Content filter** for Venice image models also starts off; turned on, Venice blurs images it classifies as adult content. Venice still refuses requests its content policy forbids, and a refused image counts as a prompt rejection. 
 
 ## Catalog updates
 
@@ -46,4 +47,4 @@ Hourly checks announce newly listed models and discounts in dialogs. **Options �
 
 The launcher reports additions found by the startup model check. Advanced options controls this check.
 
-The new-model check for Black Forest Labs reads its release notes. Price-drop checking for that provider remains unimplemented.
+The new-model check for Black Forest Labs reads its release notes. Price-drop checking for that provider remains unimplemented. Venice's checks read its public model list: a release appears once per model name, and image price drops are checked once a day.

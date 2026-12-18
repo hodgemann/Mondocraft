@@ -34,7 +34,7 @@ The 3D viewer provides space to explore form, materials, lighting and stereo vie
 
 The app provides a bare metal API experience, with no middle-man between the prompt and the selected model. Numbered reference tags are translated into the model’s syntax. The inputs and settings follow the selected model, while the surrounding interface stays consistent.
 
-Generation runs through the selected provider’s API and is billed to the account there. Mondocraft currently supports **146 models from three API providers**: WaveSpeed, Black Forest Labs and fal. The MCP knows how to add new providers.
+Generation runs through the selected provider’s API and is billed to the account there. Mondocraft currently supports **176 models from four API providers**: WaveSpeed, Black Forest Labs, fal and Venice. The MCP knows how to add new providers.
 
 The price is visible before generating and is calculated from the selected settings and generation count. When the same model costs less from another provider, the user has a visual notification and a one-click switch loads that version. Hourly checks announce new models and discounts. The [models and providers guide](docs/models.md) explains model selection, reference modes, pricing and balances.
 

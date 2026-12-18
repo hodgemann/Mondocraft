@@ -10,7 +10,7 @@ datas = [(str(root / name), '.') for name in (
 datas += [(str(path), 'locales') for path in sorted((root / 'locales').glob('*.json'))]
 datas += [(str(root / 'docs/setup.md'), 'docs')]
 datas += [(str(root / 'providers' / name), 'providers') for name in (
-    'video_catalog.json', 'meshy_catalog.json', 'wavespeed_3d_catalog.json')]
+    'video_catalog.json', 'meshy_catalog.json', 'wavespeed_3d_catalog.json', 'venice_catalog.json')]
 datas += [(str(root / 'build/windows/third-party'), 'third-party')]
 datas += [(str(root / 'build/windows/ffmpeg/bin' / name), 'bin') for name in ('ffmpeg.exe', 'ffprobe.exe')]
 binaries = []
