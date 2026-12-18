@@ -2703,6 +2703,24 @@ class ProviderUpdateTests(Base):
         refuse = lambda *a, **k: self.fail("a saved price must not be read again")
         self.assertEqual(self.fal.live_unit_price(refuse, "b", "k", endpoint), (0.009, "image"))
 
+    def test_venice_price_lists_serve_quotes_after_a_restart(self):
+        venice = next(m for m in self.s.CATALOG_PROVIDERS if m.KEY_NAME == "venice")
+        m = venice.MODELS["venice-chroma"]
+        listed = {"data": [{"id": "chroma", "type": "image", "model_spec": {"pricing": {"generation": {"usd": .004}}}}]}
+        cfg = self.s.load_config()
+        cfg.pop("provider_price_lists", None)
+        self.s.save_config(cfg)
+        with patch.object(venice, "_model_list", {"fetched": 0.0, "models": {}}):
+            reply = lambda *a, **k: (200, json.dumps(listed).encode())
+            with patch.object(self.s, "http", reply):
+                self.s.check_provider_price_drops(venice, "b", "k")   # the daily check saves the whole price lists
+                self.s._price_checked(venice)
+            self.assertEqual(self.s.load_config()["provider_price_lists"]["venice"], {"chroma": {"generation": .004}})
+        with patch.object(venice, "_model_list", {"fetched": 0.0, "models": {}}):   # a restart: nothing read yet
+            self.assertFalse(self.s._price_check_due(venice))
+            refuse = lambda *a, **k: self.fail("saved price lists must not be read again")
+            self.assertEqual(venice.estimate_cost(refuse, "b", "k", m, {}, 0, 1)["unit_list_usd"], .004)
+
     def test_price_drops_are_announced_and_rises_recorded_quietly(self):
         prices = {"blackforestlabs/flux-3/klein/text-to-image": 0.009}
         calls = []

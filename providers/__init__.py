@@ -11,11 +11,13 @@ IDEOGRAM_EDIT_OPTIONS = [
 
 class ProviderError(Exception):
     """A provider refused or failed a request. rejected=True: the provider definitively refused this request
-    (bad input or moderation), so it counts against the prompt and must not be resumed."""
+    (bad input or moderation), so it counts against the prompt and must not be resumed. resubmit=True: the request
+    is gone or failed for good without counting against the prompt, so a retry submits a new one."""
 
-    def __init__(self, message: str, *, rejected: bool = False):
+    def __init__(self, message: str, *, rejected: bool = False, resubmit: bool = False):
         super().__init__(message)
         self.rejected = rejected
+        self.resubmit = resubmit
 
 
 def discover(first=None) -> list:

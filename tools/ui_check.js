@@ -47,6 +47,8 @@ const CASES = [
   ['kling-image4-edit', null], ['kling-image4-set', null],
   ['seedream55', null], ['seedream55-layers', null], ['gpt2', null], ['gpt25', null], ['z-image-turbo', null],
   ['nano-banana3', null], ['nano-banana-pro-multi', null],
+  ['venice-nano-banana-3', null], ['venice-gpt-image-2', null], ['venice-lustify-v8', null],
+  ['venice-firered-image-edit', null], ['venice-kling-v4', 'text'], ['venice-kling-v4', 'frames'],
   ['seedance25', 'frames'], ['seedance25', 'refs'], ['seedance25', 'edit'], ['seedance25', 'extend'],
   ['seedance25', 'motion'], ['seedance25', 'avatar'], ['kling4', 'frames'], ['kling4', 'extend'],
   ['kling45', 'text'], ['kling45', 'frames'],

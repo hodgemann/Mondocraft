@@ -34,7 +34,7 @@ The 3D viewer provides space to explore form, materials, lighting and stereo vie
 
 The app provides a bare metal API experience, with no middle-man between the prompt and the selected model. Numbered reference tags are translated into the model’s syntax. The inputs and settings follow the selected model, while the surrounding interface stays consistent.
 
-Generation runs through the selected provider’s API and is billed to the account there. Mondocraft currently supports **176 models from four API providers**: WaveSpeed, Black Forest Labs, fal and Venice. The MCP knows how to add new providers.
+Generation runs through the selected provider’s API and is billed to the account there. Mondocraft currently supports **184 models from four API providers**: WaveSpeed, Black Forest Labs, fal and Venice. The MCP knows how to add new providers.
 
 The price is visible before generating and is calculated from the selected settings and generation count. When the same model costs less from another provider, the user has a visual notification and a one-click switch loads that version. Hourly checks announce new models and discounts. The [models and providers guide](docs/models.md) explains model selection, reference modes, pricing and balances.
 
@@ -42,7 +42,7 @@ Generated files are saved on the computer running the app. Downloaded outputs ke
 
 ## Installation
 
-Download the [Windows x64 installer (1.148.1)](https://github.com/hodgemann/Mondocraft/releases/download/v1.148.1/Mondocraft-1.148.1-windows-x64-setup.exe) or its [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.148.1/Mondocraft-1.148.1-windows-x64-setup.exe.sha256).
+Download the [Windows x64 installer (1.149.0)](https://github.com/hodgemann/Mondocraft/releases/download/v1.149.0/Mondocraft-1.149.0-windows-x64-setup.exe) or its [SHA-256 checksum](https://github.com/hodgemann/Mondocraft/releases/download/v1.149.0/Mondocraft-1.149.0-windows-x64-setup.exe.sha256).
 It bundles the runtime and dependencies. Choose an
 installation folder, then open **Mondocraft** from the Start menu. See
 [Windows installer](docs/windows-installer.md) for requirements, uninstall support
@@ -84,7 +84,7 @@ Video-frame references require ffmpeg. The [setup guide](docs/setup.md) covers d
 
 1. **[hodgemann](https://github.com/hodgemann)** — creator and project lead.
 2. **[hellonearthis](https://github.com/hellonearthis)** — early testing and code/security reviews that informed the fixes, including the security updates in 1.124.10.
-3. **[sabrinaaquino](https://github.com/sabrinaaquino)** (Sabrina Aquino) — the fix that keeps encrypted workspace export and import working on cryptography 51 (1.148.2).
+3. **[sabrinaaquino](https://github.com/sabrinaaquino)** (Sabrina Aquino) — the Venice provider: image generation, editing and video (1.149.0), and the fix that keeps encrypted workspace export and import working on cryptography 51 (1.148.2).
 4. **Codex (OpenAI)** — AI development assistant.
 5. **Claude (Anthropic)** — AI development assistant.
 6. **Qwen Code (Alibaba)** — AI development assistant.

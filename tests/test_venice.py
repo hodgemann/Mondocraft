@@ -87,6 +87,10 @@ class VeniceImagePayloadTests(unittest.TestCase):
         self.assertIs(body["safe_mode"], False)
         self.assertEqual((body["aspect_ratio"], body["resolution"]), ("1:1", "1K"))
 
+    def test_reference_priority_follows_the_makers(self):
+        prime = {k: m["priority_refs"] for k, m in venice.MODELS.items() if m.get("priority_refs")}
+        self.assertEqual(prime, {"venice-nano-banana-pro": 6, "venice-nano-banana-3": 10})
+
     def test_pixel_sized_models_send_width_and_height(self):
         p = dict(model="venice-z-image-turbo", prompt="A bowl", aspect="16:9", seed="41", negative="blur")
         _, body = venice.build_payload(p, [], 1, venice.MODELS)
@@ -96,7 +100,8 @@ class VeniceImagePayloadTests(unittest.TestCase):
         for aspect in venice.PIXEL_ASPECTS:
             w, h = venice.pixel_size(aspect, 8)
             self.assertTrue(w <= 1280 and h <= 1280 and w % 8 == 0 and h % 8 == 0, aspect)
-        self.assertEqual(venice.pixel_size("1:1", 8), (1024, 1024))
+        self.assertEqual(venice.pixel_size("1:1", 8), (1280, 1280))   # the largest size Venice accepts
+        self.assertEqual(venice.pixel_size("2:3", 8), (848, 1280))
         _, body = venice.build_payload(dict(p, model="venice-lustify-v8"), [], 0, venice.MODELS)
         self.assertEqual(body["negative_prompt"], "blur")
 
@@ -146,11 +151,15 @@ class VeniceImageJobTests(unittest.TestCase):
         state, outputs = venice.poll(http, "", rid, "secret")
         self.assertEqual((state, outputs), ("completed", [f"venice:{rid}/0.png"]))
         self.assertEqual(venice.fetch_output(http, "", outputs[0], "secret"), (200, PNG))
-        self.assertEqual(venice._results, {})   # handed over once, then dropped
-        with self.assertRaisesRegex(ProviderError, "no longer held"):
-            venice.fetch_output(http, "", outputs[0], "secret")
-        with self.assertRaisesRegex(ProviderError, "no longer held"):
-            venice.poll(http, "", rid, "secret")
+        # kept until it expires, so a download that could not be saved can be retried
+        self.assertEqual(venice.fetch_output(http, "", outputs[0], "secret"), (200, PNG))
+        venice._keep("image-later", [[PNG, ".png"]], time.time() + venice.KEEP_RESULTS + 1)
+        self.assertNotIn(rid, venice._results)
+        for read in (lambda: venice.fetch_output(http, "", outputs[0], "secret"), lambda: venice.poll(http, "", rid, "secret")):
+            with self.assertRaisesRegex(ProviderError, "no longer held") as err:
+                read()
+            self.assertTrue(err.exception.resubmit)   # a retry submits a new request
+            self.assertFalse(err.exception.rejected)
 
     def test_the_bytes_decide_the_extension(self):
         webp = b"RIFF\x00\x00\x00\x00WEBPdata"
@@ -230,6 +239,21 @@ class VenicePriceTests(unittest.TestCase):
             venice.estimate_cost(None, "", "", venice.MODELS["venice-chroma"], {}, 1, 1)
         with self.assertRaisesRegex(ValueError, "source image"):
             venice.estimate_cost(None, "", "", venice.MODELS["venice-firered-image-edit"], {}, 0, 1)
+
+    def test_saved_price_lists_seed_quotes_without_a_read(self):
+        listed = {"data": [{"id": "chroma", "type": "image", "model_spec": {"pricing": {"generation": {"usd": .004}}}},
+                           {"id": "not-offered", "type": "image", "model_spec": {"pricing": {"generation": {"usd": 1}}}}]}
+        venice._read_model_list(reply(200, listed), "")
+        saved = venice.price_lists()
+        self.assertEqual(saved, {"chroma": {"generation": .004}})   # only the models Mondocraft offers
+        venice._model_list.update(fetched=0.0, models={})   # a restart
+        venice.remember_prices({}, time.time() - 3600, lists=json.loads(json.dumps(saved)))
+        refuse = lambda *a, **k: self.fail("saved price lists must not be read again")
+        m = venice.MODELS["venice-chroma"]
+        self.assertEqual(venice.estimate_cost(refuse, "", "k", m, {}, 0, 1)["unit_list_usd"], .004)
+        venice.remember_prices({}, time.time() - 7200, lists={"chroma": {"generation": 9}})   # older: ignored
+        self.assertEqual(venice.estimate_cost(refuse, "", "k", m, {}, 0, 1)["unit_list_usd"], .004)
+        venice.remember_prices({}, time.time())   # fal's two-argument call still works
 
     def test_daily_price_check_reports_default_prices(self):
         listed = {"data": [{"id": "chroma", "type": "image", "model_spec": {"pricing": {"generation": {"usd": .005}}}},
@@ -371,13 +395,17 @@ class VeniceVideoJobTests(unittest.TestCase):
         rid = self.queue((200, {"queue_id": "abcd-1234-ef"}, {}))
         self.assertEqual(venice.poll(replies((503, b"busy", {})), "", rid, "k"), ("running", []))
         self.assertGreater(venice._next_read[rid] - time.time(), venice.VIDEO_READ_EVERY)
-        for status, rejected in ((422, True), (404, True), (500, True), (401, False)):
+        policy = {"error": {"message": "Your prompt was rejected", "type": "provider_content_policy"},
+                  "credits_refunded": True}
+        failed = {"error": {"message": "Generation failed", "type": "internal_error"}, "credits_refunded": True}
+        # (status, body, counts against the prompt, a retry submits a new request)
+        for status, body, rejected, resubmit in ((422, policy, True, False), (404, policy, True, False),
+                                                 (500, policy, True, False), (500, failed, False, True),
+                                                 (404, failed, False, True), (401, policy, False, False)):
             venice._next_read.clear()
-            body = {"error": {"message": "Your prompt was rejected", "type": "provider_content_policy"},
-                    "credits_refunded": True}
-            with self.subTest(status=status), self.assertRaises(ProviderError) as err:
+            with self.subTest(status=status, body=body["error"]["type"]), self.assertRaises(ProviderError) as err:
                 venice.poll(replies((status, body, {})), "", rid, "k")
-            self.assertEqual(err.exception.rejected, rejected)
+            self.assertEqual((err.exception.rejected, err.exception.resubmit), (rejected, resubmit))
 
     def test_queue_refusals(self):
         with self.assertRaisesRegex(ProviderError, "Insufficient"):
@@ -394,6 +422,11 @@ class VeniceVideoJobTests(unittest.TestCase):
                          (.55, 1.1, 5, .11))
         self.assertEqual(http.calls[0]["body"], {"model": "wan-3-0-text-to-video", "duration": "5s", "resolution": "720p",
                                                  "aspect_ratio": "16:9", "audio": True})
+        venice.estimate_cost(http, "https://api.venice.ai/api/v1", "k", m, p, 0, 1)
+        self.assertEqual(len(http.calls), 1)
+        self.assertEqual(venice.QUOTE_MAX_AGE, 86400)   # the day's price, never a new request per settings change
+        body = next(iter(venice._quotes))
+        venice._quotes[body] = (.55, time.time() - venice.QUOTE_MAX_AGE + 60)   # quoted most of a day ago: reused
         venice.estimate_cost(http, "https://api.venice.ai/api/v1", "k", m, p, 0, 1)
         self.assertEqual(len(http.calls), 1)
         frames = venice.estimate_cost(replies((200, {"quote": .6}, {})), "", "k", m, p, 1, 1)

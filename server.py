@@ -2221,6 +2221,9 @@ def run_job(job: dict) -> None:
                     prompt_rejected = True
                     job["resumable"] = False  # the provider definitively failed this request
                     raise
+                if getattr(e, "resubmit", False):
+                    job["resumable"] = False  # the request is gone: a retry submits a new one
+                    raise
                 errors += 1
                 if errors > 5:
                     job["resumable"] = True
@@ -2298,6 +2301,8 @@ def run_job(job: dict) -> None:
             job["files"] = files.copy()
         job.update(status="done", files=files, resumable=False)
     except Exception as e:
+        if getattr(e, "resubmit", False):  # e.g. a result lost before it was saved: a retry submits a new request
+            job["resumable"] = False
         if prompt_rejected:
             try:
                 record_prompt_rejection(p["model"], p["prompt"], batch.get("prompt_rejections"))
@@ -5009,6 +5014,9 @@ def check_provider_price_drops(mod, base: str, key: str) -> None:
                                 "from_price": float(old["price"]), "to_price": price, "unit": unit})
         prices[mod.KEY_NAME] = {**before, **{k: {"price": p, "unit": u} for k, (p, u) in found.items()}}
         cfg["provider_prices"] = prices
+        if hasattr(mod, "price_lists"):  # whole price lists (every size and quality), for quotes after a restart
+            lists = cfg.get("provider_price_lists") if isinstance(cfg.get("provider_price_lists"), dict) else {}
+            cfg["provider_price_lists"] = {**lists, mod.KEY_NAME: mod.price_lists()}
         cfg["discount_changes"] = changes
         save_config(cfg)
 
@@ -5025,8 +5033,12 @@ def _price_check_due(mod) -> bool:
         if hasattr(mod, "remember_prices"):
             saved = (cfg.get("provider_prices") or {}).get(mod.KEY_NAME) or {}
             endpoints = provider_price_endpoints(mod)
+            extra = {}
+            if hasattr(mod, "price_lists"):
+                lists = cfg.get("provider_price_lists") if isinstance(cfg.get("provider_price_lists"), dict) else {}
+                extra["lists"] = lists.get(mod.KEY_NAME) if isinstance(lists.get(mod.KEY_NAME), dict) else {}
             mod.remember_prices({endpoints[k]: (float(v["price"]), str(v.get("unit") or "")) for k, v in saved.items()
-                                 if k in endpoints and isinstance(v, dict) and "price" in v}, float(last))
+                                 if k in endpoints and isinstance(v, dict) and "price" in v}, float(last), **extra)
         return False
     return True
 

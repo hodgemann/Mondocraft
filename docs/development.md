@@ -22,7 +22,7 @@ The local server manages settings, workspaces, history, downloads and job schedu
 
 A provider module declares its catalog with `KEY_NAME`, `DISPLAY_NAME` and `MODELS`; `BASE` and `API_HOSTS` add its row under **API keys**. Saved API connections hold a name, base URL and encrypted key. Generation through a connection requires a provider adapter.
 
-Results are downloaded from the URLs that a provider's `poll` returns. A provider that delivers results another way, such as image data in the reply, defines `fetch_output(http, base, url, key, timeout=…)` to return `(status, bytes)` for each of them.
+Results are downloaded from the URLs that a provider's `poll` returns. A provider that delivers results another way, such as image data in the reply, defines `fetch_output(http, base, url, key, timeout=…)` to return `(status, bytes)` for each of them. When a result is gone before it was saved, `poll` or `fetch_output` raises `ProviderError(..., resubmit=True)`, and **Retry** then submits a new request instead of waiting on the lost one.
 
 ## Checks and tools
 

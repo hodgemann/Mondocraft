@@ -64,6 +64,16 @@ class ProviderOutputTests(unittest.TestCase):
         self.assertEqual(job['status'], 'failed')
         self.assertIn('download failed (HTTP 404)', job['error'])
 
+    def test_a_result_the_provider_no_longer_holds_makes_retry_submit_again(self):
+        from providers import ProviderError
+        lost = Mock(side_effect=ProviderError('no longer held', resubmit=True))
+        job = self.run_job(['inline:rid/0.png'], fetch_output=lost)
+        self.assertEqual(job['status'], 'failed')
+        self.assertFalse(job['resumable'])   # a retry submits a new request instead of waiting on the lost one
+        job = self.run_job([], poll=Mock(side_effect=ProviderError('no longer held', resubmit=True)))
+        self.assertEqual((job['status'], job['resumable']), ('failed', False))
+        self.assertEqual(job['error'], 'no longer held')
+
 
 if __name__ == '__main__':
     unittest.main()

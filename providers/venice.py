@@ -43,7 +43,7 @@ REF_FIELDS = ("images", "image_url")  # request fields that carry reference imag
 
 FORMATS = ["png", "jpeg", "webp"]
 # Models without an aspect ratio list take width and height instead, each at most 1280 and a multiple of the model's
-# widthHeightDivisor. These are the shapes offered for them, sized to about one megapixel.
+# widthHeightDivisor. These are the shapes offered for them, at the largest size Venice accepts.
 PIXEL_ASPECTS = ["1:1", "4:3", "3:4", "3:2", "2:3", "16:9", "9:16"]
 MAX_SIDE = 1280
 SEED_LIMIT = 999_999_999
@@ -52,7 +52,11 @@ SEED_LIMIT = 999_999_999
 CONTENT_FILTER = dict(key="safe_mode", label="Content filter", type="bool", default=False)
 IMAGE_TIMEOUT = 600  # seconds: generation answers only when the image is ready
 OUTPUT_PREFIX = "venice:"  # result references poll returns for results held here, e.g. venice:image-<id>/0.png
-KEEP_RESULTS = 15 * 60  # seconds a result nobody downloaded is kept before it is dropped
+KEEP_RESULTS = 15 * 60  # seconds a result is kept for the download step (and a retry of it) before it is dropped
+
+# Reference images the maker weighs most, by Venice model ID (see PRIORITY_REFS in providers/wavespeed.py):
+# Google's Nano Banana Pro keeps 6 objects of its 14 references at high fidelity, Nano Banana 3 keeps 10.
+PRIORITY_REFS = {"nano-banana-pro": 6, "nano-banana-3": 10}
 
 _CATALOG = json.loads(Path(__file__).with_name("venice_catalog.json").read_text(encoding="utf-8"))
 
@@ -86,6 +90,8 @@ def _image_model(spec: dict) -> dict:
              resolutions=resolutions, default_resolution=main.get("defaultResolution") or (resolutions[0] if resolutions else None),
              formats=FORMATS, default_format="png", seed=bool(gen and gen["seed"]), negative=bool(gen and gen["negative"]),
              sequential=False, count_per_request=1, remote_price=True, options=options, ref_tag="image {n}", venice=spec)
+    if edit and PRIORITY_REFS.get((gen or edit)["id"]):
+        m["priority_refs"] = min(PRIORITY_REFS[(gen or edit)["id"]], m["max_refs"])
     if gen and edit:
         m["aspects_edit"] = e.get("aspectRatios") or ["auto"]
         if resolutions and not e.get("resolutions"):
@@ -175,13 +181,11 @@ MODELS.update({key: _video_model(spec) for key, spec in _CATALOG["video"].items(
 
 
 def pixel_size(aspect: str, divisor: int) -> tuple[int, int]:
-    """Width and height for a pixel-sized model: about one megapixel in the aspect ratio, each side at most
-    MAX_SIDE and a multiple of `divisor`."""
+    """Width and height for a pixel-sized model: the largest size in the aspect ratio, its longer side MAX_SIDE and
+    each side a multiple of `divisor`."""
     a, b = (int(x) for x in aspect.split(":"))
-    w = math.sqrt(1024 * 1024 * a / b)
-    h = w * b / a
-    scale = min(1.0, MAX_SIDE / max(w, h))
-    return tuple(max(divisor, int(v * scale) // divisor * divisor) for v in (w, h))
+    w, h = (MAX_SIDE, MAX_SIDE * b / a) if a >= b else (MAX_SIDE * a / b, MAX_SIDE)
+    return tuple(max(divisor, int(v) // divisor * divisor) for v in (w, h))
 
 
 def _settings(m: dict, p: dict, part: dict) -> tuple[str | None, str | None]:
@@ -345,6 +349,15 @@ def _detail(raw: bytes, status: int) -> str:
     return str(error or (data.get("message") if isinstance(data, dict) else None) or f"HTTP {status}")
 
 
+def _policy_refusal(raw: bytes) -> bool:
+    """Whether a failure names Venice's content policy (error type provider_content_policy and the like)."""
+    try:
+        error = json.loads(raw).get("error")
+    except (ValueError, AttributeError):
+        return False
+    return isinstance(error, dict) and "content_policy" in str(error.get("type") or "").lower()
+
+
 def _error(status: int, raw: bytes, what: str) -> ProviderError:
     detail = _detail(raw, status)
     if status == 401:
@@ -456,7 +469,9 @@ def _poll_video(http, base: str, rid: str, key: str) -> tuple[str, list[str]]:
         with _results_lock:
             _next_read.pop(rid, None)
         error = _error(status, raw, "Video generation")
-        raise ProviderError(str(error), rejected=error.rejected or status in (404, 500))
+        if error.rejected or (status not in (401, 402, 403, 429) and _policy_refusal(raw)):
+            raise ProviderError(str(error), rejected=True)
+        raise ProviderError(str(error), resubmit=status in (404, 500))
     try:
         state = json.loads(raw).get("status")
     except (ValueError, AttributeError):
@@ -477,13 +492,14 @@ def poll(http, base: str, rid: str, key: str) -> tuple[str, list[str]]:
     with _results_lock:
         entry = _results.get(rid)
     if entry is None:
-        raise ProviderError("This Venice image is no longer held by Mondocraft. Generate it again.")
+        raise ProviderError("This Venice image is no longer held by Mondocraft. Retry generates it again.", resubmit=True)
     return "completed", [f"{OUTPUT_PREFIX}{rid}/{i}{ext}" for i, (_, ext) in enumerate(entry["outputs"])]
 
 
 def fetch_output(http, base: str, url: str, key: str, timeout: float = 300) -> tuple[int, bytes]:
-    """The bytes of one result. Results held here are handed over once and then dropped; a video that is no longer
-    held (Mondocraft restarted before saving it) is read from Venice again, which keeps it for a day."""
+    """The bytes of one result. An image held here stays until KEEP_RESULTS has passed, so a download that could not
+    be saved can be retried. A video is handed over once; after that it is read from Venice again, which keeps it for
+    a day."""
     if not url.startswith(OUTPUT_PREFIX):
         return http("GET", url, timeout=timeout)   # a hosted download carries no API key
     rid, _, name = url[len(OUTPUT_PREFIX):].partition("/")
@@ -492,7 +508,7 @@ def fetch_output(http, base: str, url: str, key: str, timeout: float = 300) -> t
         outputs = entry["outputs"] if entry else []
         index = int(Path(name).stem) if Path(name).stem.isdigit() else -1
         blob = outputs[index][0] if 0 <= index < len(outputs) else None
-        if blob is not None:
+        if blob is not None and rid.startswith("video:"):   # Venice keeps the video: no need to hold it here too
             outputs[index][0] = None
             if all(output[0] is None for output in outputs):
                 del _results[rid]
@@ -502,7 +518,7 @@ def fetch_output(http, base: str, url: str, key: str, timeout: float = 300) -> t
         headers: dict = {}
         status, raw = _retrieve(http, base, rid, key, timeout, headers)
         return (404, raw) if status == 200 and not _is_video(headers.get("content-type"), raw) else (status, raw)
-    raise ProviderError("This Venice image is no longer held by Mondocraft. Generate it again.")
+    raise ProviderError("This Venice image is no longer held by Mondocraft. Retry generates it again.", resubmit=True)
 
 
 # ---- prices, balance and new models -------------------------------------------------------------------------
@@ -549,7 +565,35 @@ def _pricing(http, base: str, part: dict) -> dict:
     return {k: _usd(v) for k, v in listed.items() if k != "upscale"} if listed else part["pricing"]
 
 
-QUOTE_MAX_AGE = 3600  # seconds a video quote is reused for the same settings
+def _image_parts() -> set[str]:
+    """The Venice model IDs behind the image models offered: each generate and edit model."""
+    return {part["id"] for m in MODELS.values() if m["kind"] == "image"
+            for part in (m["venice"].get("generate"), m["venice"].get("edit")) if part}
+
+
+def price_lists() -> dict[str, dict]:
+    """The price list of each image model offered, in US dollars, from the latest read of the model list. The daily
+    price check saves it with the other prices, so a restart can quote without reading the list again."""
+    wanted = _image_parts()
+    with _model_list_lock:
+        models = _model_list["models"]
+    return {i: {k: _usd(v) for k, v in pricing.items() if k != "upscale"} for i in wanted
+            if isinstance(pricing := (models.get(i) or {}).get("model_spec", {}).get("pricing"), dict)}
+
+
+def remember_prices(prices: dict, fetched: float, lists: dict | None = None) -> None:
+    """Seed the price lists from those an earlier run's daily check saved (`lists`, from price_lists), so a restart
+    does not read the model list again. The default-settings `prices` the server also passes are already in `lists`."""
+    if not isinstance(lists, dict) or not lists:
+        return
+    models = {i: {"id": i, "model_spec": {"pricing": p}} for i, p in lists.items()
+              if isinstance(i, str) and isinstance(p, dict)}
+    with _model_list_lock:
+        if _model_list["fetched"] < fetched and models:
+            _model_list.update(fetched=float(fetched), models=models)
+
+
+QUOTE_MAX_AGE = 86400  # seconds a video quote is reused for the same settings: the day's price, as for images
 _quotes: dict[str, tuple[float, float]] = {}   # quote request body -> (US dollars, when quoted)
 _quotes_lock = threading.Lock()
 
