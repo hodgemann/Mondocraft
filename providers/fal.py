@@ -1169,6 +1169,154 @@ def _kling45_estimate(http, base: str, key: str, m: dict, p: dict, n_refs: int, 
                 seconds=seconds, per_second_usd=round(unit / seconds, 6))
 
 
+# Seedance 2.6 on fal (ByteDance release 2026-12-18, confirmed by the user). Schemas: the three fal OpenAPI documents,
+# read 2026-12-18 (https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=bytedance/seedance-2.6/<endpoint>).
+# Text needs a prompt and takes auto or six aspect ratios. Frames take a start image and an optional end image, follow
+# the image (aspect always auto) and need no prompt. References take up to 30 images, 10 videos and 10 audio clips
+# (50 files in all), named @Image1, @Video1 and @Audio1 in upload order. 4-30 seconds; fal's "auto" length is not
+# offered because a quote needs a length. 720p, 1080p and 4K. Generated audio costs the same, so it is on.
+# Billing (model pages read 2026-12-18): per 1,000 tokens, tokens = width x height x seconds x 24 / 1024; $0.0226 at
+# 720p, $0.0248 at 1080p and $0.0100 at 4K. With a video input, $0.0136 / $0.0148 / $0.0062 and the input seconds
+# count too. The pricing API's unit is the 720p rate, so the tiers scale it and a price change moves the quote.
+SEEDANCE26_ASPECTS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]
+SEEDANCE26_RESOLUTIONS = ["720p", "1080p", "4k"]
+SEEDANCE26_PIXELS = {"720p": 1280 * 720, "1080p": 1920 * 1080, "4k": 3840 * 2160}
+SEEDANCE26_TIERS = {"720p": 1, "1080p": .0248 / .0226, "4k": .0100 / .0226}
+SEEDANCE26_VIDEO_TIERS = {"720p": .0136 / .0226, "1080p": .0148 / .0226, "4k": .0062 / .0226}
+SEEDANCE26_LIMITS = {"images": 30, "videos": 10, "audios": 10}   # fal's 50-file total is their sum
+
+
+def _seedance26():
+    root = "bytedance/seedance-2.6"
+    common = dict(resolution=dict(type="string", enum=SEEDANCE26_RESOLUTIONS, default="720p"),
+                  duration=dict(type="integer", minimum=4, maximum=30, default=5),
+                  generate_audio=dict(type="boolean", default=True))
+    aspects = ["auto", *SEEDANCE26_ASPECTS]
+    return dict(label="Seedance 2.6 by fal", provider=KEY_NAME, kind="video",
+                endpoint=root + "/text-to-video", released="2026-12-18", video_style="seedance26",
+                modes=["text", "frames", "refs"], default_mode="text", explicit_modes=True,
+                prompt_optional=True, mode_aspects=True,
+                catalog_endpoints={
+                    "text": dict(id=root + "/text-to-video", required=["prompt"],
+                                 fields=dict(prompt=dict(type="string"),
+                                             aspect_ratio=dict(type="string", enum=aspects, default="auto"), **common)),
+                    "frames": dict(id=root + "/image-to-video", required=["image_url"],
+                                   fields=dict(prompt=dict(type="string"), image_url=dict(type="string"),
+                                               end_image_url=dict(type="string"), **common)),
+                    "refs": dict(id=root + "/reference-to-video", required=[],
+                                 fields=dict(prompt=dict(type="string"),
+                                             aspect_ratio=dict(type="string", enum=aspects, default="auto"),
+                                             videos=dict(type="array", maxItems=SEEDANCE26_LIMITS["videos"]),
+                                             audios=dict(type="array", maxItems=SEEDANCE26_LIMITS["audios"]),
+                                             **common))},
+                slots={"text": dict(kind="none", field=None, max=0),
+                       "frames": dict(kind="frames", field="image_url", max=2, last=True),
+                       "refs": dict(kind="list", field="image_urls", max=SEEDANCE26_LIMITS["images"])},
+                mode_max={"text": 0, "frames": 2, "refs": SEEDANCE26_LIMITS["images"]},
+                frames_max=2, refs_max=SEEDANCE26_LIMITS["images"], refs_field="image_urls",
+                max_refs=SEEDANCE26_LIMITS["images"], refs_hint="",
+                aspects=aspects, aspects_text=aspects, aspects_frames=["auto"], aspects_refs=aspects,
+                default_aspect="auto", resolutions=SEEDANCE26_RESOLUTIONS, default_resolution="720p",
+                durations=list(range(4, 31)), min_duration=4, max_duration=30, default_duration=5,
+                formats=[], default_format=None, seed=False, negative=False, sequential=False,
+                count_per_request=1,
+                options=[dict(key="generate_audio", label="Generate audio", type="bool", default=True)],
+                needs_image=False, nsfw=False, remote_price=True, default_visible=False, ref_tag="@Image{n}",
+                # The same model as WaveSpeed's Seedance 2.6. Default settings (720p, 5 s): 108,000 tokens at
+                # $0.0226 per 1,000 = $2.4408, the model page's list price read 2026-12-18.
+                family="seedance-2.6",
+                base_price=round(SEEDANCE26_PIXELS["720p"] * 5 * 24 / 1024 / 1000 * .0226, 6))
+
+
+def _seedance26_media(m: dict, p: dict, mode: str, n_refs: int, error=ProviderError) -> tuple[list[str], list[str]]:
+    """The reference videos and audio clips of a references request, checked against fal's limits."""
+    if mode != "refs":
+        return [], []
+    inputs = p.get("api_inputs") or {}
+    if not isinstance(inputs, dict):
+        raise error("Additional API inputs must be a JSON object.")
+    unknown = set(inputs) - {"videos", "audios"}
+    if unknown:
+        raise error(f"{m['label']} references do not accept {', '.join(sorted(unknown))}.")
+    try:
+        videos = _pixverse7_urls(inputs.get("videos"), "Reference videos", SEEDANCE26_LIMITS["videos"])
+        audios = _pixverse7_urls(inputs.get("audios"), "Reference audio clips", SEEDANCE26_LIMITS["audios"])
+    except ProviderError as e:
+        raise error(str(e)) from None
+    if not n_refs and not videos and not audios:
+        raise error("Add a reference image, video or audio clip.")
+    return videos, audios
+
+
+def _seedance26_check(m: dict, p: dict, mode: str, n_refs: int, error=ProviderError) -> tuple[str, str]:
+    """The mode's image count, aspect and resolution, as a generation and a quote both check them."""
+    if n_refs > m["mode_max"][mode]:
+        raise error(f"{m['label']} takes no images in text-to-video mode." if mode == "text" else
+                    f"{m['label']} accepts at most {m['mode_max'][mode]} images in {mode} mode.")
+    if mode == "frames" and not n_refs:
+        raise error("Add a source image in reference slot 1.")
+    aspect = "auto" if mode == "frames" else p.get("aspect") or "auto"
+    resolution = p.get("resolution") or m["default_resolution"]
+    if aspect not in m["aspects_" + mode] or resolution not in SEEDANCE26_RESOLUTIONS:
+        raise error("Choose an aspect ratio and resolution offered by this model.")
+    return aspect, resolution
+
+
+def _seedance26_payload(m: dict, p: dict, refs: list[str]) -> tuple[str, dict]:
+    """Text, a start frame with an optional end frame, or reference images, videos and audio clips."""
+    mode = _pixverse7_mode(m, p)
+    endpoint = m["catalog_endpoints"][mode]["id"]
+    aspect, resolution = _seedance26_check(m, p, mode, len(refs))
+    videos, audios = _seedance26_media(m, p, mode, len(refs))
+    prompt = (p.get("prompt") or "").strip()
+    if mode == "text" and not prompt:
+        raise ProviderError("Prompt is required.")
+    payload: dict = {"prompt": prompt} if prompt else {}
+    refs = [_data_uri(ref) for ref in refs]
+    if mode == "frames":
+        payload["image_url"] = refs[0]
+        if len(refs) > 1:
+            payload["end_image_url"] = refs[1]
+    else:
+        payload["aspect_ratio"] = aspect
+    if refs and mode == "refs":
+        payload["image_urls"] = refs
+    if videos:
+        payload["video_urls"] = videos
+    if audios:
+        payload["audio_urls"] = audios
+    payload.update(resolution=resolution, duration=str(video_seconds(m, p)),
+                   generate_audio=_pixverse7_bool(m, p, "generate_audio"))
+    return endpoint, payload
+
+
+def _seedance26_estimate(http, base: str, key: str, m: dict, p: dict, n_refs: int, count: int) -> dict:
+    """Output tokens at the mode's endpoint: the resolution's 16:9 frame area x seconds x 24 / 1024, priced by the
+    live 720p unit scaled to the tier. With reference videos the cheaper video-input rate applies and their own
+    seconds are billed on top, so the quote is the output only."""
+    mode = _pixverse7_mode(m, p)
+    if n_refs < 0:
+        raise ValueError("Image count cannot be negative.")
+    _, resolution = _seedance26_check(m, p, mode, n_refs, ValueError)
+    videos, _ = _seedance26_media(m, p, mode, n_refs, ValueError)
+    endpoint = m["catalog_endpoints"][mode]["id"]
+    rate, billing_unit = live_unit_price(http, base, key, endpoint)
+    if billing_unit != "1000 tokens":
+        raise ProviderError("fal changed this model's billing unit; its price needs review.")
+    seconds = video_seconds(m, p)
+    tokens = SEEDANCE26_PIXELS[resolution] * seconds * 24 / 1024
+    factor = (SEEDANCE26_VIDEO_TIERS if videos else SEEDANCE26_TIERS)[resolution]
+    unit = round(rate * factor * tokens / 1000, 6)
+    note = f"Estimate: {count} × {seconds} s at fal's current token rate for {resolution}."
+    quote = dict(unit_list_usd=unit, count=count, total_list_usd=round(unit * count, 6), discount_pct=0,
+                 total_after_discount_usd=round(unit * count, 6), note=note,
+                 seconds=seconds, per_second_usd=round(unit / seconds, 6))
+    if videos:
+        quote["output_only"] = True
+        quote["note"] = note + " Reference videos add their own seconds; this quote is the output only."
+    return quote
+
+
 MODELS = {
     "fal-kling4-long": _KLING_LONG,
     "fal-ideogram46": _ideogram46(),
@@ -1188,6 +1336,7 @@ MODELS = {
     "fal-flux31-video": _flux31_video(),
     "fal-kling45": _kling45(),
     "fal-pixverse-v7": _pixverse_v7(),
+    "fal-seedance26": _seedance26(),
     # FLUX 3.1 Image Fast: fal's fast-mode endpoints of Black Forest Labs' 2026-12-03 release, so they carry the
     # base model's date. Published OpenAPI schemas read 2026-12-04: aspect_ratio and the 1K/2K/4K resolution
     # tiers, prompt expansion off by default, safety tolerance 0-4 default 2, and up to 10 reference images on
@@ -1265,6 +1414,8 @@ def build_payload(p: dict, refs: list[str], job_index: int, models: dict) -> tup
         return _kling45_payload(m, p, refs)
     if m.get("video_style") == "pixverse7":
         return _pixverse7_payload(m, p, refs, job_index)
+    if m.get("video_style") == "seedance26":
+        return _seedance26_payload(m, p, refs)
     if m.get("image_style") == "seedream55":
         return _seedream55_payload(m, p, refs)
     if m.get("image_style") == "seedream-us":
@@ -1592,6 +1743,8 @@ def estimate_cost(http, base: str, key: str, m: dict, p: dict, n_refs: int, coun
         return _kling45_estimate(http, base, key, m, p, n_refs, count)
     if m.get("video_style") == "pixverse7":
         return _pixverse7_estimate(http, base, key, m, p, n_refs, count)
+    if m.get("video_style") == "seedance26":
+        return _seedance26_estimate(http, base, key, m, p, n_refs, count)
     if m.get("image_style") in ("kling-long", "ideogram46"):
         return _new_image_estimate(m, p, n_refs, count)
     if m.get("video_style") == "ltx25":

@@ -32,6 +32,8 @@ DEFAULT_VISIBLE = {"seedance25", "seedance20", "kling4", "wan3"}
 
 # One menu entry per family. The chosen tier is explicit where WaveSpeed has several.
 FAMILIES = {
+    # Seedance 2.6 (maker release 2026-12-18): all seven endpoints, the same fields as 2.5 but 720p to 4K (no 480p).
+    "seedance26": ("Seedance 2.6", "bytedance/seedance-2.6", ""),
     "seedance25": ("Seedance 2.5", "bytedance/seedance-2.5", ""),
     "seedance20": ("Seedance 2.0", "bytedance/seedance-2.0", ""),
     "kling4": ("Kling 4.0", "kwaivgi/kling-v4.0", ""),

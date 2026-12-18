@@ -1401,6 +1401,8 @@ MODELS["flux3-klein"].update(family="flux-3-klein", base_price=0.01)   # Distill
 MODELS["flux2-klein"].update(family="flux-2-klein", base_price=0.01)   # 9B
 MODELS["seedream5-pro"].update(family="seedream-5-pro", base_price=0.045)   # 1.5k, its default tier
 MODELS["wavespeed-ai-hunyuan-3d-v3.6-image-to-3d"].update(family="hunyuan-3d-3.6-image-to-3d")
+# Seedance 2.6 at its defaults (720p, 5 s): $0.38 a second, a $1.90 list quote from WaveSpeed's price API on 2026-12-18.
+MODELS["seedance26"].update(family="seedance-2.6", base_price=1.90)
 
 # ACE Music v1 Flash (ACE-Step, released 2026-12-11). Schema from the WaveSpeed llms.txt for
 # wavespeed-ai/ace-music-v1-flash: prompt required, lyrics optional (empty is an instrumental), duration 10–600
@@ -1499,6 +1501,8 @@ RELEASED = {
     "flux3-klein": "2026-10-15", "flux2-klein": "2026-01-15", "z-image-turbo": "2025-11-27",
     "seedance20": "2026-02-12", "seedance20-spicy": "2026-02-12", "seedance20-mini": "2026-06-15",
     "seedance25": "2026-07-31", "seedance25-spicy": "2026-07-31",
+    # Seedance 2.6: ByteDance's release, 2026-12-18 (confirmed by the user). The seven WaveSpeed endpoints are that release.
+    "seedance26": "2026-12-18",
     "kling26": "2025-12-03", "kling3": "2026-02-05", "kling-o3": "2026-02-05", "kling3-turbo": "2026-06-17",
     "kling4": "2026-10-15",
     # Kling 4.5 Preview: Kuaishou's launch, 2026-12-14
@@ -1523,7 +1527,7 @@ for _m in MODELS.values():
 # (Spicy) use the family's wording. Models whose descriptions name no wording take "image {n}", the wording
 # FLUX documents and the one the other image models follow in plain language.
 _REF_TAG_FAMILIES = {
-    "@Image {n}": ("seedance25", "seedance25-turbo", "seedance25-spicy", "seedance20", "seedance20-turbo",
+    "@Image {n}": ("seedance26", "seedance25", "seedance25-turbo", "seedance25-spicy", "seedance20", "seedance20-turbo",
                    "seedance20-mini", "seedance20-spicy"),
     "@Image{n}": ("kling4", "kling4-flash", "magi-2", "muse-video2"),   # Meta: tags are case-sensitive
     # PixVerse V7 names each reference image image1, image2, … matching the ref_name sent with the image object.

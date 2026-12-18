@@ -485,6 +485,68 @@ class FalTests(unittest.TestCase):
         with self.assertRaisesRegex(ProviderError, "billing unit"):
             fal.estimate_cost(images, fal.BASE, "k", model, page, 0, 1)
 
+    def test_seedance26_routes_text_frames_and_references_and_starts_unchecked(self):
+        import server
+        key, root = "fal-seedance26", "bytedance/seedance-2.6/"
+        model = fal.MODELS[key]
+        self.assertEqual((model["label"], model["released"], model["ref_tag"]), ("Seedance 2.6 by fal", "2026-12-18", "@Image{n}"))
+        self.assertEqual((model["modes"], model["mode_max"]), (["text", "frames", "refs"], {"text": 0, "frames": 2, "refs": 30}))
+        self.assertEqual((model["resolutions"], model["default_resolution"]), (["720p", "1080p", "4k"], "720p"))
+        self.assertEqual((model["min_duration"], model["max_duration"], model["default_duration"]), (4, 30, 5))
+        self.assertEqual(model["aspects_text"], ["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"])
+        self.assertNotIn(key, server.DEFAULT_VISIBLE_MODELS)
+        page = dict(model=key, prompt="a fox runs", ref_mode="text", aspect="21:9", resolution="4k", duration=30, options={})
+        self.assertEqual(fal.build_payload(page, [], 0, fal.MODELS),
+                         (root + "text-to-video", dict(prompt="a fox runs", aspect_ratio="21:9", resolution="4k",
+                                                       duration="30", generate_audio=True)))
+        with self.assertRaisesRegex(ProviderError, "Prompt is required"):
+            fal.build_payload({**page, "prompt": " "}, [], 0, fal.MODELS)
+        with self.assertRaisesRegex(ProviderError, "no images in text-to-video"):
+            fal.build_payload(page, ["https://example.com/a.png"], 0, fal.MODELS)
+        a, b = "https://example.com/a.png", "https://example.com/b.png"
+        frames = {**page, "prompt": "", "ref_mode": "frames", "aspect": "auto", "duration": 2,
+                  "options": {"generate_audio": False}}
+        self.assertEqual(fal.build_payload(frames, [a, b], 0, fal.MODELS),
+                         (root + "image-to-video", dict(image_url=a, end_image_url=b, resolution="4k", duration="4",
+                                                        generate_audio=False)))
+        with self.assertRaisesRegex(ProviderError, "reference slot 1"):
+            fal.build_payload(frames, [], 0, fal.MODELS)
+        video, audio = "https://example.com/v.mp4", "https://example.com/a.mp3"
+        refs = {**page, "ref_mode": "refs", "aspect": "auto", "resolution": "720p", "duration": 5,
+                "api_inputs": {"videos": [video], "audios": [audio]}}
+        self.assertEqual(fal.build_payload(refs, [a], 0, fal.MODELS),
+                         (root + "reference-to-video", dict(prompt="a fox runs", aspect_ratio="auto", image_urls=[a],
+                                                            video_urls=[video], audio_urls=[audio], resolution="720p",
+                                                            duration="5", generate_audio=True)))
+        self.assertEqual(fal.build_payload({**refs, "api_inputs": {"audios": [audio]}}, [], 0, fal.MODELS)[1]["audio_urls"], [audio])
+        with self.assertRaisesRegex(ProviderError, "reference image, video or audio"):
+            fal.build_payload({**refs, "api_inputs": {}}, [], 0, fal.MODELS)
+        with self.assertRaisesRegex(ProviderError, "at most 10"):
+            fal.build_payload({**refs, "api_inputs": {"videos": [video] * 11}}, [], 0, fal.MODELS)
+
+    def test_seedance26_quote_counts_output_tokens_per_resolution(self):
+        def http(method, url, **kwargs):
+            self.assertIn("/models/pricing?endpoint_id=bytedance/seedance-2.6/", url)
+            return 200, b'{"prices":[{"unit_price":0.0226,"unit":"1000 tokens","currency":"USD"}]}'
+        model = fal.MODELS["fal-seedance26"]
+        page = dict(model="fal-seedance26", resolution="720p", aspect="16:9", duration=5, ref_mode="text", options={})
+        # 1280 x 720 x 5 s x 24 / 1024 = 108,000 tokens
+        for resolution, usd in (("720p", 2.4408), ("1080p", 6.0264), ("4k", 9.72)):
+            q = fal.estimate_cost(http, fal.BASE, "k", model, {**page, "resolution": resolution}, 0, 2)
+            self.assertAlmostEqual(q["unit_list_usd"], usd)
+            self.assertAlmostEqual(q["total_list_usd"], usd * 2)
+            self.assertNotIn("output_only", q)
+        q = fal.estimate_cost(http, fal.BASE, "k", model,
+                              {**page, "ref_mode": "refs", "api_inputs": {"videos": ["https://example.com/v.mp4"]}}, 0, 1)
+        self.assertAlmostEqual(q["unit_list_usd"], 1.4688)   # the video-input rate, $0.0136 at 720p
+        self.assertIs(q["output_only"], True)
+        with self.assertRaisesRegex(ValueError, "reference slot 1"):
+            fal.estimate_cost(http, fal.BASE, "k", model, {**page, "ref_mode": "frames"}, 0, 1)
+        fal._prices.clear()
+        with self.assertRaisesRegex(ProviderError, "billing unit"):
+            fal.estimate_cost(lambda *a, **kw: (200, b'{"prices":[{"unit_price":0.1,"unit":"seconds","currency":"USD"}]}'),
+                              fal.BASE, "k", model, page, 0, 1)
+
     def test_pixverse_v7_rejects_a_bad_request_before_queueing(self):
         import server
         from unittest.mock import patch

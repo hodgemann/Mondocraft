@@ -63,6 +63,9 @@ const CASES = [
   ['flux31-video', 'frames'], ['flux31-video', 'refs'], ['flux31-video', 'edit'],
   ['fal-flux31-video', 'frames'], ['fal-flux31-video', 'refs'],
   ['muse-video2', 'frames'], ['muse-video2', 'refs'], ['muse-video2', 'edit'], ['muse-video2', 'extend'],
+  ['seedance26', 'frames'], ['seedance26', 'refs'], ['seedance26', 'edit'], ['seedance26', 'extend'],
+  ['seedance26', 'motion'], ['seedance26', 'avatar'],
+  ['fal-seedance26', 'text'], ['fal-seedance26', 'frames'], ['fal-seedance26', 'refs'],
   ...['upscale', 'hdr', 'reframe', 'alpha-gen'].map(x => ['fal-ltx25-' + x, 'edit']),
   ['minimax-h3-image', null], ['fal-h3-image', null], ['fal-h3-image-highspeed', null],
   ['fal-seedream55', null], ['fal-seedream55-edit', null], ['fal-seedream55-layers', null],
@@ -201,7 +204,7 @@ const pickerFailures = p => [
     'wavespeed-ai-hunyuan-3d-v3.6-image-to-3d': 'November 27, 2026',
     'flux31': 'December 3, 2026', 'flux31-video': 'December 9, 2026', 'nano-banana3': 'December 8, 2026',
     'pixverse-v7': 'December 15, 2026', 'ace-music-flash': 'December 11, 2026',
-    'kling45': 'December 14, 2026', 'muse-video2': 'December 16, 2026',
+    'kling45': 'December 14, 2026', 'muse-video2': 'December 16, 2026', 'seedance26': 'December 18, 2026',
   }).flatMap(([key, date]) => p.releaseTitles[key] === 'WaveSpeed · Released ' + date
     ? [] : [key + ' hover text: ' + p.releaseTitles[key]]),
   // Seed3D 3.0 has no confirmed launch date, so its hover names the provider only, never an invented date.
@@ -225,6 +228,8 @@ const pickerFailures = p => [
     ['fal Kling 4.5 release tooltip: ' + p.releaseTitles['fal-kling45']]),
   ...(p.releaseTitles['fal-pixverse-v7'] === 'fal · Released December 15, 2026' ? [] :
     ['fal PixVerse V7 release tooltip: ' + p.releaseTitles['fal-pixverse-v7']]),
+  ...(p.releaseTitles['fal-seedance26'] === 'fal · Released December 18, 2026' ? [] :
+    ['fal Seedance 2.6 release tooltip: ' + p.releaseTitles['fal-seedance26']]),
   ...Object.entries(p.releaseTitles).filter(([key]) => key.startsWith('fal-nano-banana3')).flatMap(([key, title]) =>
     title === 'fal · Released December 8, 2026' ? [] : [key + ' release tooltip: ' + title]),
   // Provider filter: Black Forest Labs shows only BFL rows, Include all checks only those, and the hidden rows keep their state.
@@ -624,7 +629,7 @@ async function reportPicker() {
                  || k === 'bfl-flux31' || k === 'flux31' || k === 'fal-flux31-fast' || k === 'nano-banana3'
                  || k === 'flux31-video' || k === 'fal-flux31-video'
                  || k === 'pixverse-v7' || k === 'ace-music-flash' || k === 'kling45' || k === 'fal-kling45'
-                 || k === 'fal-pixverse-v7' || k === 'muse-video2'
+                 || k === 'fal-pixverse-v7' || k === 'muse-video2' || k === 'seedance26' || k === 'fal-seedance26'
                  || k.startsWith('fal-nano-banana3')).map(k => [k, row(k).dataset.tooltip])),
              expected: state.server.money_bag, bflTitle: row('bfl-flux2-pro').dataset.tooltip, wsTitle: row('gpt2').dataset.tooltip, filter,
              autosave: { cancelKept, includeAllSaved, clearAll, boxSaved, menuKept: state.server.visible_models.join() === kept.join() } };

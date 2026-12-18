@@ -1,4 +1,320 @@
 {
+  "seedance26": {
+    "label": "Seedance 2.6",
+    "endpoints": {
+      "text": {
+        "id": "bytedance/seedance-2.6/text-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "1:1",
+              "21:9"
+            ],
+            "default": "16:9"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 30,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "output_format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "mov"
+            ],
+            "default": "mp4"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_audios": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 30,
+            "items_type": "string"
+          },
+          "reference_videos": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p",
+              "4k"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "frames": {
+        "id": "bytedance/seedance-2.6/image-to-video",
+        "fields": {
+          "duration": {
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 30,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "image": {
+            "type": "string"
+          },
+          "last_image": {
+            "type": "string"
+          },
+          "output_format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "mov"
+            ],
+            "default": "mp4"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p",
+              "4k"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "prompt",
+          "image"
+        ]
+      },
+      "refs": {
+        "id": "bytedance/seedance-2.6/reference-to-video",
+        "fields": {
+          "aspect_ratio": {
+            "type": "string",
+            "enum": [
+              "16:9",
+              "9:16",
+              "4:3",
+              "3:4",
+              "1:1",
+              "21:9"
+            ],
+            "default": "16:9"
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 30,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "output_format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "mov"
+            ],
+            "default": "mp4"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_audios": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 30,
+            "items_type": "string"
+          },
+          "reference_videos": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p",
+              "4k"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "prompt"
+        ]
+      },
+      "edit": {
+        "id": "bytedance/seedance-2.6/video-edit",
+        "fields": {
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "output_format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "mov"
+            ],
+            "default": "mp4"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_audios": {
+            "type": "array",
+            "maxItems": 10,
+            "items_type": "string"
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 30,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p",
+              "4k"
+            ],
+            "default": "720p"
+          },
+          "video": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "video"
+        ]
+      },
+      "extend": {
+        "id": "bytedance/seedance-2.6/video-extend",
+        "fields": {
+          "duration": {
+            "type": "integer",
+            "minimum": 4,
+            "maximum": 30,
+            "default": 5
+          },
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p",
+              "4k"
+            ],
+            "default": "720p"
+          },
+          "video": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "video"
+        ]
+      },
+      "motion": {
+        "id": "bytedance/seedance-2.6/motion-control",
+        "fields": {
+          "generate_audio": {
+            "type": "boolean",
+            "default": true
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "reference_images": {
+            "type": "array",
+            "maxItems": 30,
+            "items_type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p",
+              "1080p"
+            ],
+            "default": "720p"
+          },
+          "video": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "video"
+        ]
+      },
+      "avatar": {
+        "id": "bytedance/seedance-2.6/talking-avatar",
+        "fields": {
+          "audio": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "720p"
+            ],
+            "default": "720p"
+          }
+        },
+        "required": [
+          "image",
+          "audio"
+        ]
+      }
+    }
+  },
   "seedance25": {
     "label": "Seedance 2.5",
     "endpoints": {

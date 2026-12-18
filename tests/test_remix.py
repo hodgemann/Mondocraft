@@ -996,7 +996,7 @@ class BflGenerationTests(BflConnection):
 
     def test_money_bag_marks_the_cheaper_provider_in_a_shared_family(self):
         self.assertEqual(sorted(self.s.money_bag_models(discounts={})),
-                         ["bfl-flux3-klein", "fal-hunyuan3d-36", "flux2-klein", "seedream5-pro"])
+                         ["bfl-flux3-klein", "fal-hunyuan3d-36", "flux2-klein", "seedance26", "seedream5-pro"])
         # A WaveSpeed discount can make its copy the cheaper one.
         self.assertIn("flux3-klein", self.s.money_bag_models(discounts={"flux3-klein": 20}))
         models = {k: self.s.MODELS[k] for k in ("flux2-klein", "bfl-flux2-klein")}
@@ -1009,7 +1009,9 @@ class BflGenerationTests(BflConnection):
             "bfl-flux2-klein": {"model": "flux2-klein", "price": 0.01, "current_price": 0.015},
             "fal-seedream5-pro-us": {"model": "seedream5-pro", "price": 0.045, "current_price": 0.0675},
             "fal-seedream5-pro-us-edit": {"model": "seedream5-pro", "price": 0.045, "current_price": 0.0675},
-            "wavespeed-ai-hunyuan-3d-v3.6-image-to-3d": {"model": "fal-hunyuan3d-36", "price": 1.4, "current_price": 2.1}})
+            "wavespeed-ai-hunyuan-3d-v3.6-image-to-3d": {"model": "fal-hunyuan3d-36", "price": 1.4, "current_price": 2.1},
+            # Seedance 2.6 at 720p for 5 s: WaveSpeed's $1.90 against fal's 108,000 tokens at $0.0226 per 1,000.
+            "fal-seedance26": {"model": "seedance26", "price": 1.9, "current_price": 2.4408}})
         # A WaveSpeed discount turns the comparison around.
         flipped = self.s.cheaper_versions(discounts={"flux3-klein": 20})
         self.assertEqual(flipped["bfl-flux3-klein"], {"model": "flux3-klein", "price": 0.008, "current_price": 0.009})
@@ -1744,7 +1746,7 @@ class VideoTests(Base):
                                                                                      "happywan-prime-spicy", "happywan-spicy"])
 
     def test_new_video_catalog_covers_screenshot_and_endpoint_fields(self):
-        expected = {"Seedance 2.5", "Seedance 2.0", "Kling 4.0", "Wan 3.0", "Seedance 2.5 Turbo", "Seedance 2.0 Turbo", "Seedance 2.0 Mini", "MiniMax H3",
+        expected = {"Seedance 2.6", "Seedance 2.5", "Seedance 2.0", "Kling 4.0", "Wan 3.0", "Seedance 2.5 Turbo", "Seedance 2.0 Turbo", "Seedance 2.0 Mini", "MiniMax H3",
                     "WAN 3.0 Prime", "HappyWan", "HappyWan Prime", "Kling 4.0 Flash", "Kling 3.0", "Kling 3.0 Turbo", "Kling O3",
                     "WAN 2.7", "WAN 2.6", "WAN 2.5", "Happy Horse 1.1", "Happy Horse 1.0",
                     "Kling 2.6", "Gemini Omni 1.2 Flash", "Gemini Omni 1.1 Flash", "Veo 3.1", "Veo 3.1 Lite",
@@ -1871,6 +1873,29 @@ class VideoTests(Base):
             with self.assertRaisesRegex(self.s.provider.ProviderError, "source video"):
                 self.s.build_payload({**source, "ref_mode": mode, "api_inputs": {}}, [], 0)
 
+    def test_seedance26_covers_its_seven_endpoints_and_starts_unchecked(self):
+        m, base = self.s.MODELS["seedance26"], "bytedance/seedance-2.6/"
+        self.assertEqual((m["label"], m["released"], m["ref_tag"]), ("Seedance 2.6", "2026-12-18", "@Image {n}"))
+        self.assertNotIn("seedance26", self.s.DEFAULT_VISIBLE_MODELS)
+        self.assertEqual({mode: e["id"] for mode, e in m["catalog_endpoints"].items()},
+                         {"text": base + "text-to-video", "frames": base + "image-to-video", "refs": base + "reference-to-video",
+                          "edit": base + "video-edit", "extend": base + "video-extend", "motion": base + "motion-control",
+                          "avatar": base + "talking-avatar"})
+        self.assertEqual(m["modes"], ["frames", "refs", "edit", "extend", "motion", "avatar"])
+        self.assertEqual((m["resolutions"], m["default_resolution"]), (["720p", "1080p", "4k"], "720p"))
+        self.assertEqual((m["min_duration"], m["max_duration"], m["default_duration"]), (4, 30, 5))
+        p = dict(model="seedance26", prompt="@image 1 greets @image 2", aspect="21:9", resolution="4k", duration=12,
+                 ref_mode="refs", options={}, refs=[{"url": u, "slot": i} for i, u in enumerate(self.U[:2])],
+                 api_inputs={"reference_audios": ["https://example.com/a.mp3"]})
+        path, body = self.s.build_payload(p, self.U[:2], 0)
+        self.assertEqual((path, body["prompt"], body["reference_images"], body["reference_audios"], body["resolution"],
+                          body["duration"], body["aspect_ratio"]),
+                         (base + "reference-to-video", "@Image 1 greets @Image 2", self.U[:2], ["https://example.com/a.mp3"],
+                          "4k", 12, "21:9"))
+        path, body = self.s.build_payload({**p, "prompt": "a fox", "ref_mode": "avatar", "resolution": "720p",
+                                           "api_inputs": {"audio": "https://example.com/a.mp3"}}, self.U[:1], 0)
+        self.assertEqual((path, body["image"], body["audio"]), (base + "talking-avatar", self.U[0], "https://example.com/a.mp3"))
+
     def test_ace_music_flash_sends_lyrics_duration_and_seed_and_starts_unchecked(self):
         m = self.s.MODELS["ace-music-flash"]
         self.assertEqual((m["kind"], m["released"]), ("audio", "2026-12-11"))
@@ -1909,7 +1934,7 @@ class VideoTests(Base):
                 if m.get("provider") == "wavespeed" and "edit" in (m.get("catalog_endpoints") or {})}
         self.assertEqual(edit["grok"], "x-ai/grok-imagine-video/edit-video")
         self.assertEqual(edit["seedance25-turbo"], "bytedance/seedance-2.5/video-edit-turbo")
-        self.assertEqual(set(edit), {"seedance25", "seedance20", "kling4", "wan3", "seedance25-turbo", "seedance20-turbo", "seedance20-mini", "minimax-h3-video",
+        self.assertEqual(set(edit), {"seedance26", "seedance25", "seedance20", "kling4", "wan3", "seedance25-turbo", "seedance20-turbo", "seedance20-mini", "minimax-h3-video",
                                      "wan3-prime", "happywan", "happywan-prime", "kling4-flash", "kling-o3", "wan27-video", "happyhorse10",
                                      "gemini-omni12", "gemini-omni11", "grok", "flux31-video", "muse-video2"})
         for key in edit:
